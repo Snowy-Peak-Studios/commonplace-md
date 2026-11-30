@@ -362,6 +362,10 @@ await page.waitForFunction((n) => document.querySelector("#toast.show")?.textCon
 const claim = puts.length > putsBefore ? puts.at(-1) : null;
 check(claim?.url === contentsUrl(`Tasks/${firstTitle}.md`), "Claim saves the task: " + claim?.url);
 check(/^status: In Progress$/m.test(claim?.text ?? "") && /^assignee: Your name$/m.test(claim?.text ?? ""), "its status is In Progress and its assignee the inbox's owner");
+if (inboxSprints.some((s) => s.when === "now")) {
+  const current = inboxSprints.find((s) => s.when === "now");
+  check(noteProps(claim?.text ?? "").sprint === `[[${current.name}]]`, "Claim saves the current sprint with status and assignee");
+}
 check(claim?.body.message?.startsWith(`${firstId}: claimed by Your name`), "the commit says who claimed it: " + claim?.body.message);
 await page.waitForFunction((t) => [...document.querySelectorAll(".suggest-list li")].some((li) => li.querySelector(".chip.claimed") && li.textContent.includes(t)), { timeout: 10000 }, firstTitle).catch(() => {});
 const rows1 = await boxRows();

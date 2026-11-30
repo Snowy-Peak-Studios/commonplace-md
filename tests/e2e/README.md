@@ -92,3 +92,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 `node download.mjs [unzipped folder] [screenshots-folder]` opens the download to try it out from the disk (`file://`) in Chrome and Edge, after `node tools/download/build.mjs` in the repo's root: the example notes, the *Trying it out* line, diagrams, pictures, an edit kept after a reload, Settings with no token, phone width, no network and no page errors.
 
 `node tags-stars.mjs <screenshots-folder>` makes a local browser vault with fictional notes, some tagged and rated. It sets, clears and zeroes a note's stars (each saving only the `rating` line), checks the keyboard and a tap on a phone, opens Find from a tag chip and from the file list, and filters by tags and stars (in the address; Back undoes a click), at desktop and phone width in light and dark. No token or remote calls.
+
+## Automatic sprint assignment
+
+`node work-sprint.mjs <screenshot directory>` uses a local browser vault with no token or remote requests. It checks Claim, starting future work, active-task field edits and editor Save, completed history, and the planning warning for missing historical sprint assignments. It captures desktop/phone light/dark layouts. Start a local server and set `BASE` if its port differs from the script default (8781).

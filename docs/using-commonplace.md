@@ -112,3 +112,7 @@ Each block's options, with examples: the [block reference](blocks.md).
 
 
 **What's next:** the [roadmap](../ROADMAP.md) shows what we're working on now and what comes after.
+
+### Work joins the current sprint
+
+With Sprint enabled, Claim, an In Progress status change, and saving edits to an In Progress task put it in the current sprint automatically, in the same save. This moves work started early or resumed from another sprint; epics and completed/review history stay where they were. Without a current sprint the saved assignment stays unchanged. The sprint planner warns when completed tasks have no sprint, because its average only covers assigned work.

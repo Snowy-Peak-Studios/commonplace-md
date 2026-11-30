@@ -1787,6 +1787,16 @@ export function sprintCapacity(sprintNotes, tasks, { today, sprintProp = "sprint
   return samples.length ? { unit, samples, average: samples.reduce((sum, x) => sum + x.value, 0) / samples.length } : null;
 }
 
+/** Property edits for work happening now. Completed work and epics keep their history. */
+export function workSprintProps(props, { setup = null, current = null } = {}) {
+  const field = setup?.fields.find((f) => f.key === "sprint");
+  if (!current || (setup?.configured && !field?.on)
+    || String(props[fieldProp(setup, "status")] ?? "").trim().toLowerCase() !== "in progress"
+    || String(props[fieldProp(setup, "type")] ?? "").trim().toLowerCase() === "epic") return [];
+  const prop = field?.prop || "sprint", value = `[[${current.name}]]`;
+  return linkName(props[prop]) === current.name ? [] : [[prop, value]];
+}
+
 /** The free, oldest-first backlog tasks to offer for a sprint, with the capacity-fit suggestions preselected. */
 export function sprintBacklogPlan(tasks, { capacity = null, sprintProp = "sprint", statusProp = "status", assigneeProp = "assignee", typeProp = "type", priorityProp = "priority", estimateProp = "estimate", setup = null, carried = [] } = {}) {
   const configured = setup?.fields.find((f) => f.key === "priority")?.values?.map((v) => String(v).toLowerCase());

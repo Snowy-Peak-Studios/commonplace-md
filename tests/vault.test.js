@@ -6,7 +6,7 @@ import {
   TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
   fieldProp, linkTarget, isDoneStatus, subtasksOf, parentProblem, findTask,
-  isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, sprintTasks, sprintSuggestions, taskCommitLinks,
+  isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, sprintTasks, sprintSuggestions, taskCommitLinks,
   linkList, relationFields, taskRelations, blockedTasks, setProps, suggestTasks,
   pageListDepth, tocTree, subpagesOf,
   hasBlock, withBlocks, withTaskLayout, addComment, commentReply, blockContents, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, relativeLink, boardColumns, assigneeOptions, assigneeMatches, assignmentTasks, reviewTasks, sortAssignments, withSeenAssignments,
@@ -1458,4 +1458,20 @@ test("local-only links: links from outside a _local_only folder into one are fou
   ], "wikilinks, embeds, relative, from the top, encoded and missing; not in code, not web addresses, not shared notes");
   assert.deepEqual(localOnlyLinks("[[Draft]] [x](pic.png) [[B]]", "_local_only/Other.md", resolve), [], "within the same folder, and out to shared notes, is fine");
   assert.deepEqual(localOnlyLinks("[[Plan]]", "_local_only/Other.md", resolve).map((l) => l.target), ["Team/_local_only/Plan.md"], "into another _local_only folder isn't");
+});
+
+
+test("active work joins the current sprint and keeps completed history", () => {
+  const current = { name: "Sprint 2" };
+  for (const sprint of [undefined, "[[Sprint 1]]", "[[Sprint 3]]"])
+    assert.deepEqual(workSprintProps({ status: "In Progress", sprint }, { current }), [["sprint", "[[Sprint 2]]"]]);
+  assert.deepEqual(workSprintProps({ status: "In Progress", sprint: "[[Sprint 2]]" }, { current }), []);
+  for (const status of ["To Do", "Testing", "Done", "Waiting"])
+    assert.deepEqual(workSprintProps({ status, sprint: "[[Sprint 1]]" }, { current }), []);
+  assert.deepEqual(workSprintProps({ status: "In Progress", type: "Epic" }, { current }), []);
+  assert.deepEqual(workSprintProps({ status: "In Progress" }), []);
+  const off = taskSetup({ fields: { sprint: { on: false } } });
+  assert.deepEqual(workSprintProps({ status: "In Progress" }, { setup: off, current }), []);
+  const custom = taskSetup({ fields: { sprint: { on: true, prop: "iteration" }, status: { on: true, prop: "state" }, type: { on: true, prop: "kind" } } });
+  assert.deepEqual(workSprintProps({ state: "In Progress", kind: "Story" }, { setup: custom, current }), [["iteration", "[[Sprint 2]]"]]);
 });

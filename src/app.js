@@ -9,7 +9,7 @@ import {
   inboxCandidates, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker, reposToCheck, repoKey,
   CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks, WAITING, waitingDays, waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, listProp, parentTarget,
   pageListDepth, tocTree, subpagesOf,
-  fieldProp, linkTarget, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint, sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, githubFileUrl, assetList, assetOptions, taskAssets, occupiedAssets, assetConflicts,
+  fieldProp, linkTarget, isDoneStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint, sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, githubFileUrl, assetList, assetOptions, taskAssets, occupiedAssets, assetConflicts,
   sprintSuggestions, taskCommitLinks, linkList, relationFields, taskRelations, blockedTasks,
   hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY, localOnlyLinks, linkCandidates, localOnlyFrom, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, newTasksBlock, newTaskItems, replaceNewTasks, editNewTask, addComment, commentReply,
   blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage, withTaskLayout, boardColumns, assigneeOptions, foldName, assignmentTasks, reviewTasks, taskReview, sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen, keptResolved,
@@ -2015,6 +2015,8 @@ async function startNextSprint(f, setup, current, open, tasks, sprintList) {
   const sprintProp = fieldProp(setup, "sprint"), statusProp = fieldProp(setup, "status");
   const estimateProp = fieldProp(setup, "estimate"), assigneeProp = fieldProp(setup, "assignee");
   const capacity = sprintCapacity(sprintList, tasks, { today: isoDate(), sprintProp, statusProp, estimateProp, resolve, setup });
+  const unassignedDone = tasks.filter((n) => isDoneStatus(n.props[statusProp], setup)
+    && !linkTarget(n.props[sprintProp]) && String(n.props[fieldProp(setup, "type")] ?? "").toLowerCase() !== "epic").length;
   const carried = open.map((t) => tasks.find((n) => n.path === t.path)).filter(Boolean);
   const backlog = sprintBacklogPlan(tasks, { capacity, sprintProp, statusProp, assigneeProp, estimateProp,
     typeProp: fieldProp(setup, "type"), priorityProp: fieldProp(setup, "priority"), setup, carried });
@@ -2063,7 +2065,8 @@ async function startNextSprint(f, setup, current, open, tasks, sprintList) {
     h("div", { class: "sprint-dates" }, h("label", { class: "field" }, h("span", {}, "Start"), start), h("label", { class: "field" }, h("span", {}, "End"), end)),
     h("label", { class: "field" }, h("span", {}, "Goal"), goal),
     h("div", { class: "field" }, hint),
-    h("div", { class: "field sprint-plan" }, h("p", { class: "muted" }, historyText), total),
+    h("div", { class: "field sprint-plan" }, h("p", { class: "muted" }, historyText),
+      unassignedDone ? h("p", { class: "bad" }, `${unassignedDone} completed task${unassignedDone === 1 ? " has" : "s have"} no sprint. This estimate only counts assigned work; check completion history before using it as capacity.`) : null, total),
   ];
   if (open.length) {
     body.push(h("div", { class: "field" }, h("span", {}, `Move the unfinished tasks from ${current.name}`),
@@ -2237,7 +2240,12 @@ async function setTaskField(f, field, input, control) {
   if (value == null) return toast(`${field.label}: that isn't a ${field.kind === "date" ? "date" : "number"}.`, "error");
   const assigned = field.key === "assignee" && value !== shownValue(noteProps(f.text)[field.prop]).trim();
   const entries = [[field.prop, value], ...(assigned ? assignmentEdits(value) : [])];
-  const next = withProps(f.text, entries);
+  let next;
+  try {
+    next = await withWorkSprint(f.repo, f.path, withProps(f.text, entries));
+    const prop = fieldProp(taskSetupOf(f.repo), "sprint");
+    if (noteProps(next)[prop] !== noteProps(f.text)[prop]) entries.push([prop, noteProps(next)[prop]]);
+  } catch (e) { return toast(`Not changed: ${e.message}`, "error"); }
   if (next === toLf(f.text)) return;
   const redraw = () => {
     const scroll = $("#main").scrollTop;
@@ -2328,10 +2336,19 @@ function loadSuggestions(repo, areas, who, count, sprintMode, order, waitDays) {
   return suggestLoads.get(key);
 }
 
-/**
- * When sprints are on: the sprint property and the current and next sprints ({ path, name }, either may be
- * missing); null when sprints are off or there are no sprint notes.
- */
+/** Include today's sprint in the same save as active task work. */
+async function withWorkSprint(repo, path, text) {
+  if (!text) return text;
+  const setup = await loadTaskSetup(repo), props = noteProps(text);
+  if (!isSetupTask(setup, path) || !sprintField(setup)
+    || String(props[fieldProp(setup, "status")] ?? "").trim().toLowerCase() !== "in progress"
+    || String(props[fieldProp(setup, "type")] ?? "").trim().toLowerCase() === "epic") return text;
+  const tree = app.trees.get(repo.id) ?? await loadTree(repo);
+  const sprint = await suggestSprints(repo, tree);
+  return withProps(text, workSprintProps(props, { setup, current: sprint?.now }));
+}
+
+/** The sprint property and current/next sprints; no current choice when dates overlap. */
 async function suggestSprints(repo, tree) {
   const setup = await loadTaskSetup(repo);
   const field = sprintField(setup);
@@ -2339,7 +2356,8 @@ async function suggestSprints(repo, tree) {
   const paths = [...tree.files.keys()].filter((p) => isSprintNote(setup, p));
   if (!paths.length) return null;
   const list = sprints(await baseNotes(repo, tree, paths), isoDate());
-  return { prop: field.prop, now: list.find((s) => s.when === "now") ?? null, next: list.find((s) => s.when === "next") ?? null };
+  const active = list.filter((s) => s.when === "now");
+  return { prop: field.prop, now: active.length === 1 ? active[0] : null, next: list.find((s) => s.when === "next") ?? null };
 }
 
 /**
@@ -3305,7 +3323,7 @@ function claimWarning(repo, path) {
  */
 async function claimSuggested(repo, path, who, button, move = null, waitDays = 7) {
   if (!await confirmDialog(`Claim ${shownName(path)}?`,
-    `Its status becomes In Progress and its assignee ${who}${move ? `, and it moves into ${move.name}` : ""}. This saves the task to ${savedOn(repo)}.`
+    `Its status becomes In Progress and its assignee ${who}${move ? `, and it moves into ${move.name}` : ""}. Active work joins the current sprint when one exists. This saves the task to ${savedOn(repo)}.`
       + claimWarning(repo, path), "Claim")) return;
   button.disabled = true;
   try {
@@ -3314,7 +3332,7 @@ async function claimSuggested(repo, path, who, button, move = null, waitDays = 7
     const taken = String(now.assignee ?? "").trim();
     const eligible = suggestTasks([returnFromWaiting({ path, props: now }, waitDays)]).length > 0;
     const extra = move ? [[move.prop, `[[${move.name}]]`]] : [];
-    const next = eligible ? claimTask(text, who, [...extra, ...clearWaitingDate(now), ...assignmentEdits(who)]) : null;
+    const next = eligible ? await withWorkSprint(repo, path, claimTask(text, who, [...extra, ...clearWaitingDate(now), ...assignmentEdits(who)])) : null;
     // What was just read or written is known, so the list needn't read the task again.
     const known = baseCache("baseProps", repo);
     if (!next) {
@@ -3366,7 +3384,7 @@ async function changeTask(repo, path, key, value, picker, { said = "", also = ()
     const now = noteProps(text);
     const known = baseCache("baseProps", repo);
     const changed = allow && !allow(now);
-    const next = !changed && setProps(text, [[key, value], ...also(now)]);
+    const next = !changed && await withWorkSprint(repo, path, setProps(text, [[key, value], ...also(now)]));
     if (!next || next === toLf(text)) {
       known[sha] = now;
       treeChanged(repo, path, sha);
@@ -4506,10 +4524,10 @@ async function save() {
   if (!(f?.dirty || uploadable(f)) || app.saving || viewOnly(f.kind)) return;
   if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
   const before = f.text;
-  const text = toLf(before);
   app.saving = true;
   renderHeader();
   try {
+    const text = f.kind === "md" ? await withWorkSprint(f.repo, f.path, toLf(before)) : toLf(before);
     const res = await gh.writeText(f.repo, fullPath(f.repo, f.path), text, f.sha, `Edit ${f.path} from ${APP_NAME}`);
     wroteCommit(f.repo, res);
     if (app.file !== f) return;
