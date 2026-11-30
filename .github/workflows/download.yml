@@ -34,7 +34,8 @@ jobs:
         working-directory: tools/vendor
         run: npm ci --no-audit --no-fund
       - name: Check
-        run: npm test
+        # Let bash expand file paths; Node 20 treats the quoted npm-test glob literally.
+        run: node --test tests/*.test.js
       - name: Build the download
         run: node tools/download/build.mjs "$TAG"
       - name: Add it to the release
