@@ -42,7 +42,11 @@ for (const [name, exe] of BROWSERS) {
     // A diagram (Mermaid is a plain script) and an image (from the packed notes) on the Guide.
     await page.goto(`${START}#/local-example-notes/Guide.md`, { waitUntil: 'load' });
     check(await until(() => document.querySelector('.mermaid-diagram.drawn svg'), 15000), `${name}: diagrams are drawn`);
+    // Images intentionally load lazily; bring the packed image into view before checking its pixels.
+    await page.waitForSelector('.preview img[src^="blob:"]');
+    await page.$eval('.preview img[src^="blob:"]', image => image.scrollIntoView({ block: "center" }));
     check(await until(() => [...document.querySelectorAll('.preview img')].some((i) => i.src.startsWith('blob:') && i.naturalWidth > 0)), `${name}: images from the packed notes show`);
+    await shot('packed-image');
 
     // An edit is kept in this browser.
     await page.goto(`${START}#/local-example-notes/Home.md`, { waitUntil: 'load' });

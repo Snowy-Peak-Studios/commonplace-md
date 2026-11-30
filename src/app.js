@@ -9,7 +9,7 @@ import {
   inboxCandidates, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker, reposToCheck, repoKey,
   CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks, WAITING, waitingDays, waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, listProp, parentTarget,
   pageListDepth, tocTree, subpagesOf,
-  fieldProp, linkTarget, isDoneStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint, sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, githubFileUrl, assetList, assetOptions, taskAssets, occupiedAssets, assetConflicts,
+  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint, sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, githubFileUrl, assetList, assetOptions, taskAssets, occupiedAssets, assetConflicts,
   sprintSuggestions, taskCommitLinks, linkList, relationFields, taskRelations, blockedTasks,
   hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY, localOnlyLinks, linkCandidates, localOnlyFrom, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, newTasksBlock, newTaskItems, replaceNewTasks, editNewTask, addComment, commentReply,
   blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage, withTaskLayout, boardColumns, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview, sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen, keptResolved,
@@ -2975,7 +2975,7 @@ async function finishReview(repo, task, identity, statuses, button) {
   button.disabled = true;
   try {
     const setup = await loadTaskSetup(repo);
-    const done = setup.fields.find((f) => f.key === "status")?.values?.at(-1) || "Done";
+    const done = finishedTaskStatus(setup);
     if (!await confirmDialog(`Mark ${task.id || shownName(task.path)} as Done?`,
       `Its status becomes ${done}. This saves the task to ${savedOn(repo)}.`, "Mark as Done")) return;
     const { text, sha } = await gh.readText(repo, fullPath(repo, task.path), { fresh: true });

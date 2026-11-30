@@ -5,7 +5,7 @@ import {
   inboxCandidates, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
   TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
-  fieldProp, linkTarget, isDoneStatus, subtasksOf, parentProblem, findTask,
+  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask,
   isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, sprintTasks, sprintSuggestions, taskCommitLinks,
   linkList, relationFields, taskRelations, blockedTasks, setProps, suggestTasks,
   pageListDepth, tocTree, subpagesOf,
@@ -1489,4 +1489,14 @@ test("review completion changes only the configured status for the current revie
   const setup = taskSetup({ fields: { status: { prop: "state", values: ["Open", "Verify", "Shipped"] }, reviewer: { prop: "checked_by" }, assignee: { prop: "assigned" } } });
   const custom = { path: "Tasks/Custom.md", props: { state: "Verify", assigned: "@ann" } };
   assert.deepEqual(reviewDoneProps(custom, setup, { login: "ann" }, ["Verify"]), [["state", "Shipped"]]);
+});
+
+
+test("successful completion uses the configured final status with a default", () => {
+  assert.equal(finishedTaskStatus(), "Done");
+  const setup = taskSetup({ fields: { status: { prop: "stage", values: ["Open", "Review", "Shipped"] } } });
+  assert.equal(finishedTaskStatus(setup), "Shipped");
+  assert.equal(isDoneStatus("shipped", setup), true);
+  assert.equal(isDoneStatus("Cancelled", setup), true);
+  assert.equal(isDoneStatus("Review", setup), false);
 });

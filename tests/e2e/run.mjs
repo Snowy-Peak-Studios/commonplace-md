@@ -2,7 +2,7 @@
 // Every PUT to GitHub is intercepted and answered here, so nothing is written.
 // See tests/e2e/README.md for how to run it.
 import puppeteer from "puppeteer-core";
-import { fillTemplate, isoDate, sprints, sprintChoices, sprintSuggestions, suggestTasks, LinkIndex } from "../../src/vault.js";
+import { fillTemplate, isoDate, sprints, sprintChoices, sprintSuggestions, sprintCapacity, suggestTasks, LinkIndex } from "../../src/vault.js";
 import { parseCsv } from "../../src/csv.js";
 import { blobSha } from "../../src/github.js";
 import { parseBase, candidatePaths, runView, noteProps } from "../../src/bases.js";
@@ -157,7 +157,8 @@ page.on("request", async (req) => {
 
 const shot = (name) => page.screenshot({ path: `${OUT}/${name}.png` });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const check = (ok, what) => log(`${ok ? "PASS" : "FAIL"}  ${what}`);
+let failures = 0;
+const check = (ok, what) => { if (!ok) failures++; log(`${ok ? "PASS" : "FAIL"}  ${what}`); };
 /** Polls `fn` in a page until it's true or `ms` pass. */
 const until = async (fn, ms = 10000, on = page) => {
   for (const end = Date.now() + ms; Date.now() < end; await wait(150)) {
@@ -648,9 +649,10 @@ await page.keyboard.press("End");
 await page.keyboard.type("Ask @");
 const commentOption = commentEditor + " .cm-tooltip-autocomplete li";
 await page.waitForSelector(commentOption, { timeout: 8000 });
-check(await page.$eval(commentOption, (option) => option.textContent.includes("@your-github-login")),
+check(await page.$$eval(commentOption, (options) => options.some((option) => option.textContent.includes("@your-github-login"))),
   "typing @ in a comment offers people from the vault");
-await page.click(commentOption);
+const commentPerson = await page.$$eval(commentOption, options => options.find(o => o.textContent.includes("@your-github-login"))?.id);
+await page.click(`${commentOption}[id="${commentPerson}"]`);
 check(await commentText() === replyDraft + "Ask @your-github-login", "choosing a person completes the mention in the comment");
 await page.click('.note-section[data-section="work-history"] > summary');
 check(await page.$eval('.note-section[data-section="work-history"]', (history) => history.open), "Work History opens to show its entries");
@@ -758,9 +760,9 @@ await page.evaluate(async () => {
 await page.keyboard.type("Ask @your");
 await page.waitForSelector(".cm-tooltip-autocomplete li", { timeout: 8000 }).catch(() => {});
 const picker = await page.$$eval(".cm-tooltip-autocomplete li", (li) => li.map((x) => x.textContent)).catch(() => []);
-// CodeMirror ignores Enter for a moment after the list opens, so a quick key press doesn't pick by mistake.
-await wait(300);
-await page.keyboard.press("Enter");
+// Agent names are valid suggestions too; select the person this check intends to insert.
+const personOption = await page.$$eval(".cm-tooltip-autocomplete li", options => options.find(o => o.textContent.includes("@your-github-login"))?.id);
+await page.click(`.cm-tooltip-autocomplete li[id="${personOption}"]`);
 await wait(200);
 const picked = await page.evaluate(async () => {
   const { EditorView } = await import(new URL("vendor/vendor.js", location.href).href);
@@ -1224,7 +1226,7 @@ const boardSubs = await page.evaluate(() => {
   const box = document.querySelector(".note-body .subtasks");
   return { code: !!document.querySelector(".note-body .app-block"), of: box?.querySelector(".st-of")?.textContent ?? "",
     href: decodeURIComponent(box?.querySelector(".st-of")?.getAttribute("href") ?? ""), count: box?.querySelector(".st-count")?.textContent ?? "",
-    rows: box?.querySelectorAll(".st-list li").length ?? 0, add: !!box?.querySelector("button") };
+    rows: box?.querySelectorAll(".st-list li").length ?? 0, add: [...(box?.querySelectorAll("button") ?? [])].some(button => button.textContent.includes("Add subtask")) };
 });
 check(!boardSubs.code && boardSubs.of === "of T-6Get set up" && boardSubs.href.endsWith("/Tasks/Get set up.md") && boardSubs.count === "2 of 3 done"
   && boardSubs.rows === 3 && !boardSubs.add, "a ```subtasks block with task: shows that task's subtasks on another page, read only: " + JSON.stringify(boardSubs));
@@ -1304,7 +1306,7 @@ const homeSprint = await page.evaluate(() => {
   const box = document.querySelector(".note-body .sprint-box");
   return { code: !!document.querySelector(".note-body .app-block"), of: box?.querySelector(".st-of")?.textContent ?? "",
     href: decodeURIComponent(box?.querySelector(".st-of")?.getAttribute("href") ?? ""), when: box?.querySelector(".sprint-when")?.textContent ?? "",
-    empty: box?.querySelector(".sprint-empty")?.textContent ?? "", start: !!box?.querySelector("button") };
+    empty: box?.querySelector(".sprint-empty")?.textContent ?? "", start: [...(box?.querySelectorAll("button") ?? [])].some(button => button.textContent.includes("Start the next sprint")) };
 });
 check(!homeSprint.code && !homeSprint.start && (nowSprint
   ? homeSprint.of === nowSprint.name && homeSprint.href.endsWith(`/${nowSprint.path}`) && homeSprint.when === "Now"
@@ -1347,9 +1349,10 @@ const startDialog = await page.evaluate(() => ({
   move: [...document.querySelectorAll('dialog[open] input[type="checkbox"]')].map((b) => b.checked && b.value),
   capacity: document.querySelector("dialog[open] .sprint-plan")?.innerText,
 }));
-check(startDialog.name === "Sprint 3" && startDialog.dates[0] >= "2026-11-30" && startDialog.move.join() === "Tasks/Add a reading list.md",
+check(startDialog.name === "Sprint 3" && startDialog.dates[0] >= isoDate() && startDialog.move.join() === "Tasks/Add a reading list.md",
   "it suggests Sprint 3 after Sprint 2, with Sprint 2's unfinished task ticked: " + JSON.stringify(startDialog));
-check(startDialog.capacity.includes("About 2 points") && startDialog.capacity.includes("Selected: 2 points across 1 task"),
+const expectedCapacity = sprintCapacity(realSprints, await realNotes("Tasks"), { today: isoDate(), resolve: target => `Sprints/${target}.md` });
+check(startDialog.capacity.includes(`About ${Number(expectedCapacity.average.toFixed(1))}`) && startDialog.capacity.includes("Selected: 2 points across 1 task"),
   "the dialog explains past capacity and shows the selected total: " + startDialog.capacity);
 await page.evaluate(() => document.querySelector('dialog[open] input[type="checkbox"]').click());
 check(await until(() => document.querySelector("dialog[open] .sprint-plan")?.innerText.includes("Selected: 0 points across 0 tasks")),
@@ -1375,7 +1378,8 @@ check(await until(() => {
 }, 40000), "the Task Board shows the sprints' base too");
 await page.evaluate(() => document.querySelectorAll(".base-view")[1].scrollIntoView());
 await shot("8g-board-sprints");
-const currentView = runView(parseBase((await realFile("Bases/Sprints.base")).text), 0, realSprints);
+const allSprintRows = [...realSprints, { path: "Sprints/Sprint 3.md", props: noteProps(sprintTree[0].content) }];
+const currentView = runView(parseBase((await realFile("Bases/Sprints.base")).text), 0, allSprintRows);
 const currentShown = await page.evaluate(() => {
   const v = document.querySelectorAll(".base-view")[1];
   return { tab: v.querySelector('.base-tab[aria-selected="true"]')?.textContent, count: parseInt(v.querySelector(".base-count").textContent, 10) };
@@ -1526,7 +1530,8 @@ check(puts.length === boardPuts + 1 && puts.at(-1).text === boardTask.text.repla
 
 
 const editBoard = '[aria-label="Edit card T-3"]';
-await page.click(editBoard);
+await page.waitForSelector(editBoard);
+await page.$eval(editBoard, button => button.click());
 await page.waitForSelector("#board-edit-priority");
 const beforeBoardPriority = boardState.text;
 const boardPriorityPuts = puts.length;
@@ -1610,7 +1615,9 @@ check(await page.$eval("#title .badge", (b) => b.textContent === "Read only").ca
 check(await page.evaluate(() => ["#mode", "#save-btn", "#side-new"].every((s) => document.querySelector(s).hidden)), "no Edit, Save or New note there");
 check(await page.$$eval(".preview input.task", (bs) => bs.length > 0 && bs.every((b) => b.disabled)), "its checkboxes can't be ticked");
 check(await page.$eval("#edit-tools", (t) => t.hidden), "a read-only vault has no Insert or Add image control");
-check(await page.$$eval(".note-rating [role=radio]", (bs) => bs.length === 6 && bs.every((b) => b.disabled)), "a read-only vault shows the stars but can't change them");
+await page.goto(at("How To/Write and link notes.md"), { waitUntil: "networkidle0" });
+await page.waitForSelector(".note-rating [role=radio]");
+check(await page.$$eval(".note-rating [role=radio]", (bs) => bs.length === 6 && bs.every((b) => b.disabled)), "a read-only page with a rating block shows the stars but can't change them");
 await shot("10-read-only");
 await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
 check(await until(() => !!document.querySelector(".board-card a"), 15000)
@@ -1780,3 +1787,6 @@ check(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegist
 log("PUT requests intercepted (none reached GitHub):", puts.length);
 log("page errors:", errors.length ? "\n  " + errors.join("\n  ") : "none");
 await browser.close();
+
+log(`Browser checks: ${failures} failed`);
+if (failures) process.exitCode = 1;

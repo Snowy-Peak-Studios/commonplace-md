@@ -1546,12 +1546,16 @@ export function linkTarget(v) {
   return blank(first) ? "" : linkName(first);
 }
 
+/** The project's successful completion state, shared by reviews and sprint capacity. */
+export function finishedTaskStatus(setup = null) {
+  return String(setup?.fields.find((f) => f.key === "status")?.values?.at(-1) || "Done").trim() || "Done";
+}
+
 /** Whether a status means the work is over: Done, Cancelled, Won't do, or the last of the setup's statuses. */
 export function isDoneStatus(status, setup = null) {
   const s = String(status ?? "").trim();
   if (!s) return false;
-  const statuses = setup?.fields.find((f) => f.key === "status")?.values;
-  return FINISHED.test(s) || (!!statuses?.length && s.toLowerCase() === statuses.at(-1).toLowerCase());
+  return FINISHED.test(s) || s.toLowerCase() === finishedTaskStatus(setup).toLowerCase();
 }
 
 /**
@@ -1773,7 +1777,7 @@ export function nextSprint(last, days, today) {
 export function sprintCapacity(sprintNotes, tasks, { today, sprintProp = "sprint", statusProp = "status", estimateProp = "estimate", resolve, setup = null } = {}) {
   const past = sprints(sprintNotes, today).filter((s) => s.end && s.end < today)
     .sort((a, b) => b.end.localeCompare(a.end) || b.start.localeCompare(a.start) || a.path.localeCompare(b.path)).slice(0, 3);
-  const finalStatus = String(setup?.fields.find((f) => f.key === "status")?.values?.at(-1) ?? "Done").toLowerCase();
+  const finalStatus = finishedTaskStatus(setup).toLowerCase();
   const doneBySprint = past.map((s) => ({ sprint: s, tasks: tasks.filter((n) => {
     const target = linkTarget(n.props[sprintProp]);
     const done = String(n.props[statusProp] ?? "").trim().toLowerCase();
@@ -1957,7 +1961,7 @@ export function reviewTasks(notes, setup, identity, statuses = ["Testing"]) {
 /** Only the status edit for a task this person can still review; null when it moved. */
 export function reviewDoneProps(note, setup, identity, statuses = ["Testing"]) {
   if (!reviewTasks([note], setup, identity, statuses).length) return null;
-  const done = setup?.fields.find((f) => f.key === "status")?.values?.at(-1) || "Done";
+  const done = finishedTaskStatus(setup);
   return [[fieldProp(setup, "status"), done]];
 }
 
