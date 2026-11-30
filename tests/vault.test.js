@@ -9,7 +9,7 @@ import {
   isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, sprintTasks, sprintSuggestions, taskCommitLinks,
   linkList, relationFields, taskRelations, blockedTasks, setProps, suggestTasks,
   pageListDepth, tocTree, subpagesOf,
-  hasBlock, withBlocks, withTaskLayout, addComment, commentReply, blockContents, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, relativeLink, boardColumns, assigneeOptions, assigneeMatches, assignmentTasks, reviewTasks, sortAssignments, withSeenAssignments,
+  hasBlock, withBlocks, withTaskLayout, addComment, commentReply, blockContents, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, relativeLink, boardColumns, assigneeOptions, assigneeMatches, assignmentTasks, reviewTasks, reviewDoneProps, sortAssignments, withSeenAssignments,
 } from "../src/vault.js";
 
 const NOTE = [
@@ -1474,4 +1474,19 @@ test("active work joins the current sprint and keeps completed history", () => {
   assert.deepEqual(workSprintProps({ status: "In Progress" }, { setup: off, current }), []);
   const custom = taskSetup({ fields: { sprint: { on: true, prop: "iteration" }, status: { on: true, prop: "state" }, type: { on: true, prop: "kind" } } });
   assert.deepEqual(workSprintProps({ state: "In Progress", kind: "Story" }, { setup: custom, current }), [["iteration", "[[Sprint 2]]"]]);
+});
+
+
+test("review completion changes only the configured status for the current reviewer", () => {
+  const note = { path: "Tasks/Review.md", props: { id: "X-1", status: "Testing", reviewer: "Ann Example", assignee: "Other", sprint: "[[Sprint 1]]" } };
+  const original = structuredClone(note);
+  assert.deepEqual(reviewDoneProps(note, null, { name: "Ann Example" }), [["status", "Done"]]);
+  assert.deepEqual(note, original, "the review request does not mutate task properties");
+  assert.equal(reviewDoneProps(note, null, { name: "Other" }), null, "an explicit reviewer wins over the assignee");
+  for (const status of ["To Do", "In Progress", "Done", "Cancelled"])
+    assert.equal(reviewDoneProps({ ...note, props: { ...note.props, status } }, null, { name: "Ann Example" }), null);
+  assert.equal(reviewDoneProps({ ...note, props: { ...note.props, type: "Epic" } }, null, { name: "Ann Example" }), null);
+  const setup = taskSetup({ fields: { status: { prop: "state", values: ["Open", "Verify", "Shipped"] }, reviewer: { prop: "checked_by" }, assignee: { prop: "assigned" } } });
+  const custom = { path: "Tasks/Custom.md", props: { state: "Verify", assigned: "@ann" } };
+  assert.deepEqual(reviewDoneProps(custom, setup, { login: "ann" }, ["Verify"]), [["state", "Shipped"]]);
 });

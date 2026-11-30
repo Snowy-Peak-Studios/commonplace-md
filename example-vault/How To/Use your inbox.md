@@ -74,6 +74,8 @@ Add `reviews` to a needs-attention block's show line. For a review-only panel, u
 
 Reviews come first. A named reviewer takes precedence over an assignee; with no reviewer the assignee identifies the person. A review task appears once within a combined box even when it also has a question or assignment. It stays visible until its status changes, including after Seen on other items.
 
+Each writable review row has **Mark as Done**. Confirm once to save the project's finished status in one commit; the assignee and other fields stay as saved, and the row leaves the list. Click the task name to open it for a closer look or rework. A changed task or conflicting save is refused; reload before trying again. Read-only vaults have no completion button.
+
 Each review row shows the task's **review** summary: what changed and what to test, the first three lines of each, with a link to the task for the rest. Whoever hands a task to review writes it in a `review` block on the task:
 
 ~~~markdown

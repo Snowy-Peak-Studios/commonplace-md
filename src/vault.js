@@ -1954,6 +1954,13 @@ export function reviewTasks(notes, setup, identity, statuses = ["Testing"]) {
   }));
 }
 
+/** Only the status edit for a task this person can still review; null when it moved. */
+export function reviewDoneProps(note, setup, identity, statuses = ["Testing"]) {
+  if (!reviewTasks([note], setup, identity, statuses).length) return null;
+  const done = setup?.fields.find((f) => f.key === "status")?.values?.at(-1) || "Done";
+  return [[fieldProp(setup, "status"), done]];
+}
+
 /** The open tasks assigned to the person's GitHub login or vault name. */
 export function assignmentTasks(notes, setup, identity) {
   const key = fieldProp(setup, "assignee");

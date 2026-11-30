@@ -12,7 +12,7 @@ import {
   fieldProp, linkTarget, isDoneStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint, sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, githubFileUrl, assetList, assetOptions, taskAssets, occupiedAssets, assetConflicts,
   sprintSuggestions, taskCommitLinks, linkList, relationFields, taskRelations, blockedTasks,
   hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY, localOnlyLinks, linkCandidates, localOnlyFrom, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, newTasksBlock, newTaskItems, replaceNewTasks, editNewTask, addComment, commentReply,
-  blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage, withTaskLayout, boardColumns, assigneeOptions, foldName, assignmentTasks, reviewTasks, taskReview, sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen, keptResolved,
+  blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage, withTaskLayout, boardColumns, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview, sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen, keptResolved,
   noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
 } from "./vault.js";
 import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions, boardOptions } from "./markdown.js";
@@ -2969,6 +2969,43 @@ async function loadReviews(repo, name, login, statuses, withSummary = false) {
   return reviews.map((t) => ({ ...t, review: byPath.get(t.path) ?? null }));
 }
 
+/** Close a reviewed task from its row, refusing stale rows and concurrent saves. */
+async function finishReview(repo, task, identity, statuses, button) {
+  if (!canWrite(repo) || !usable(repo)) return;
+  button.disabled = true;
+  try {
+    const setup = await loadTaskSetup(repo);
+    const done = setup.fields.find((f) => f.key === "status")?.values?.at(-1) || "Done";
+    if (!await confirmDialog(`Mark ${task.id || shownName(task.path)} as Done?`,
+      `Its status becomes ${done}. This saves the task to ${savedOn(repo)}.`, "Mark as Done")) return;
+    const { text, sha } = await gh.readText(repo, fullPath(repo, task.path), { fresh: true });
+    const props = noteProps(text);
+    const entries = reviewDoneProps({ path: task.path, props }, setup, identity, statuses);
+    if (!canWrite(repo) || !usable(repo) || !task.sha || sha !== task.sha || !entries) {
+      toast(`${shownName(task.path)} changed since this review was shown. Reload it first.`, "error");
+      return;
+    }
+    const next = setProps(text, entries);
+    if (!next) throw Error("The task has no properties to change.");
+    const res = await gh.writeText(repo, fullPath(repo, task.path), next, sha,
+      `${task.id ? task.id + ": " : ""}marked as ${done} from ${APP_NAME}`);
+    wroteCommit(repo, res);
+    baseCache("baseProps", repo)[res.sha] = noteProps(next);
+    treeChanged(repo, task.path, res.sha);
+    checkInboxDot(repo);
+    if (app.file?.repo === repo && app.file.dom?.preview.isConnected) {
+      const scroll = $("#main").scrollTop;
+      renderPreview();
+      $("#main").scrollTop = scroll;
+    }
+    toast(`${task.id || shownName(task.path)} marked as Done`, "ok");
+  } catch (e) {
+    toast(e.isConflict ? `${shownName(task.path)} changed before it could be saved. Reload it first.` : `Not changed: ${e.message}`, "error");
+  } finally {
+    if (button.isConnected) button.disabled = false;
+  }
+}
+
 /** Each task's review summary (`taskReview`), from its whole text: cached by blob sha, like `taskAssets`. */
 async function readTaskReviews(repo, tree, paths) {
   const cache = baseCache("taskReview", repo);
@@ -3077,11 +3114,16 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
       showSet ? "" : "Questions and mentions (the block sets no show)",
     ].filter(Boolean).join(" · ");
     if (canMark && ms.open.length + assigned.open.length > 1) head.after(h("button", { class: "btn small ghost attention-all", type: "button", title: "Mark every new assignment and mention as seen", onclick: () => markSeen(ms.open, assigned.open) }, icon("check"), "All seen"));
-    const reviewRow = (t) => h("li", { class: "attention-review" }, kind("review"),
-      h("a", { href: hrefFor(repo, t.path), class: "suggest-name" }, t.id ? h("span", { class: "muted" }, `${t.id} `) : null, shownName(t.path)),
-      h("span", { class: "chip" }, t.status), h("a", { href: hrefFor(repo, t.path), class: "btn small" }, "Review"),
-      tasks.find((q) => q.path === t.path)?.question ? h("span", { class: "attention-text" }, tasks.find((q) => q.path === t.path).question) : null,
-      reviewSummary(t.review, hrefFor(repo, t.path)));
+    const reviewRow = (t) => {
+      const expectedSha = tree.files.get(t.path);
+      return h("li", { class: "attention-review" }, kind("review"),
+        h("a", { href: hrefFor(repo, t.path), class: "suggest-name" }, t.id ? h("span", { class: "muted" }, `${t.id} `) : null, shownName(t.path)),
+        h("span", { class: "chip" }, t.status),
+        canWrite(repo) && usable(repo) ? h("button", { class: "btn small review-done", type: "button",
+          onclick: (event) => finishReview(repo, { ...t, sha: expectedSha }, { name: owner, login }, reviewStatuses, event.currentTarget) }, "Mark as Done") : null,
+        tasks.find((q) => q.path === t.path)?.question ? h("span", { class: "attention-text" }, tasks.find((q) => q.path === t.path).question) : null,
+        reviewSummary(t.review, hrefFor(repo, t.path)));
+    };
     const rows = [
       reviews.length && show.length > 1 ? h("li", { class: "attention-section" }, h("strong", {}, "For review")) : null,
       ...reviews.map(reviewRow), ...asked.map(questionRow),

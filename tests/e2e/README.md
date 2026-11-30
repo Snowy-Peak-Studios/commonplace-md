@@ -96,3 +96,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Automatic sprint assignment
 
 `node work-sprint.mjs <screenshot directory>` uses a local browser vault with no token or remote requests. It checks Claim, starting future work, active-task field edits and editor Save, completed history, and the planning warning for missing historical sprint assignments. It captures desktop/phone light/dark layouts. Start a local server and set `BASE` if its port differs from the script default (8781).
+
+## Complete an inbox review
+
+`node review-done.mjs <screenshot directory>` intercepts every GitHub request with fictional fixtures and needs no token. It checks confirmation/cancel, keyboard completion, exact one-save status changes, preserved task fields, custom status properties, stale revisions/reviewers/states, write conflicts and read-only rows. Desktop/phone light/dark screenshots are saved. `BASE` defaults to port 8781.

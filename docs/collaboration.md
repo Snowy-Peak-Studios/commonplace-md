@@ -124,3 +124,7 @@ An inbox is a note for things to sort later: new tasks, notes, questions.
 
   Add `assignments` to show the open tasks assigned to the inbox's GitHub login or vault name. **Seen** folds an assignment under *Seen* across devices. Changing the assignee through the app creates a new assignment. Email-only labels stay on the task.
 - **The Inbox dot:** when your own inbox's ` ```needs-attention ` block has a question waiting for your answer, or a mention with no reply that isn't seen, the Inbox button (and the Inbox row in the sidebar) shows a red dot. It's checked in the background with the box's own look-ups, so it reads nothing new after the first time.
+
+### Close a reviewed task from the inbox
+
+Add `reviews` to a needs-attention block's `show` list and set `review-statuses: Testing` (or your review states). On writable rows, **Mark as Done** asks for confirmation, then saves only the configured finished status in one commit. The task name opens the full task. The app rereads the task and refuses a changed revision, reviewer or review state; conflicts leave the row visible for reload. Read-only rows keep their task link without a completion button.
