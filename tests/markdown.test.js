@@ -4,13 +4,21 @@ import { createMarkdown, renderNote, topTasksOptions, attentionOptions, appBlock
 import { LinkIndex } from "../src/vault.js";
 
 const md = createMarkdown();
-const idx = new LinkIndex(["Home.md", "Notes/Inbox.md", "Attachments/pic.png", "Task Board.md", "Bases/Task Board.base"]);
+const idx = new LinkIndex(["Home.md", "Notes/Inbox.md", "Attachments/pic.png", "Attachments/Lektion 3.mp3", "Attachments/clip.mp4", "Task Board.md", "Bases/Task Board.base"]);
 const env = {
   fromPath: "Notes/Inbox.md",
   resolve: (t) => idx.resolve(t, "Notes/Inbox.md"),
   href: (p, h) => `#/vault/${p}${h ? "?h=" + h : ""}`,
 };
 const render = (text) => renderNote(md, text, env).html;
+
+test("headings and every fenced block render stable fold targets", () => {
+  const html = render("# Title\n\n## Section\n\n```sprint\nsprint: current\n```\n\n```text\nexample\n```");
+  assert.match(html, /<h1 data-heading="Title">Title<\/h1>/);
+  assert.match(html, /<h2 data-heading="Section">Section<\/h2>/);
+  assert.match(html, /class="app-block" data-block="sprint"/);
+  assert.match(html, /<pre><code class="language-text">example/);
+});
 
 test("wikilinks become links, and missing ones are marked", () => {
   const html = render("See [[Home]], [[Task Board#Goals|the goals]] and [[Nowhere]].");
@@ -29,6 +37,14 @@ test("image embeds, .base views and page embeds", () => {
   assert.match(html, /<span class="embed-page" data-path="Task Board.md" data-heading="Goals"><span class="embed-head"><a class="wikilink"/);
   // Inside an embedded page, embeds stay links, so pages can't embed each other forever.
   assert.match(renderNote(md, "![[Task Board]]", { ...env, depth: 1 }).html, /<span class="embed-note"><a class="wikilink"/);
+});
+
+test("audio and video embeds become player placeholders, with a name from the alias", () => {
+  assert.match(render("![[Lektion 3.mp3]]"), /<span class="embed-media" data-path="Attachments\/Lektion 3.mp3" data-kind="audio" data-alt="Lektion 3.mp3"><\/span>/);
+  assert.match(render("![[clip.mp4|The clip]]"), /<span class="embed-media" data-path="Attachments\/clip.mp4" data-kind="video" data-alt="The clip"><\/span>/);
+  assert.match(render("![[gone.ogg]]"), /<span class="embed-note missing">Missing audio: gone.ogg<\/span>/);
+  // A plain link to a recording stays a link.
+  assert.match(render("[[Lektion 3.mp3]]"), /<a class="wikilink" href="#\/vault\/Attachments\/Lektion 3.mp3"/);
 });
 
 test("callouts render as boxes, foldable ones as details", () => {
@@ -148,13 +164,38 @@ test("a task's and a sprint's blocks become placeholders that keep their code", 
 });
 
 test("a task's block options: task names another task by its ID, name or link; other lines are ignored", () => {
-  assert.deepEqual(appBlockOptions(""), { task: "", sprint: "" });
-  assert.deepEqual(appBlockOptions("Task: T-12\nnote: hi"), { task: "T-12", sprint: "" });
-  assert.deepEqual(appBlockOptions("task: '[[Get set up]]'"), { task: "[[Get set up]]", sprint: "" });
-  assert.deepEqual(appBlockOptions("task:"), { task: "", sprint: "" });
-  assert.deepEqual(appBlockOptions("Sprint: current"), { task: "", sprint: "current" });
+  const none = { task: "", sprint: "", show: "", owner: "", login: "" };
+  assert.deepEqual(appBlockOptions(""), none);
+  assert.deepEqual(appBlockOptions("Task: T-12\nnote: hi"), { ...none, task: "T-12" });
+  assert.deepEqual(appBlockOptions("task: '[[Get set up]]'"), { ...none, task: "[[Get set up]]" });
+  assert.deepEqual(appBlockOptions("task:"), none);
+  assert.deepEqual(appBlockOptions("Sprint: current"), { ...none, sprint: "current" });
   assert.equal(render("```sprint\nsprint: next\n```\n"),
     '<div class="app-block" data-block="sprint" data-sprint="next"><pre><code>sprint: next\n</code></pre></div>\n');
+});
+
+test("an occupied block becomes a placeholder that keeps its options", () => {
+  assert.equal(render("```occupied\nshow: conflicts\n```\n"), '<div class="occupied-block"><pre><code>show: conflicts\n</code></pre></div>\n');
+  assert.equal(render("```Occupied\n```\n"), '<div class="occupied-block"><pre><code>occupied</code></pre></div>\n');
+});
+
+test("an assets block becomes a placeholder holding its lines, with no options read, and says when it's empty", () => {
+  assert.equal(render("```assets\nSource/A.cpp\ntask: not an option\n```\n"),
+    '<div class="app-block" data-block="assets"><pre><code>Source/A.cpp\ntask: not an option\n</code></pre></div>\n');
+  assert.equal(render("```assets\n```\n"), '<div class="app-block" data-block="assets" data-empty="1"><pre><code>assets</code></pre></div>\n');
+});
+
+test("a sprint block's show, owner and login: progress only, and whose share it counts", () => {
+  const none = { task: "", sprint: "", show: "", owner: "", login: "" };
+  assert.deepEqual(appBlockOptions("sprint: current\nShow: Progress\nowner: 'Ana Lee'\nlogin: @ana-gh"),
+    { ...none, sprint: "current", show: "progress", owner: "Ana Lee", login: "ana-gh" });
+  assert.equal(appBlockOptions("show: all").show, "", "anything but progress shows it all");
+  assert.equal(appBlockOptions("show: tasks").show, "");
+  assert.equal(render("```sprint\nsprint: current\nshow: progress\nowner: A & B\n```\n"),
+    '<div class="app-block" data-block="sprint" data-sprint="current" data-show="progress" data-owner="A &amp; B">'
+    + '<pre><code>sprint: current\nshow: progress\nowner: A &amp; B\n</code></pre></div>\n');
+  assert.equal(render("```subtasks\nshow: progress\nowner: Ana\n```\n"),
+    '<div class="app-block" data-block="subtasks"><pre><code>show: progress\nowner: Ana\n</code></pre></div>\n', "only a sprint block takes them");
 });
 
 test("a needs-attention block becomes a placeholder with what it shows, its owner and login, holding its source", () => {
@@ -234,4 +275,29 @@ test("AI history charts require an explicit fence and preserve escaped source op
   const html = render("```ai-work-time\ngroup: <script>\n```");
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>/);
+});
+
+test("toc and subpages fences become placeholders for the app, with escaped source", () => {
+  assert.match(render("```toc\n```"), /<div class="page-list-block" data-kind="toc"><pre><code>toc<\/code>/);
+  assert.match(render("```Subpages\ndepth: 2\n```"), /data-kind="subpages"><pre><code>depth: 2/);
+  assert.doesNotMatch(render("```toc\ndepth: <script>\n```"), /<script>/);
+});
+
+test("a task's ```review block renders as its Review section, both lists, empty ones said", () => {
+  const html = render(["# Task", "```review", "changed:", "- The **inbox** shows it.", "test:", "- [ ] Open [[Home]]", "```"].join("\n"));
+  assert.match(html, /data-section="review" data-heading="Review"><h2>Review<\/h2>/);
+  assert.match(html, /<strong>What changed<\/strong>[\s\S]*<li>The <strong>inbox<\/strong> shows it\.<\/li>/);
+  assert.match(html, /<strong>What to test<\/strong>[\s\S]*<li>Open <a class="wikilink"/);
+  assert.doesNotMatch(html, /type="checkbox"/, "checks are plain items, not boxes to tick");
+  const empty = render("```review\nchanged:\n- Only this\n```");
+  assert.match(empty, /What to test<\/strong><\/p>\n<p><em>Not written yet\.<\/em>/);
+});
+
+test("a ```rating block is an app block the app fills with the note's stars; a note without one has none", () => {
+  assert.match(render("# Soup\n\n```rating\n```\n"), /<div class="app-block" data-block="rating"><pre><code>rating<\/code><\/pre><\/div>/);
+  assert.doesNotMatch(render("---\nrating: 4\n---\n# Soup\n"), /data-block="rating"/, "a rating property alone draws no stars");
+});
+
+test("a ```local-only-links block is a box the app fills", () => {
+  assert.match(render("```local-only-links\n```\n"), /<div class="local-only-block"><pre><code>local-only-links<\/code><\/pre><\/div>/);
 });

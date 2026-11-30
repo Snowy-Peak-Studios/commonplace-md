@@ -27,6 +27,35 @@ If your person says the rules are already set up, just delete this section.
 - Start at `Home.md`: it says where everything is.
 - Every page but `Home.md` has a `parent` property that links to the page above it. A new page gets one too, and every `[[link]]` leads to a page that exists.
 
+## The vault is your memory
+
+Your person may switch agents, or start a new session, at any time. What isn't saved in the vault is lost to the next one: your chat, and your agent's own memory, are not where project facts live. So save each thing where the next agent looks for it:
+
+| What | Where |
+| --- | --- |
+| What a task is and when it's done | The task: `description`, `acceptance-criteria` |
+| What you did, checked and found, step by step | The task's `work-history` |
+| What changed and what to test, for review | The task's `review` block |
+| A question, and its answer | The task, with a line in your person's inbox (see Questions) |
+| A decision and its reason | The task's notes, and the page about that topic |
+| How something works, for good | The page about that topic (a how-to, a guide), not only the task |
+| Work you stop before it's done | A **handoff** in the task's `work-history` (below) |
+
+- **Before you stop** in the middle of a task (the session ends, your person switches agents, you wait for an answer), write a handoff in its `work-history`, commit and push it:
+
+  ```markdown
+  - **Handoff** (2026-05-02, Your name (Claude) → the next agent)
+    - Done: the criteria you met, and the commit.
+    - Next: the very next step.
+    - Open: questions waiting, and where they are.
+    - Checks: what you ran, and what still fails.
+  ```
+
+  Then set `assignee` to your person's name alone (no agent after it): the task stays theirs, and their next agent takes it first (see Picking a task).
+- **To pick a task up**, read its note from the top: criteria, comments, the last handoff in `work-history`, then its commits. Start from **Next**. Where the notes and the code disagree, trust the code, and say so in the task.
+- Save the outcome, not the chat: short facts and their reasons, never pasted conversations or anything private. A vault only on one device stays there; never copy its notes anywhere else to "remember" them.
+- Your agent's own memory can hold how your person likes to work. Project facts go in the vault, even when you remember them too.
+
 ## Every session starts the same way
 
 1. `git pull --rebase --autostash`. People write from their phones and other devices all day. If the rebase stops on a conflict, sort it out first, keeping both sides' edits.
@@ -84,9 +113,14 @@ Tasks that belong here can still be committed with their source cleanup in one s
 - Finish the task you claimed, or hand it back for required review, before you start another.
 - **Giving one up:** set it back to `status: To Do` and `assignee: ""`, add a line on how far it got, commit and push.
 
+### Occupied assets
+
+- When a task will change files or assets, list them in its ` ```assets ` block when you claim it: one path per line from the repo's root, a folder ending with `/`. It's the plan, so your person and other agents can see what the task will touch. Update it when the plan changes. What you really changed is in the task's commits, not here.
+- **Before you claim**, look at the task's *Occupied assets* box (or the ` ```occupied ` block on the Task Board). A warning there means another task in progress plans to change the same file: tell your person and ask before you start, rather than working on it at the same time.
+
 ### Done
 
-- When your person requires review, finish the criteria and checks, record the work/commit and previous agent assignment, then hand the task to its reviewer in Testing (or the configured review state). They have the final close/rework decision. Do not claim a review handoff as approval.
+- When your person requires review, finish the criteria and checks, record the work/commit and previous agent assignment, write the task's `review` block (what changed and what to test, a few short lines each; [the format](How%20To/Use%20your%20inbox.md#review-completed-work)), then hand the task to its reviewer in Testing (or the configured review state). They have the final close/rework decision. Do not claim a review handoff as approval.
 - Otherwise set `status: Done` only when every criterion is met, or record an explicit decision by your person to close it. Write the work and commit in its notes; keep assignment/history.
 - If part of it is left, narrow the task to what was done (Done) and add a new To Do task for exactly what's left.
 
@@ -111,8 +145,8 @@ A question lives on the task it's about, with its answer next to it. The inbox o
 
      One question per task at a time; several open ones go in the same part as (1), (2).
 2. **In your person's inbox**, under **Needs attention**: a ` ```needs-attention ` block there lists the task by itself (from its `question:`), so write nothing. With no block there, write one line, `- [[<task title>]]: <the question in a few words>`, nothing more.
-3. **The answer** is written under **Answer:** on the task. An answer written under the inbox's line counts the same.
-4. **Acting on it**: do what the answer says, then move it into the task's notes as a record (who, the date, the options in short, their words), take out the *Question* part, empty `question:`, take out the inbox's line if you wrote one, and tick the criterion it settles (and drop `ready: decision`).
+3. **The answer** can go under **Answer:** on the task, or in a fresh dated comment on that task. A comment counts only when its author is the inbox's configured `github` login and its text starts with the configured `agent_mention` (for example, `@your-agent`), and the task has its current *Question* part. The app links the comment to that question; only comments with nonempty text after the agent mention count, and the latest valid matching reply wins. Older comments without that link, other people's comments and comments for an earlier question do not count. If the question or the `question` property changes, old comment replies stop counting. Write **Answer:** or post a fresh reply to the new question. The answer means *Answered, waiting for the agent*; it does not complete the task or bypass review.
+4. **Acting on it**: do what the answer says, then record the author, their words and the decision in the task's notes. Remove the whole *Question* part, including its hidden question marker, empty `question:`, and take the inbox's line out if you wrote one. Tick the criterion it settles (and drop `ready: decision`).
 5. **A question with no task**: make the task first if it's work for this vault; if it isn't, ask it in the inbox as a whole item.
 
 Then move on to another task while it waits.
@@ -122,11 +156,23 @@ Then move on to another task while it waits.
 - To point someone to a place, write `@` and their GitHub login there (the `github` of their inbox). The ` ```needs-attention ` block in their inbox lists it; nothing else needs writing.
 - To answer a mention, reply on the very next line, starting with `@` and the login of who wrote it: that clears it from your person's box. In a Comments block, the next dated comment starting with `@` and their login counts the same.
 - A question for your own person still goes on its task (see Questions).
+- **Mentions of you, the agent**: your person's inbox may name you in `agent_mention` (e.g. `your-agent`). When you sort the inbox, find every `@` and that name in the vault, in any note's text or Comments block (`grep -rn "@your-agent" --include=*.md .`; not in front matter or code). One with no reply right under it is open: do what it asks (a task, an edit, an answer), then reply on the very next line, or as the next comment, starting with `@` and your person's login and saying what you did. That reply marks it handled, so it isn't done twice. Another person's agent name isn't yours.
 
 ## Keep the vault in step
 
 - When something changes, change the pages that describe it in the same commit: the task, the page about the topic, and the links and `parent` properties of any page you add, move or rename.
 - Facts come from the notes, the commits and your person's words. Where something isn't known, say so rather than guess.
+- **`_local_only` folders stay on one device** (they're in `.gitignore`): never commit their notes, never copy them elsewhere, and never link into one from a note outside it, since everyone else gets a link to nothing. Before you commit, check the notes you changed: `grep -rn "_local_only" --include=*.md . | grep -v "^\./\(.*/\)\?_local_only/"` lists the lines outside such a folder that name it, and a `[[Name]]` of a note inside one (`find . -path "*_local_only/*" -name "*.md"`) counts too. Link to a shared note instead, or tell your person. The app's ` ```local-only-links ` block lists them all.
+
+## Use fewer credits
+
+Ordinary, repeated work should cost as little as it can, without skipping the rules above or your person's decisions.
+
+- **Automation first.** When a script, a test, a template or a fixed command can do a job, use it, and keep the AI for what needs judgment: unclear wishes, design, writing, the unusual case.
+- **Read what the job needs.** After the session start, search first (`rg -n` or `grep -rn`), then read the lines around the match. Read a long page by its headings (`grep -n '^#' <page>`), then only the section you need. Read a page once per session, again only if it changed (`git log -1 -- <page>`). Keep long test logs in a file and report the counts and failures.
+- **Ask the code graph before changing code.** If this vault sits next to code, or a task changes code, look the code up in a graph of it first, such as [graphify](https://github.com/Graphify-Labs/graphify): who calls a function, what a change touches. Build it from the code alone (`graphify extract . --code-only`), which needs no AI model, and keep it up to date with the code. Check with a search what a graph can't see, like calls through an object.
+- **Hand bookkeeping to a subagent.** Bookkeeping is the clerical work around a task, done by fixed rules: inbox lines turned into task notes, claim and Done edits, links and `parent` lines, the same small fix across many notes. If your agent can start a subagent on a smaller, cheaper model, give it a batch of these with a short, exact brief (the files, the values, the template, what done looks like), check its work by the diff (`git diff`), then commit and push yourself. Not for one small edit: that costs less to do yourself. Never hand it a decision, a question for your person, the privacy check before a public push, or a review. It saves because its reading stays out of the main conversation, which every later turn reads again.
+- **No subagents?** Do the bookkeeping as one batch at the end of the task, not spread over many turns.
 
 ## Skills
 

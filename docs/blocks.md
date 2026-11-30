@@ -4,7 +4,7 @@
 
 Blocks turn a part of a Markdown note into a view, a capture box or a named section. Write three backticks, the block name, its contents, and a closing line of three backticks. In Commonplace.md, switch to **Read** to use it. On GitHub and in other Markdown readers, app-specific blocks show their source.
 
-Block names are case insensitive. Put app blocks directly in the note; views inside an embedded page may keep their source instead of becoming interactive. Task and sprint views need the project's task settings and matching notes. Being able to see a view does not grant permission to change its files.
+In **Edit**, **Insert** in the top bar, next to the page title, lists every block here, with a preview of how it looks, and adds it at the cursor. Block names are case insensitive. In **Read**, each block has a fold button; its folded state is saved on this device for this note. Headings fold their section too. PDF export includes folded content. Put app blocks directly in the note; views inside an embedded page may keep their source instead of becoming interactive. Task and sprint views need the project's task settings and matching notes. Being able to see a view does not grant permission to change its files.
 
 | Block | What it shows |
 | --- | --- |
@@ -15,11 +15,18 @@ Block names are case insensitive. Put app blocks directly in the note; views ins
 | [subtasks](#subtasks) | A task's children and progress |
 | [relations](#relations) | Links between tasks |
 | [commits](#commits) | A task's saved commit links |
+| [assets](#assets) | The files and assets a task expects to occupy |
+| [occupied](#occupied) | The assets tasks in progress occupy now, and overlaps |
+| [local-only-links](#local-only-links) | Links from shared notes into a `_local_only` folder |
 | [sprint](#sprint) | A sprint's progress and tasks |
 | [board](#board) | Task cards in status columns |
 | [ai-work-time](#ai-work-time) | Recorded AI work time grouped as a chart |
 | [base](#base) | Tables with filters, formulas and views |
+| [rating](#rating) | The note's 0 to 5 stars, to press |
+| [toc](#toc) | The page's headings, as links |
+| [subpages](#subpages) | The pages under this one, from their `parent` property |
 | [mermaid](#mermaid) | A diagram written as text |
+| [review](#review) | What a task changed and what to test, for its reviewer |
 | [description](#description), [acceptance-criteria](#acceptance-criteria), [comments](#comments), [work-history](#work-history) | Named sections containing Markdown |
 
 ## top-tasks
@@ -48,7 +55,7 @@ The box indicates when range, order or fields use defaults. Options belong in th
 
 ## needs-attention
 
-Shows items that wait on a person. Reviews appear first when selected; they remain until the task leaves its review status. Questions come from task `question` properties. Mentions use a GitHub login. Seen can dismiss mentions and assignments, but cannot approve a review.
+Shows items that wait on a person. Reviews appear first when selected, each with its task's [review](#review) summary; they remain until the task leaves its review status. Questions come from task `question` properties. Mentions use a GitHub login. Seen can dismiss mentions and assignments, but cannot approve a review.
 
 ```needs-attention
 show: reviews, questions, mentions, assignments
@@ -151,9 +158,44 @@ task: Get set up
 
 The only applicable option is `task`: a name, ID or wikilink. Default: the current task. Leave the block empty on its own task page. A task with this block shows commits here instead of repeating them in its properties box.
 
+## assets
+
+Lists the files and assets a task expects to occupy: the plan, written before the work by the person or the agent. One path per line, from the repo's root; a folder ends with `/`; a note can follow after ` # `. A line starting with `#` is a comment.
+
+```assets
+Source/Game/Player.cpp # movement
+Content/Maps/Level 1.umap
+Content/Characters/
+```
+
+On its task page it shows as *Occupied assets*: a file in the vault links to its page, and in a GitHub vault any other path links to the file on GitHub. What the task really changed is in its [commits](#commits). When the paths are in another GitHub repo than the vault's, for example a vault of notes about an app whose code lives elsewhere, start the block with `repo: owner/name` (and `branch: dev` for a branch other than its default): the paths then link to that repo. On a page that isn't a task the block stays as code. New tasks don't get this block by themselves: add it where it helps, for example for game engine assets two tasks shouldn't change at once.
+
+## occupied
+
+Lists the assets that tasks in progress occupy now, from their [assets](#assets) blocks, with the tasks on each. Where two or more tasks plan to change the same file (in any case), or a file inside a folder another task lists, the row shows a warning. Put it on a board or a home page.
+
+```occupied
+show: conflicts
+```
+
+| Option | Values and default |
+| --- | --- |
+| `show` | `conflicts` lists only the assets more than one task occupies. Default: every occupied asset. |
+
+A task occupies its assets while it's in progress (its status is In Progress, or in a project without that status its second one, like Doing), or while it's claimed (it has an assignee) and not in review (Testing), put off (Waiting) or finished. So a task claimed for an agent that hasn't started yet counts. Handing it to Testing, unclaiming it, putting it off with **Not now** or finishing it frees them, and editing its block changes them: the list is worked out from the saved tasks each time. Paths in different repos (a `repo:` line) never overlap. The same warning shows on a task's *Occupied assets* box and in the **Claim** dialog. It's a warning, not a lock: nothing stops a save.
+
+## local-only-links
+
+Lists every link from a note into a `_local_only` folder that isn't its own, with the note, its line, the link as written and where it leads. A `_local_only` folder (at any depth, in any case) is for notes that stay on one device: list it in the repo's `.gitignore` (`_local_only/`), so its notes are never committed. Other people and devices never have them, so a link into it leads nowhere for them. Notes inside a `_local_only` folder may link to each other.
+
+```local-only-links
+```
+
+No option lines. It finds wikilinks, embeds and Markdown links, with relative paths, a leading `/` or encoded names (`%20`), and also links to a file that isn't there. While you edit a note, the warning bar above it names the same links in that note. A warning, not a lock: nothing stops a save. Agents can run the same check with `grep` (see the example vault's `AGENTS.md`).
+
 ## sprint
 
-Shows a sprint's goal, dates, progress and tasks grouped by status. On its own sprint page, leave the block empty:
+Shows a sprint's goal, dates, progress and tasks grouped by status. Under the tasks' bar, a second bar in another colour shows how much of the sprint's time is gone ("Day 6 of 14 · 9 days left"), so the two can be compared. On its own sprint page, leave the block empty:
 
 ```sprint
 ```
@@ -164,7 +206,23 @@ The optional `sprint` property selects `current`, `next`, a sprint name or a wik
 sprint: Sprint 1
 ```
 
-Sprints and the task sprint field must be enabled and configured for the project. A block targeting another sprint is for reading. [Sprint setup](../example-vault/How%20To/Run%20sprints.md).
+To show only how the sprint is going, for example above the top tasks in an inbox, add `show: progress`. It keeps the head, the goal and the two bars (tasks done and time gone) and leaves out the task list. `owner` adds a line with that person's share of the sprint (tasks assigned to them or to their agent), and `login` also counts tasks assigned to their GitHub login:
+
+```sprint
+sprint: current
+show: progress
+owner: Your name
+login: your-github-login
+```
+
+| Option | Values and default |
+| --- | --- |
+| `sprint` | `current`, `next`, a sprint name or wikilink. Default: the sprint page the block is on. |
+| `show` | `progress` for the head, goal and progress bar only. Default: everything, with the tasks by status. |
+| `owner` | A person's name: adds their share of the sprint. Default: no share line. |
+| `login` | A GitHub login, with or without `@`: counted as that person too. |
+
+With no sprint going on today, a `sprint: current` block says so. Sprints and the task sprint field must be enabled and configured for the project. A block targeting another sprint is for reading. [Sprint setup](../example-vault/How%20To/Run%20sprints.md).
 
 ## board
 
@@ -197,6 +255,41 @@ group: area-type
 ```
 
 The only supported setting is `group`: `area-type` (default), `area` or `type`. Tasks need the corresponding grouping properties and valid AI time records. The block uses the project's task settings and stays inert in embedded pages.
+
+## rating
+
+Shows the note's stars, 0 to 5, where the block is written. In Read mode, press a star to give the note that many (or **0**), and the same star again to take the rating out; **Save** keeps it, as with a ticked checkbox. It's the note's `rating` property. A read-only vault shows the stars without changing them. The arrow keys move between them.
+
+```rating
+```
+
+No option lines. Without the block a note shows no stars, but its `rating` property still counts: the **Find** page and base views (`rating >= 4`) filter by it either way. Put it in a template (a recipe's, a lesson's) to rate every note made from it. Inside an embedded page it shows its code.
+
+## toc
+
+Lists the page's headings, each a link to its place, nested as they are on the page. It follows the page as its headings change. The page's title (`#`) is left out.
+
+```toc
+depth: 3
+```
+
+`depth` is the smallest heading it shows: `2` for `##` only, up to `6`. Without it, `##` and `###` show. Only headings directly in the page are listed, not those inside callouts or embedded pages.
+
+## subpages
+
+Lists the pages whose `parent` property leads to this page, as links. A page's `description` property shows after its name, as one line of Markdown. It follows the pages as they change.
+
+```subpages
+depth: 2
+page: "[[Guides]]"
+```
+
+| Setting | Default | Use |
+| --- | --- | --- |
+| `depth` | `1` | How many levels of pages: `1` to `3`. Deeper pages nest under their parents. |
+| `page` | This page | Another page's name or link, to list its subpages instead. |
+
+Pages with an `order` number come first, smallest first; the rest follow by name. The project's tasks aren't listed; the task board shows them. A page shows once, even when parents loop. The block stays as its source in embedded pages.
 
 ## base
 
@@ -240,7 +333,7 @@ views:
 | `views[].columnSize` | Mapping of column keys to positive widths in pixels. Default: automatic widths. |
 | `views[].limit` | Positive maximum row count. Default: no limit. |
 
-Column keys can be note properties such as `status` (or `note.status`), file properties such as `file.name`, or `formula.rank`. Expressions support comparisons, arithmetic, `&&`, `||`, `!`, `if()`, `today()`, `date()`, and methods including `file.inFolder()`, `file.hasTag()`, `.contains()`, `.startsWith()`, `.endsWith()`, `.lower()` and `.isEmpty()`. Unsupported expressions show an error rather than silently drawing a wrong table. See [example base files](../example-vault/Bases/Tasks.base).
+Column keys can be note properties such as `status` (or `note.status`), file properties such as `file.name`, or `formula.rank`. Expressions support comparisons, arithmetic, `&&`, `||`, `!`, `if()`, `today()`, `date()`, and methods including `file.inFolder()`, `file.hasTag()`, `.contains()`, `.startsWith()`, `.endsWith()`, `.lower()` and `.isEmpty()`. For example, `file.hasTag("vegan") && rating >= 4` keeps the notes tagged vegan with at least four stars (`rating` is the property the stars on every note set). Unsupported expressions show an error rather than silently drawing a wrong table. See [example base files](../example-vault/Bases/Tasks.base).
 
 ## mermaid
 
@@ -274,6 +367,19 @@ A named **Acceptance Criteria** section. Its contents are Markdown; checkboxes c
 
 No block properties or defaults. Place it directly in the note.
 
+## review
+
+A named **Review** section for whoever reviews a finished task: what the work changed and what to check. The inbox's *For review* rows (in `needs-attention` and `inbox-overview`) show the first three lines of each list, with a link to the task for the rest. A task in review without this block says its summary is missing; nothing is made up from its history.
+
+```review
+changed:
+- The settings page saves the theme.
+test:
+- Change the theme, reload: it stays.
+```
+
+Two lists, each under its label: `changed:` (or `what changed:`) and `test:` (or `to test:`, `what to test:`), with `- ` items. A line indented under an item goes on with it. Items are plain text, not checkboxes. Only the first top-level block counts. Write it when you hand a task to review; update it on each later round.
+
 ## comments
 
 A named **Comments** section on any note. In Read mode, a writable note offers a comment form here. New comments are saved with a dated header and the author's identity. The previous commenter's mention can be filled in when their login is known and differs from yours.
@@ -291,4 +397,4 @@ A named **Work History** section for Markdown log entries. It starts folded and 
 - Checked the guide's links and examples.
 ```
 
-No option lines or automatic entries. Put the fence directly in the note. For all four named sections, keep one of each, with `work-history` last, to make notes easy to edit in other tools too. [Task section examples](../example-vault/How%20To/Work%20with%20tasks.md#task-sections).
+No option lines or automatic entries. Put the fence directly in the note. For the named sections, keep one of each, with `work-history` last, to make notes easy to edit in other tools too. [Task section examples](../example-vault/How%20To/Work%20with%20tasks.md#task-sections).

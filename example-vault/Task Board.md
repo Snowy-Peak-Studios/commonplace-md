@@ -4,7 +4,7 @@ parent: "[[Home]]"
 
 # Task Board
 
-Every task is a note in `Tasks/` with properties (`id`, `status`, `priority`, `area`, `assignee`, `requested_by`). The table below is [[Tasks.base]]: its views are tabs.
+Every task is a note in `Tasks/` with properties (`id`, `status`, `priority`, `area`, `assignee`, `requested_by`). The table below is [[Tasks.base]]: its views are tabs. In Read mode, fold any heading or block with its arrow; the folded board, sprint and occupied-assets sections stay on this device.
 
 Which fields a task has is set up per project: **[Set up task fields](#/settings?fields)** to turn on a type, a parent task, a sprint, an estimate or a due date, or to add fields of your own. The setup is kept in the repo, so everyone shares it. How it works: [[Set up tasks]].
 
@@ -36,6 +36,15 @@ group: area-type
 ```
 
 Use `group: area` or `group: type` for a broader chart. Only this vault is read. [[Set up tasks]] explains the records.
+
+## Occupied assets
+
+The files that tasks in progress plan to change, from each task's ` ```assets ` block, and where two tasks overlap. A task counts while it's in progress or claimed; handing it to Testing, unclaiming it, putting it off or finishing it frees its files. Here [[Try the app on a phone]] holds the reading list, so claiming [[Add a reading list]] warns first. A warning, not a lock.
+
+```occupied
+```
+
+Write `show: conflicts` in the block to list only the files more than one task plans to change.
 
 ## Getting set up
 

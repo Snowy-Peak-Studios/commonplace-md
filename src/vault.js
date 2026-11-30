@@ -15,6 +15,30 @@ const IMAGE_TYPES = new Map([
 export const IMAGE_ACCEPT = [...IMAGE_TYPES.keys(), ...[...IMAGE_TYPES.values(), "jpeg"].map((ext) => "." + ext)].join(",");
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
+// Audio and video the app plays inside a note. GitHub sends a file's bytes untyped, so the name gives the type.
+const MEDIA_TYPES = new Map([
+  ["mp3", "audio/mpeg"], ["m4a", "audio/mp4"], ["aac", "audio/aac"], ["wav", "audio/wav"], ["ogg", "audio/ogg"],
+  ["oga", "audio/ogg"], ["opus", "audio/ogg"], ["flac", "audio/flac"], ["weba", "audio/webm"],
+  ["mp4", "video/mp4"], ["m4v", "video/mp4"], ["webm", "video/webm"], ["ogv", "video/ogg"], ["mov", "video/quicktime"],
+]);
+// A file picked or dropped without a name ending: its type gives one.
+const MEDIA_EXTENSIONS = new Map([
+  ["audio/mpeg", "mp3"], ["audio/mp3", "mp3"], ["audio/mp4", "m4a"], ["audio/x-m4a", "m4a"], ["audio/aac", "aac"],
+  ["audio/wav", "wav"], ["audio/x-wav", "wav"], ["audio/wave", "wav"], ["audio/ogg", "ogg"], ["audio/flac", "flac"],
+  ["audio/x-flac", "flac"], ["audio/webm", "weba"], ["video/mp4", "mp4"], ["video/webm", "webm"], ["video/ogg", "ogv"],
+  ["video/quicktime", "mov"],
+]);
+const extensionOf = (path) => (/\.([a-z0-9]+)$/i.exec(path)?.[1] || "").toLowerCase();
+/** The MIME type of an audio or video file by its name (`audio/mpeg`), or "" for any other file. */
+export const mediaType = (path) => MEDIA_TYPES.get(extensionOf(path)) || "";
+/** "audio", "video" or "". */
+export const mediaKind = (path) => mediaType(path).split("/")[0];
+export const isMediaPath = (path) => !!mediaType(path);
+/** A picked, pasted or dropped File the app can keep as audio or video. */
+export const isMediaFile = (file) => isMediaPath(file.name || "") || MEDIA_EXTENSIONS.has(file.type);
+export const MEDIA_ACCEPT = ["audio/*", "video/*", ...[...MEDIA_TYPES.keys()].map((ext) => "." + ext)].join(",");
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+
 /** Pick a safe, vault-wide unique basename so the inserted wikilink resolves from any note. */
 export function imageAttachment(file, notePath, settings, paths, now = new Date(), key = crypto.randomUUID()) {
   const extension = IMAGE_TYPES.get(file.type) ?? ((!file.type || file.type === "application/octet-stream")
@@ -22,18 +46,35 @@ export function imageAttachment(file, notePath, settings, paths, now = new Date(
   if (!extension) throw new Error("Choose a PNG, JPEG, GIF, WebP, SVG, BMP or AVIF image.");
   if (!file.size) throw new Error("This image is empty.");
   if (file.size > MAX_IMAGE_BYTES) throw new Error("This image is over 10 MiB. Resize it before adding it.");
+  const { name, path } = attachmentName(file.name, extension, "image", notePath, settings, paths, now, key);
+  return { name, path, link: `![[${name}]]` };
+}
+
+/** An audio or video file, named like an image and embedded the same way: `![[name.mp3]]` shows a player. */
+export function mediaAttachment(file, notePath, settings, paths, now = new Date(), key = crypto.randomUUID()) {
+  const extension = isMediaPath(file.name) ? extensionOf(file.name) : MEDIA_EXTENSIONS.get(file.type) || "";
+  if (!extension) throw new Error("Choose an audio or video file: MP3, M4A, WAV, OGG, FLAC, MP4, WebM or MOV.");
+  if (!file.size) throw new Error("This file is empty.");
+  if (file.size > MAX_MEDIA_BYTES) throw new Error("This file is over 25 MiB. Choose a shorter or smaller recording.");
+  const { name, path } = attachmentName(file.name, extension, "media", notePath, settings, paths, now, key);
+  return { name, path, link: `![[${name}]]` };
+}
+
+/** A safe name in the Attachments folder (or the note's), unique in the whole vault. */
+function attachmentName(fileName, extension, fallback, notePath, settings, paths, now, key) {
   const directory = markerDir(settings) || notePath.split("/").slice(0, -1).join("/");
   if (directory && directory.split("/").some((part) => !part || part.startsWith(".") || part.includes("\\") || /[<>:"|?*\x00-\x1f]/.test(part)
     || /[. ]$/.test(part))) throw new Error("Choose a valid Attachments folder in Settings.");
-  const dot = file.name.lastIndexOf(".");
-  const stem = (dot > 0 ? file.name.slice(0, dot) : file.name).normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "").slice(0, 60) || "image";
+  const dot = fileName.lastIndexOf(".");
+  // Accents are dropped (Hören: Horen), not turned into dashes.
+  const stem = (dot > 0 ? fileName.slice(0, dot) : fileName).normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "").slice(0, 60) || fallback;
   const date = now.toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const base = `${stem}-${date}-${key.slice(0, 8)}`;
   const used = new Set([...paths].map((path) => path.split("/").at(-1).toLowerCase()));
   let name = `${base}.${extension}`;
   for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base}-${n}.${extension}`;
-  return { name, path: directory ? `${directory}/${name}` : name, link: `![[${name}]]` };
+  return { name, path: directory ? `${directory}/${name}` : name };
 }
 
 /** A capture accepts images and other files, with a stable vault-wide name that survives moving its item. */
@@ -41,6 +82,7 @@ export function captureAttachment(file, notePath, settings, paths, now = new Dat
   if (IMAGE_TYPES.has(file.type) || ((!file.type || file.type === "application/octet-stream") && isImagePath(file.name))) {
     return imageAttachment(file, notePath, settings, paths, now, key);
   }
+  if (isMediaFile(file) && file.size <= MAX_MEDIA_BYTES) return mediaAttachment(file, notePath, settings, paths, now, key);
   if (!file.size) throw new Error("This file is empty.");
   if (file.size > MAX_IMAGE_BYTES) throw new Error("This file is over 10 MiB. Choose a smaller file.");
   const extension = /\.([a-z0-9]{1,16})$/i.exec(file.name)?.[1].toLowerCase() || "bin";
@@ -121,6 +163,7 @@ export function prepareForPreview(text) {
 export const NOTE_SECTIONS = Object.freeze({
   description: "Description",
   "acceptance-criteria": "Acceptance Criteria",
+  review: "Review",
   comments: "Comments",
   "work-history": "Work History",
 });
@@ -260,9 +303,244 @@ export function relativeLink(href, fromPath = "") {
   return { path: parts.join("/"), heading: heading || null };
 }
 
+/** The folder name whose notes stay on this device: Git ignores it, so other people and devices never have them. */
+export const LOCAL_ONLY = "_local_only";
+
+/**
+ * The local-only folder a path is in (`Drafts/_local_only/`), the first `_local_only` folder on its way, in any
+ * case, at any depth. Null for a path outside one.
+ */
+export function localOnlyRoot(path) {
+  const parts = String(path ?? "").replace(/^\/+/, "").split("/");
+  const at = parts.slice(0, -1).findIndex((p) => p.toLowerCase() === LOCAL_ONLY);
+  return at < 0 ? null : parts.slice(0, at + 1).join("/").toLowerCase() + "/";
+}
+
+/** Every plain Markdown link and image, `[text](href)` and `![alt](href)`, outside code, with its address as written. */
+export function findMarkdownLinks(text) {
+  const lines = prepareForPreview(text).source.split("\n");
+  const src = [...proseLines(lines)].map((line) => line.text).join("\n").replace(/`[^`\n]*`/g, "");
+  const out = [];
+  for (const m of src.matchAll(/(!?)\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g)) {
+    out.push({ embed: m[1] === "!", raw: m[0], href: m[2] ?? m[3] });
+  }
+  return out;
+}
+
+/**
+ * The links in a note at `fromPath` that lead into a local-only folder other than its own: wikilinks, embeds and
+ * Markdown links (relative, from the top with `/`, or encoded), also to a file that isn't there, since on another
+ * device it never is. `resolve(target, fromPath)` finds a wikilink's page (`LinkIndex.resolve`). A note inside a
+ * `_local_only` folder may link anywhere within that same folder. [{ raw, target, embed, line }], `line` from 1.
+ */
+export function localOnlyLinks(text, fromPath, resolve = () => null) {
+  return localOnlyFrom(linkCandidates(text, fromPath), fromPath, resolve);
+}
+
+/**
+ * A note's links, read once from its text, for `localOnlyFrom`: [{ raw, embed, line, target }] where `target` is a
+ * wikilink's target as written, or [{ ..., path }] for a Markdown link's relative path. Kept per file by the app.
+ */
+export function linkCandidates(text, fromPath) {
+  const lines = toLf(String(text ?? "")).split("\n");
+  const lineOf = (raw) => lines.findIndex((l) => l.includes(raw)) + 1 || null;
+  const out = [];
+  for (const l of findWikilinks(text)) if (l.target) out.push({ raw: l.raw, embed: l.embed, line: lineOf(l.raw), target: l.target });
+  for (const l of findMarkdownLinks(text)) {
+    const rel = relativeLink(l.href, fromPath);
+    if (rel) out.push({ raw: l.raw, embed: l.embed, line: lineOf(l.raw), path: rel.path });
+  }
+  return out;
+}
+
+/** The candidates (`linkCandidates`) that lead into a local-only folder other than the note's own: `localOnlyLinks`. */
+export function localOnlyFrom(candidates, fromPath, resolve = () => null) {
+  const own = localOnlyRoot(fromPath);
+  const out = [];
+  for (const c of candidates) {
+    const target = c.path ?? resolve(c.target, fromPath) ?? c.target.trim().replace(/^\/+/, "");
+    const root = localOnlyRoot(target);
+    if (root && root !== own && !out.some((o) => o.raw === c.raw)) out.push({ raw: c.raw, target, embed: c.embed, line: c.line });
+  }
+  return out;
+}
+
 /** The blocks a task's page shows its boxes in, and a sprint's: the app adds no box a note doesn't ask for. */
 export const TASK_BLOCKS = ["subtasks", "relations", "commits"];
 export const SPRINT_BLOCKS = ["sprint"];
+/** A task's ```assets block: the files and assets it expects to occupy. Not added to new tasks by itself. */
+export const ASSET_BLOCKS = ["assets"];
+/** A ```rating block: the note's stars (its `rating` property), on any note that has one. No block, no stars. */
+export const RATING_BLOCKS = ["rating"];
+
+/**
+ * The assets a task's ```assets block lists, one per line, from the repo's root: `Source/Game/Player.cpp`,
+ * `Content/Maps/` (a folder ends with `/`), with an optional note after ` # `. A leading `- ` or `* `, backticks,
+ * quotes, `./` and `/` are dropped, `\` becomes `/`, and an empty line or one starting with `#` is skipped. The
+ * same path twice (in any case) is listed once. `repo:` and `branch:` lines are options (see `assetOptions`), not
+ * paths. [{ path, folder, note }].
+ */
+export function assetList(src) {
+  const out = [], seen = new Set();
+  for (const raw of toLf(String(src ?? "")).split("\n")) {
+    let line = raw.trim().replace(/^[-*+][ \t]+/, "");
+    if (!line || line.startsWith("#") || ASSET_OPTION.test(line)) continue;
+    let note = "";
+    const at = line.search(/[ \t]#[ \t]/);
+    if (at >= 0) { note = line.slice(at).replace(/^[ \t]#[ \t]*/, "").trim(); line = line.slice(0, at).trim(); }
+    const path = line.replace(/^[`"']+|[`"']+$/g, "").replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/^\/+/, "").replace(/\/{2,}/g, "/");
+    if (!path || path === "." || path.split("/").includes("..")) continue;
+    const folder = path.endsWith("/");
+    const clean = folder ? path.replace(/\/+$/, "") : path;
+    if (!clean || seen.has(clean.toLowerCase())) continue;
+    seen.add(clean.toLowerCase());
+    out.push({ path: clean, folder, note });
+  }
+  return out;
+}
+
+const ASSET_OPTION = /^(repo|branch)[ \t]*:/i;
+
+/**
+ * An ```assets block's options: `repo: owner/name` when its paths are in another GitHub repo than the vault's (a
+ * vault of notes about an app's code, say), and `branch: dev` for that repo's branch (left out: its default one).
+ * An odd `repo` is left out. { repo, branch }, each "" when not set.
+ */
+export function assetOptions(src) {
+  const out = { repo: "", branch: "" };
+  for (const raw of toLf(String(src ?? "")).split("\n")) {
+    const m = raw.trim().replace(/^[-*+][ \t]+/, "").match(/^(repo|branch)[ \t]*:[ \t]*(.*?)[ \t]*$/i);
+    if (!m) continue;
+    const v = m[2].replace(/^[`"']+|[`"']+$/g, "").trim();
+    if (m[1].toLowerCase() === "repo") out.repo = /^[\w.-]+\/[\w.-]+$/.test(v) ? v : "";
+    else out.branch = v;
+  }
+  return out;
+}
+
+/** The labels a ```review block's two lists start under (any case, a colon after): what changed, and what to test. */
+const REVIEW_LABELS = { changed: "changed", "what changed": "changed", test: "test", "to test": "test", "what to test": "test" };
+
+/**
+ * A task's review summary, from the first ```review block in its text: { changed, test }, each a list of short lines,
+ * written for whoever reviews the task. The block says `changed:` and `test:` (or `what changed:`, `to test:`),
+ * each followed by `- ` items; a line indented under an item goes on with it, and text after a label is an item too.
+ * Null when the task has no such block, so an older task says its summary is missing instead of making one up.
+ *
+ *     ```review
+ *     changed:
+ *     - The inbox's For review rows show what changed and what to test.
+ *     test:
+ *     - Open your Inbox: a task in Testing shows both lists.
+ *     ```
+ */
+export function taskReview(text) {
+  // Only a top-level block counts: an example of one inside another fence (````markdown) is just text.
+  let open = null, body = null;
+  for (const line of toLf(String(text ?? "")).split("\n")) {
+    if (open) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1][0] === open[0] && close[1].length >= open.length) {
+        if (body) return reviewLists(body.join("\n"));
+        open = null;
+      } else body?.push(line);
+      continue;
+    }
+    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (f && !(f[1][0] === "`" && f[2].includes("`"))) { open = f[1]; body = fenceLanguage(f[2]) === "review" ? [] : null; }
+  }
+  return body ? reviewLists(body.join("\n")) : null;
+}
+
+/** The two lists of a ```review block's contents (`taskReview`): { changed, test }. */
+export function reviewLists(src) {
+  const out = { changed: [], test: [] };
+  let list = null, open = false;
+  for (const raw of toLf(src).split("\n")) {
+    const label = /^ {0,3}([A-Za-z ]+?)[ \t]*:[ \t]*(.*)$/.exec(raw);
+    const kind = label && REVIEW_LABELS[label[1].trim().toLowerCase()];
+    if (kind) {
+      list = out[kind];
+      open = !!label[2].trim();
+      if (open) list.push(label[2].trim());
+      continue;
+    }
+    if (!list || !raw.trim()) { open = false; continue; }
+    const item = /^ {0,3}[-*+][ \t]+(?:\[[ xX]\][ \t]+)?(.*)$/.exec(raw);
+    if (item) { open = !!item[1].trim(); if (open) list.push(item[1].trim()); }
+    else if (open && /^[ \t]+\S/.test(raw)) list[list.length - 1] += " " + raw.trim();
+    else { list.push(raw.trim()); open = true; }
+  }
+  return out;
+}
+
+/**
+ * A task's planned assets, from the first ```assets block in its text: { repo, branch, items } with `repo` in lower
+ * case ("" for the vault's own repo) and `items` from `assetList`. Null when the task has no such block.
+ */
+export function taskAssets(text) {
+  const src = blockContents(text, "assets")[0];
+  if (src == null) return null;
+  const o = assetOptions(src);
+  return { repo: o.repo.toLowerCase(), branch: o.branch, items: assetList(src) };
+}
+
+/**
+ * Whether a task occupies its assets now: it's in progress, or it's claimed (it has an assignee) and not handed to
+ * review, put off or finished. So a task claimed for an agent that hasn't started yet counts, and handing a task to
+ * Testing, putting it off (Waiting), finishing it or unclaiming it releases its assets. "In progress" is the status
+ * called In Progress (any case); a setup without one uses its second status (the one after the first, like Doing).
+ * Review is Testing, Review or In Review. Epics never occupy.
+ */
+export function occupies(props, setup = null) {
+  const status = String(props?.[fieldProp(setup, "status")] ?? "").trim().toLowerCase();
+  if (isEpic({ props })) return false;
+  const values = (setup?.fields.find((f) => f.key === "status")?.values ?? []).map((v) => String(v).trim().toLowerCase());
+  const working = !values.length || values.includes("in progress") ? "in progress" : values[1] ?? "in progress";
+  if (status === working) return true;
+  const claimed = !blank(props?.[fieldProp(setup, "assignee")]);
+  return claimed && !/^(testing|review|in review|waiting)$/.test(status) && !isDoneStatus(status, setup);
+}
+
+/** Two assets overlap: the same path (in any case, as on Windows), or one is a folder that holds the other. */
+export function assetsOverlap(a, b) {
+  const x = a.path.toLowerCase(), y = b.path.toLowerCase();
+  return x === y || (a.folder && y.startsWith(x + "/")) || (b.folder && x.startsWith(y + "/"));
+}
+
+/**
+ * The assets occupied now, from tasks [{ path, props, assets }] (`assets` from `taskAssets`): one row per path and
+ * repo, the earliest first by path, with every occupying task whose assets overlap it (a folder and a file in it
+ * too). `conflict` is true when more than one task is on it. Assets in different repos never overlap.
+ * [{ repo, path, folder, tasks, conflict }].
+ */
+export function occupiedAssets(tasks, setup = null) {
+  const rows = new Map();
+  const active = tasks.filter((t) => t.assets?.items.length && occupies(t.props, setup));
+  for (const t of active) {
+    for (const a of t.assets.items) {
+      const key = `${t.assets.repo}\n${a.path.toLowerCase()}`;
+      if (!rows.has(key)) rows.set(key, { repo: t.assets.repo, path: a.path, folder: a.folder });
+    }
+  }
+  return [...rows.values()].map((r) => {
+    const on = active.filter((t) => t.assets.repo === r.repo && t.assets.items.some((a) => assetsOverlap(r, a)));
+    return { ...r, tasks: on, conflict: on.length > 1 };
+  }).sort((a, b) => a.repo.localeCompare(b.repo) || a.path.localeCompare(b.path, undefined, { sensitivity: "base" }));
+}
+
+/**
+ * The conflicts for one task (`task`: { path, assets }): each of its assets that another task occupies now, with those
+ * tasks. Its own status doesn't count, so a task still To Do is warned before anyone claims it. [{ asset, tasks }].
+ */
+export function assetConflicts(task, tasks, setup = null) {
+  const mine = task?.assets;
+  if (!mine?.items.length) return [];
+  const others = tasks.filter((t) => t.path !== task.path && t.assets?.repo === mine.repo && occupies(t.props, setup));
+  return mine.items
+    .map((asset) => ({ asset, tasks: others.filter((t) => t.assets.items.some((b) => assetsOverlap(asset, b))) }))
+    .filter((c) => c.tasks.length);
+}
 
 /** Whether the note has a fenced block of this name: ```name (or ~~~name) on a line of its own. */
 export function hasBlock(text, name) {
@@ -448,6 +726,14 @@ export function addComment(text, start, close, body, login, now = new Date()) {
   const content = message.split("\n").map((line) => line.trim() ? `${indent}    ${line}` : "");
   const entry = [`${indent}- **${author}** · ${time}`, "", ...content];
   if (close > start + 1 && lines[close - 1].trim()) entry.unshift("");
+  const pending = pendingQuestion(text);
+  if (pending) {
+    const id = pending.id || crypto.randomUUID();
+    entry.splice(entry.length - content.length, 0, `${indent}    <!-- answer-to: ${id} ${encodeURIComponent(pending.context)} -->`, "");
+    lines.splice(close, 0, ...entry);
+    if (!pending.id) lines.splice(pending.line + 1, 0, `<!-- question-id: ${id} -->`);
+    return lines.join("\n");
+  }
   lines.splice(close, 0, ...entry);
   return lines.join("\n");
 }
@@ -476,11 +762,11 @@ const seenList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]
 
 /**
  * A mention's key for the seen list: the note's path, `#`, and a short hash of the login and the line's words,
- * so a mention stays seen while its line stays the same, and shows again when the line is changed.
+ * so a mention stays seen while its line stays the same. Linked replies also include their question's identity.
  */
 export function mentionKey(path, m) {
   let h = 0x811c9dc5;
-  for (const ch of `${String(m.login).toLowerCase()}\n${m.text}`) {
+  for (const ch of `${String(m.login).toLowerCase()}\n${m.text}${m.questionId ? "\n" + m.questionId : ""}`) {
     h ^= ch.codePointAt(0);
     h = Math.imul(h, 0x01000193) >>> 0;
   }
@@ -518,7 +804,7 @@ function nextCommentReply(prose, at) {
     const { text } = prose[i];
     if (!/^ {0,3}- /.test(text) || !commentHeader(text.trimStart().slice(2))) continue;
     let j = i + 1;
-    while (inComments(prose[j]) && !prose[j].text.trim()) j++;
+    while (inComments(prose[j]) && (!prose[j].text.trim() || /^\s*<!-- answer-to: .* -->\s*$/.test(prose[j].text))) j++;
     return inComments(prose[j]) ? REPLY.exec(prose[j].text) : null;
   }
   return null;
@@ -539,8 +825,11 @@ export function findMentions(text) {
   const lines = (fm ? src.slice(fm.length) : src).split("\n");
   const prose = [...proseLines(lines)];
   const out = [];
-  let heading = "";
+  let heading = "", questionId = "";
   for (const [at, { line, text: saidLine, section }] of prose.entries()) {
+    if (section !== "comments" || /^ {0,3}- /.test(saidLine) && commentHeader(saidLine.trimStart().slice(2))) questionId = "";
+    const association = section === "comments" && /^\s*<!-- answer-to: ([\w-]+ \S+) -->\s*$/.exec(saidLine);
+    if (association) questionId = association[1];
     const h = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(saidLine);
     if (h && !section) heading = h[1];
     const plain = saidLine.replace(/`[^`\n]*`/g, (s) => " ".repeat(s.length));
@@ -551,6 +840,7 @@ export function findMentions(text) {
       const said = saidLine.trim();
       const reply = REPLY.exec(lines[line + 1] ?? "") || (section === "comments" ? nextCommentReply(prose, at) : null);
       out.push({ login: m[2], line: skipped + line + 1, heading: section ? NOTE_SECTIONS[section] : heading,
+        ...(questionId ? { questionId } : {}),
         text: said.length > 160 ? said.slice(0, 157).trimEnd() + "..." : said,
         answered: !!reply && reply[1].toLowerCase() !== m[2].toLowerCase() });
     }
@@ -566,10 +856,51 @@ export function vaultPeople(notes) {
   const seen = new Map();
   for (const n of notes) {
     const login = String(n.props?.github ?? "").trim().replace(/^@/, "");
-    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(login) || seen.has(login.toLowerCase())) continue;
+    if (!MENTION_NAME.test(login) || seen.has(login.toLowerCase())) continue;
     seen.set(login.toLowerCase(), { login, name: String(n.props.owner ?? "").trim() || login, path: n.path });
   }
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name) || a.login.localeCompare(b.login));
+}
+
+/** A name `@` can mention: a GitHub login's letters, digits and hyphens, up to 39. */
+const MENTION_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+/**
+ * The inbox property naming its person's agent for mentions: `agent_mention: annsAgent`, written
+ * `@annsAgent` in any note's text or comments. It's not a GitHub login: the person's agent finds these when it
+ * sorts their inbox, and the person's own Needs attention leaves them out.
+ */
+export const AGENT_MENTION = "agent_mention";
+/** The inbox property with the agent mentions its agent has handled: one `mentionKey` each, like `seen_mentions`. */
+export const AGENT_HANDLED = "agent_handled";
+
+/**
+ * The agents of a vault, from its inboxes ([{ path, props }]): each inbox with an `agent_mention` gives
+ * { login, name, owner, path, agent: true }, `login` being the mention name and `name` "<owner>'s agent". A name
+ * that is already a person's login (from `vaultPeople`) or an earlier inbox's agent is left out, so a mention
+ * always means one of them. Sorted by name.
+ */
+export function vaultAgents(notes) {
+  const taken = new Set(vaultPeople(notes).map((p) => p.login.toLowerCase()));
+  const out = [];
+  for (const n of notes) {
+    const login = String(n.props?.[AGENT_MENTION] ?? "").trim().replace(/^@/, "");
+    if (!MENTION_NAME.test(login) || taken.has(login.toLowerCase())) continue;
+    taken.add(login.toLowerCase());
+    const owner = String(n.props.owner ?? "").trim() || String(n.props.github ?? "").trim().replace(/^@/, "") || login;
+    out.push({ login, name: `${owner}'s agent`, owner, path: n.path, agent: true });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name) || a.login.localeCompare(b.login));
+}
+
+/**
+ * An agent's mentions (each with its `path`, from `findMentions`) sorted for its inbox sorting: `open` (to act on),
+ * `handled` (its key is in `handled`, the inbox's `agent_handled`) and `answered` (someone replied right under it,
+ * which counts as handled too). A mention whose line is changed is open again, as with `seen_mentions`.
+ */
+export function sortAgentMentions(found, handled = []) {
+  const { open, seen, answered } = sortMentions(found, handled);
+  return { open, handled: seen, answered };
 }
 
 // ================================================================
@@ -716,9 +1047,13 @@ export function questionTasks(notes, owner = "", login = "") {
 /**
  * The answer written on a task: what follows its `**Answer:**` line (or an *Answer* heading), up to the next
  * heading, a `---` line or the acceptance criteria (a checkbox line, for a task with no heading over them),
- * trimmed; "" when nothing is written there yet, or there's no such line.
+ * trimmed. With a configured { login, agent }, a linked posted reply is the fallback; otherwise "".
  */
-export function taskAnswer(text) {
+export function taskAnswer(text, identity = {}) {
+  return writtenTaskAnswer(text) || taskCommentAnswer(text, identity)?.text || "";
+}
+
+function writtenTaskAnswer(text) {
   const src = toLf(text);
   const fm = splitFrontMatter(src);
   const original = (fm ? src.slice(fm.length) : src).split("\n");
@@ -730,6 +1065,51 @@ export function taskAnswer(text) {
   const end = lines.slice(at + 1).find(({ text, boundary }) => boundary
     || /^#{1,6}\s|^\s*(?:-{3,}|\*{3,})\s*$|^\s*[-*+]\s+\[[ xX]\]/.test(text));
   return [first, ...original.slice(lines[at].line + 1, end?.line)].join("\n").trim();
+}
+
+/** The current Question section, bound to both its prompt and its lifetime in the task. */
+function pendingQuestion(text) {
+  const src = toLf(text), fm = splitFrontMatter(src);
+  const question = fm && /^question:[ \t]*(.+)$/m.exec(fm.raw)?.[1]?.trim();
+  if (!question || /^(?:"\s*"|'\s*'|null|~)$/i.test(question)) return null;
+  const lines = src.split("\n"), prose = [...proseLines(lines)];
+  const at = prose.findIndex((p) => (!p.section || p.section === "description") && /^#{2,6}\s+(?:\S+\s+)?Question\s*$/i.test(p.text));
+  if (at < 0) return null;
+  const start = prose[at].line;
+  const end = prose.slice(at + 1).find((p) => p.boundary || /^#{1,6}\s|^\s*\*\*Answer:?\*\*:?/i.test(p.text))?.line ?? lines.length;
+  const prompt = lines.slice(start + 1, end);
+  const marker = /^<!-- question-id: ([\w-]+) -->$/;
+  const id = prompt.map((l) => marker.exec(l)?.[1]).find(Boolean) || "";
+  const context = question + "\n" + prompt.filter((l) => !marker.test(l)).join("\n").trim();
+  return { line: start, id, context };
+}
+
+/** Latest attributed reply to this question, from the configured person to their agent. */
+export function taskCommentAnswer(text, { login = "", agent = "" } = {}) {
+  if (!COMMENT_LOGIN.test(login) || !MENTION_NAME.test(agent)) return null;
+  const pending = pendingQuestion(text);
+  if (!pending?.id) return null;
+  const expected = `<!-- answer-to: ${pending.id} ${encodeURIComponent(pending.context)} -->`;
+  const prose = [...proseLines(toLf(text).split("\n"))];
+  let answer = null;
+  for (let i = 0; i < prose.length; i++) {
+    const p = prose[i];
+    const header = p.section === "comments" && /^ {0,3}- /.test(p.text) && commentHeader(p.text.trimStart().slice(2));
+    if (!header || header.login.toLowerCase() !== login.toLowerCase()) continue;
+    const body = [];
+    for (let j = i + 1; j < prose.length && prose[j].section === "comments" && !prose[j].boundary; j++) {
+      if (/^ {0,3}- /.test(prose[j].text) && commentHeader(prose[j].text.trimStart().slice(2))) break;
+      body.push(prose[j].text);
+    }
+    const linked = body.some((l) => l.trim() === expected);
+    const message = body.filter((l) => !/^\s*<!--.*-->\s*$/.test(l)).map((l) => l.replace(/^ {4}/, "")).join("\n").trim();
+    const directed = REPLY.exec(message);
+    if (linked && directed?.[1].toLowerCase() === agent.toLowerCase()
+      && message.slice(directed[0].length).trim()) {
+      answer = { author: header.login, time: header.time, question: pending.context, text: message };
+    }
+  }
+  return answer;
 }
 
 /** The areas the task notes use, from [{ path, props }]: each once (any case), sorted. */
@@ -1089,6 +1469,72 @@ export function withReviewer(setup, text, who = "") {
   return reviewer ? withProps(text, [[field.prop, reviewer]]) : text;
 }
 
+// ---- a page's contents and subpages ----
+
+/** The block names that list a page's headings (```toc) and the pages under it (```subpages). */
+export const PAGE_LIST_BLOCKS = ["toc", "subpages"];
+
+/**
+ * How deep a ```toc or ```subpages block goes, from its options (`depth:`): for toc, the smallest heading it
+ * shows, 2 (`##`) to 6, default 3; for subpages, how many levels of pages under this one, 1 to 3, default 1.
+ * Null when `depth` is not one of those.
+ */
+export function pageListDepth(kind, options) {
+  const [min, max, fallback] = kind === "toc" ? [2, 6, 3] : [1, 3, 1];
+  const raw = options?.depth;
+  if (raw == null || String(raw).trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
+/**
+ * A page's table of contents from its headings in order (`{ name, level }`, level 1 to 6): the `##` to
+ * `depth` ones, nested under the heading above them. The page's title (`#`) is left out.
+ */
+export function tocTree(headings, depth = 3) {
+  const root = { level: 1, children: [] };
+  const stack = [root];
+  for (const { name, level } of headings) {
+    if (!(level >= 2 && level <= depth) || !String(name ?? "").trim()) continue;
+    while (stack.length > 1 && stack.at(-1).level >= level) stack.pop();
+    const node = { name, level, children: [] };
+    stack.at(-1).children.push(node);
+    stack.push(node);
+  }
+  return root.children;
+}
+
+/**
+ * The pages whose `parent` property leads to `path`, by name, each with its own subpages down to `depth`
+ * levels: `[{ path, children }]`. Pages with an `order` number come first, smallest first; the rest follow by
+ * name. `resolve(target, from)` finds a link's page; `skip(path)` leaves pages out (a project's tasks, which
+ * the board lists). A page shows once, even when parents loop.
+ */
+export function subpagesOf(notes, path, { resolve, skip = () => false, depth = 1 } = {}) {
+  const under = new Map();
+  const order = new Map();
+  for (const n of notes) {
+    if (skip(n.path)) continue;
+    const target = linkTarget(n.props?.parent);
+    const to = target ? resolve(target, n.path) : null;
+    if (!to || to === n.path) continue;
+    if (!under.has(to)) under.set(to, []);
+    under.get(to).push(n.path);
+    const o = n.props?.order;
+    if (!blank(o) && Number.isFinite(Number(o))) order.set(n.path, Number(o));
+  }
+  const name = (p) => p.split("/").pop().replace(/\.md$/i, "");
+  const rank = (p) => order.get(p) ?? Infinity;
+  const seen = new Set([path]);
+  const walk = (at, left) => {
+    const kids = (under.get(at) || []).filter((p) => !seen.has(p))
+      .sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) < rank(b) ? -1 : 1) || name(a).localeCompare(name(b)) || a.localeCompare(b));
+    kids.forEach((p) => seen.add(p));
+    return kids.map((p) => ({ path: p, children: left > 1 ? walk(p, left - 1) : [] }));
+  };
+  return walk(path, depth);
+}
+
 // ---- parent tasks and subtasks ----
 
 /** The property a field of the setup is kept in (its key when there's no setup): `fieldProp(setup, "part_of")`. */
@@ -1100,12 +1546,16 @@ export function linkTarget(v) {
   return blank(first) ? "" : linkName(first);
 }
 
+/** The project's successful completion state, shared by reviews and sprint capacity. */
+export function finishedTaskStatus(setup = null) {
+  return String(setup?.fields.find((f) => f.key === "status")?.values?.at(-1) || "Done").trim() || "Done";
+}
+
 /** Whether a status means the work is over: Done, Cancelled, Won't do, or the last of the setup's statuses. */
 export function isDoneStatus(status, setup = null) {
   const s = String(status ?? "").trim();
   if (!s) return false;
-  const statuses = setup?.fields.find((f) => f.key === "status")?.values;
-  return FINISHED.test(s) || (!!statuses?.length && s.toLowerCase() === statuses.at(-1).toLowerCase());
+  return FINISHED.test(s) || s.toLowerCase() === finishedTaskStatus(setup).toLowerCase();
 }
 
 /**
@@ -1242,11 +1692,35 @@ export function isoDay(v) {
   return /^\d{4}-\d\d-\d\d/.exec(String(v ?? "").trim())?.[0] ?? "";
 }
 
+/**
+ * A file's address on GitHub, from a repo ({ owner, repo, branch }) and its path in the repo: each part of the branch
+ * and the path encoded, the slashes kept, so spaces, `#` and letters like `ł` work. The branch is `main` when empty.
+ */
+export function githubFileUrl({ owner, repo, branch }, path) {
+  const segs = (s) => String(s).split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/blob/${segs(branch || "main")}/${segs(path)}`;
+}
+
 /** `YYYY-MM-DD` plus some days. */
 export function addDays(day, n) {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * How far a sprint is in time on `today` (all `YYYY-MM-DD`, both days counted): `days` long, `day` is today's
+ * number in it, `left` the days still to go with today, and `share` the part of it gone by (0 on the first
+ * morning, 1 once it ended). Before it starts, `day` is 0 and `startsIn` says in how many days. Null without
+ * both dates, or when the end comes before the start.
+ */
+export function sprintTime(start, end, today) {
+  const at = (d) => Date.parse(`${d}T00:00:00Z`) / 86400000;
+  if (!start || !end || !today || at(end) < at(start)) return null;
+  const days = at(end) - at(start) + 1;
+  if (at(today) < at(start)) return { days, day: 0, left: days, share: 0, startsIn: at(start) - at(today) };
+  const day = Math.min(days + 1, at(today) - at(start) + 1);
+  return { days, day: Math.min(day, days), left: Math.max(0, days - day + 1), share: Math.min(1, (day - 1) / days), startsIn: 0 };
 }
 
 const noteName = (p) => p.slice(p.lastIndexOf("/") + 1).replace(/\.md$/i, "");
@@ -1297,6 +1771,63 @@ export function nextSprint(last, days, today) {
 }
 
 /**
+ * The average completed work in the three most recent ended sprints, or fewer when that's all the vault has.
+ * Estimates are used only when every completed task in those sprints has one; otherwise the unit is tasks.
+ */
+export function sprintCapacity(sprintNotes, tasks, { today, sprintProp = "sprint", statusProp = "status", estimateProp = "estimate", resolve, setup = null } = {}) {
+  const past = sprints(sprintNotes, today).filter((s) => s.end && s.end < today)
+    .sort((a, b) => b.end.localeCompare(a.end) || b.start.localeCompare(a.start) || a.path.localeCompare(b.path)).slice(0, 3);
+  const finalStatus = finishedTaskStatus(setup).toLowerCase();
+  const doneBySprint = past.map((s) => ({ sprint: s, tasks: tasks.filter((n) => {
+    const target = linkTarget(n.props[sprintProp]);
+    const done = String(n.props[statusProp] ?? "").trim().toLowerCase();
+    return target && resolve(target, n.path) === s.path && done === finalStatus;
+  }) }));
+  const completed = doneBySprint.flatMap((x) => x.tasks);
+  const hasEstimates = completed.length > 0 && completed.every((n) => !blank(n.props[estimateProp]) && Number.isFinite(Number(n.props[estimateProp])));
+  const unit = hasEstimates ? (setup?.fields.find((f) => f.key === "estimate")?.unit || "points") : "tasks";
+  const value = (n) => hasEstimates ? Number(n.props[estimateProp]) : 1;
+  const samples = doneBySprint.map(({ sprint, tasks: done }) => ({ name: sprint.name, value: done.reduce((sum, n) => sum + value(n), 0) }));
+  return samples.length ? { unit, samples, average: samples.reduce((sum, x) => sum + x.value, 0) / samples.length } : null;
+}
+
+/** Property edits for work happening now. Completed work and epics keep their history. */
+export function workSprintProps(props, { setup = null, current = null } = {}) {
+  const field = setup?.fields.find((f) => f.key === "sprint");
+  if (!current || (setup?.configured && !field?.on)
+    || String(props[fieldProp(setup, "status")] ?? "").trim().toLowerCase() !== "in progress"
+    || String(props[fieldProp(setup, "type")] ?? "").trim().toLowerCase() === "epic") return [];
+  const prop = field?.prop || "sprint", value = `[[${current.name}]]`;
+  return linkName(props[prop]) === current.name ? [] : [[prop, value]];
+}
+
+/** The free, oldest-first backlog tasks to offer for a sprint, with the capacity-fit suggestions preselected. */
+export function sprintBacklogPlan(tasks, { capacity = null, sprintProp = "sprint", statusProp = "status", assigneeProp = "assignee", typeProp = "type", priorityProp = "priority", estimateProp = "estimate", setup = null, carried = [] } = {}) {
+  const configured = setup?.fields.find((f) => f.key === "priority")?.values?.map((v) => String(v).toLowerCase());
+  const rankOf = (n) => {
+    const priority = String(n.props[priorityProp] ?? "").trim().toLowerCase();
+    return configured?.length ? (configured.indexOf(priority) < 0 ? configured.length : configured.indexOf(priority))
+      : rank({ props: { priority } });
+  };
+  const candidates = tasks.filter((n) => blank(n.props[sprintProp]) && blank(n.props[assigneeProp])
+    && !NOT_FREE.test(String(n.props[statusProp] ?? "").trim()) && !isDoneStatus(n.props[statusProp], setup)
+    && String(n.props[typeProp] ?? "").trim().toLowerCase() !== "epic")
+    .sort((a, b) => {
+      return rankOf(a) - rankOf(b) || idNum(a) - idNum(b) || a.path.localeCompare(b.path);
+    });
+  if (!capacity) return candidates.map((note) => ({ ...note, recommended: false }));
+  const cost = (n) => capacity.unit !== "tasks" && !blank(n.props[estimateProp]) && Number.isFinite(Number(n.props[estimateProp]))
+    ? Number(n.props[estimateProp]) : 1;
+  let used = carried.reduce((sum, n) => sum + cost(n), 0);
+  return candidates.map((note) => {
+    const size = cost(note);
+    const recommended = used + size <= capacity.average;
+    if (recommended) used += size;
+    return { ...note, recommended, planCost: size };
+  });
+}
+
+/**
  * The top tasks to start when sprints are in use, from [{ path, props }]: the free tasks (as `suggestTasks`
  * picks them) whose sprint property (`prop`) links to the current sprint's note (`now`, a path); when it has
  * none left, a few from the next sprint's (`next`), each with `nextSprint: true`. Null when there's neither
@@ -1312,11 +1843,14 @@ export function sprintSuggestions(notes, { areas = [], count = 3, prop = "sprint
 
 /**
  * A sprint's tasks: those whose sprint property links to it, grouped by status in the setup's order (others
- * after), with how many are done and, when estimates are on, how much of the estimate.
+ * after), with how many are done and, when estimates are on, how much of the estimate. With an `owner`
+ * ({ name, login }, either may be empty), `mine` says the same for that person's tasks (their agent's too);
+ * null without one.
  */
-export function sprintTasks(notes, path, { setup = null, resolve }) {
+export function sprintTasks(notes, path, { setup = null, resolve, owner = null }) {
   const prop = fieldProp(setup, "sprint");
   const statusProp = fieldProp(setup, "status");
+  const assigneeProp = fieldProp(setup, "assignee");
   const estimate = setup?.fields.find((f) => f.key === "estimate");
   const order = (setup?.fields.find((f) => f.key === "status")?.values ?? []).map((v) => v.toLowerCase());
   const tasks = notes
@@ -1324,7 +1858,7 @@ export function sprintTasks(notes, path, { setup = null, resolve }) {
     .map((n) => {
       const points = Number(n.props[estimate?.prop ?? "estimate"]);
       return { path: n.path, id: String(n.props.id ?? "").trim(), status: String(n.props[statusProp] ?? "").trim(),
-        done: isDoneStatus(n.props[statusProp], setup), points: Number.isFinite(points) && !blank(n.props[estimate?.prop ?? "estimate"]) ? points : null };
+        assignee: String(n.props[assigneeProp] ?? "").trim(), done: isDoneStatus(n.props[statusProp], setup), points: Number.isFinite(points) && !blank(n.props[estimate?.prop ?? "estimate"]) ? points : null };
     })
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }) || a.path.localeCompare(b.path));
   const groups = [];
@@ -1337,10 +1871,17 @@ export function sprintTasks(notes, path, { setup = null, resolve }) {
   groups.sort((a, b) => at(a.status) - at(b.status));
   const sum = (list) => list.reduce((n, t) => n + (t.points ?? 0), 0);
   const hasPoints = tasks.some((t) => t.points != null);
+  const unit = estimate?.unit ?? "points";
+  const ownerSet = !!owner && (!!foldName(owner.name) || !!String(owner.login ?? "").trim());
+  const own = ownerSet ? tasks.filter((t) => assigneeMatches(t.assignee, owner)) : [];
   return {
     groups, total: tasks.length, done: tasks.filter((t) => t.done).length,
-    points: hasPoints ? { done: sum(tasks.filter((t) => t.done)), total: sum(tasks), unit: estimate?.unit ?? "points" } : null,
+    points: hasPoints ? { done: sum(tasks.filter((t) => t.done)), total: sum(tasks), unit } : null,
     open: tasks.filter((t) => !t.done),
+    mine: ownerSet ? {
+      total: own.length, done: own.filter((t) => t.done).length,
+      points: own.some((t) => t.points != null) ? { done: sum(own.filter((t) => t.done)), total: sum(own), unit } : null,
+    } : null,
   };
 }
 
@@ -1417,6 +1958,13 @@ export function reviewTasks(notes, setup, identity, statuses = ["Testing"]) {
   }));
 }
 
+/** Only the status edit for a task this person can still review; null when it moved. */
+export function reviewDoneProps(note, setup, identity, statuses = ["Testing"]) {
+  if (!reviewTasks([note], setup, identity, statuses).length) return null;
+  const done = finishedTaskStatus(setup);
+  return [[fieldProp(setup, "status"), done]];
+}
+
 /** The open tasks assigned to the person's GitHub login or vault name. */
 export function assignmentTasks(notes, setup, identity) {
   const key = fieldProp(setup, "assignee");
@@ -1442,4 +1990,126 @@ export function sortAssignments(tasks, seen) {
 export function withSeenAssignments(seen, add, tasks) {
   const known = new Set([...seenList(seen), ...add.map((task) => task.key)]);
   return tasks.map((task) => task.key).filter((key) => known.has(key));
+}
+
+/**
+ * The inbox property with the seen items **Resolve all** resolved, which leaves them out of the Seen fold. They stay in `seen_mentions`
+ * and `seen_assignments` too, so they never come back as new, and the Inbox dot and the overview don't count them.
+ */
+export const SEEN_RESOLVED = "seen_resolved";
+
+/** The seen mentions and assignments still shown under Seen: those whose key isn't in the resolved list. */
+export function shownSeen({ mentions = [], assignments = [] }, resolved) {
+  const gone = new Set(seenList(resolved));
+  return {
+    mentions: mentions.filter((m) => !gone.has(mentionKey(m.path, m))),
+    assignments: assignments.filter((t) => !gone.has(t.key)),
+  };
+}
+
+/**
+ * The inbox's lists after **Resolve all**, as [property, value] entries: each seen list the box read (`found`, the
+ * mentions, or `tasks`, the assignments; null when the box didn't read that kind, so it's left as it was) keeps
+ * only what still exists, and every seen item is resolved. The resolved list keeps only keys still seen.
+ */
+export function resolveAllSeen(props, { found = null, tasks = null }) {
+  const mentions = found ? withSeenMentions(props[SEEN_MENTIONS], [], found) : seenList(props[SEEN_MENTIONS]);
+  const assignments = tasks ? withSeenAssignments(props[SEEN_ASSIGNMENTS], [], tasks) : seenList(props[SEEN_ASSIGNMENTS]);
+  return [
+    ...(found ? [[SEEN_MENTIONS, mentions]] : []),
+    ...(tasks ? [[SEEN_ASSIGNMENTS, assignments]] : []),
+    [SEEN_RESOLVED, [...new Set([...mentions, ...assignments])]],
+  ];
+}
+
+/** The resolved list kept to the keys still in one of the seen lists, so it never outgrows them. */
+export function keptResolved(resolved, seenMentions, seenAssignments) {
+  const seen = new Set([...seenList(seenMentions), ...seenList(seenAssignments)]);
+  return seenList(resolved).filter((k) => seen.has(k));
+}
+
+// ---- tags and star ratings on any note ----
+
+/** A note's tags, from its `tags` (or `tag`) property only: a list or a comma/space separated text, `#` left out. */
+export function noteTags(props) {
+  const raw = props?.tags ?? props?.tag;
+  const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[,\s]+/) : [];
+  return [...new Set(list.filter((t) => t != null && t !== "").map((t) => String(t).trim().replace(/^#/, "")).filter(Boolean))];
+}
+
+/** Tags are the same tag whatever their case. */
+export const tagKey = (tag) => String(tag).replace(/^#/, "").trim().toLowerCase();
+
+export const RATING_MAX = 5;
+
+/** A note's star rating, 0 to 5, from its `rating` property; null when it has none (or it isn't a whole number in range). */
+export function noteRating(props) {
+  const raw = props?.rating;
+  if (raw == null || raw === "") return null;
+  const n = typeof raw === "number" ? raw : typeof raw === "string" && /^\s*\d+\s*$/.test(raw) ? Number(raw) : NaN;
+  return Number.isInteger(n) && n >= 0 && n <= RATING_MAX ? n : null;
+}
+
+/** The note with `rating: n` in its front matter (made when it has none); `null` takes the rating out. */
+export function withRating(text, n) {
+  const src = toLf(text);
+  if (n == null) {
+    const fm = splitFrontMatter(src);
+    if (!fm) return src;
+    const raw = fm.raw.replace(/^rating:.*(?:\n|$)/m, "").replace(/\n$/, "");
+    return raw === fm.raw ? src : `---\n${raw}${src.slice(4 + fm.raw.length)}`;
+  }
+  if (!Number.isInteger(n) || n < 0 || n > RATING_MAX) throw new Error(`A rating is 0 to ${RATING_MAX} stars.`);
+  return withProps(src, [["rating", String(n)]]);
+}
+
+/** Every tag in these notes ([{ path, props }]) with how many notes have it: the most used first, then by name. */
+export function tagCounts(notes) {
+  const counts = new Map();
+  for (const n of notes) {
+    for (const tag of noteTags(n.props)) {
+      const key = tagKey(tag);
+      const seen = counts.get(key);
+      if (seen) seen.count++;
+      else counts.set(key, { tag, count: 1 });
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+}
+
+/**
+ * The notes with every tag in `tags` and a rating that passes `stars`: null for any, "unrated" for none, or a number
+ * for at least that many stars. The best rated first (unrated last), then by name.
+ */
+export function findNotes(notes, { tags = [], stars = null } = {}) {
+  const want = tags.map(tagKey);
+  const name = (p) => p.slice(p.lastIndexOf("/") + 1).replace(/\.md$/i, "");
+  return notes
+    .map((n) => ({ ...n, tags: noteTags(n.props), rating: noteRating(n.props) }))
+    .filter((n) => {
+      const have = new Set(n.tags.map(tagKey));
+      if (!want.every((t) => have.has(t))) return false;
+      if (stars === "unrated") return n.rating == null;
+      if (typeof stars === "number") return n.rating != null && n.rating >= stars;
+      return true;
+    })
+    .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1) || name(a.path).localeCompare(name(b.path)));
+}
+
+/** The Find page's filter in its address: `tag=` (each picked tag) and `stars=` (1 to 5, or "unrated"). */
+export function findParams(params) {
+  const tags = [...new Set(params.getAll("tag").map((t) => t.replace(/^#/, "").trim()).filter(Boolean))];
+  const s = params.get("stars");
+  const stars = s === "unrated" ? "unrated" : /^[1-5]$/.test(s ?? "") ? Number(s) : null;
+  return { tags, stars };
+}
+
+/** The address of the Find page for a vault, with a filter. */
+export function findHref(repoId, { tags = [], stars = null } = {}) {
+  const q = new URLSearchParams();
+  if (repoId) q.set("vault", repoId);
+  for (const t of tags) q.append("tag", t);
+  if (stars != null) q.set("stars", String(stars));
+  const s = q.toString();
+  return `#/find${s ? `?${s}` : ""}`;
 }

@@ -12,6 +12,29 @@ The app opens as many repos as you add, and you switch between them at the top o
 
 A fine-grained token has one resource owner. Select only the repositories you want it to open. For repos owned by another account or organization, add that owner's token in **Settings › Tokens for other owners** ([token setup](getting-started.md#3-make-a-token)).
 
+## Lay out a team vault
+
+A small layout that works for most teams: shared notes in a folder per topic, and each person's drafts in a `_local_only` folder that stays on their own device.
+
+```text
+Home.md               the shared start page: a link to each topic
+Task Board.md
+Product/              one folder per topic, shared with the whole team
+Design/
+Engineering/
+Notes/Inboxes/        one inbox per person
+Tasks/
+Templates/
+_local_only/          drafts, work in progress, notes that needn't be shared
+.gitignore            holds the line _local_only/
+```
+
+- **Topic folders** hold what the team shares. Give each one a page that `Home.md` links to, and give each note in it a `parent` property, so everyone finds their way from the start page.
+- **`_local_only/`** is for your drafts, work in progress and notes no one else needs. Put the line `_local_only/` in the repo's `.gitignore`, so Git never commits it. Its notes stay on the device that has them: they don't go to GitHub or to anyone else's devices, and a new device starts without them. A `_local_only` folder can also sit inside a topic (`Design/_local_only/`), with the same rules.
+- **Where it works:** in your clone of the repo, with your editor or your AI agent, and in the app when you open that clone's folder as a local vault (Chrome or Edge on a computer: **Add a vault on this device › Open a folder as a vault**). A GitHub vault in the app shows only what's in the repo, and saves every note as a commit through GitHub, which `.gitignore` doesn't stop. So don't make local-only notes in the app's GitHub vault.
+- **No links into it from shared notes.** For everyone else such a link leads nowhere. While you edit a note, the warning bar above it names any link into a `_local_only` folder, and a [` ```local-only-links ` block](blocks.md#local-only-links) lists every one in the vault. Agents run the same check before they commit (the example vault's [`AGENTS.md`](../example-vault/AGENTS.md#keep-the-vault-in-step)). Notes inside one `_local_only` folder may link to each other.
+- **Ready to share?** Move the note out of `_local_only` into its topic folder, then link to it.
+
 ## Sharing
 
 Notes are shared the GitHub way: whoever can open the repo on GitHub can open it in the app.
@@ -88,6 +111,7 @@ An inbox is a note for things to sort later: new tasks, notes, questions.
 
   In Read mode it's a *New tasks* box with the items (links and formatting work) and how many; without `owner:` it says no agent will sort them. Use the multiline box to write or paste several ideas, one per line (bullets are optional), then press **Add**. **Enter** adds a line. **Edit list** puts all items in the same box so you can revise or delete several at once; each item also has Edit and Remove. Choose **Keep changes**, then **Save** the note. The block keeps its `owner:` line, and agents still read one idea per Markdown list item. With the example vault's agent rules, your agent finds every block with your name in the vault, turns each item into a task, and takes it out of the block.
 - **Mentions:** write `@` and a GitHub login in any note to mention that person; in Edit mode, typing `@` offers the people of the vault (every inbox with a `github` login, by its `owner`). In Read mode, the mention is a link to their inbox. Not in code, and not in an email address or a path.
+- **Mention your agent:** an inbox's `agent_mention` property names its person's AI agent, like `agent_mention: anns-agent` (not a GitHub login; one already used as a login is left out). `@anns-agent` in any note's text or comments is then a note for that agent: typing `@` offers it as *Ann's agent*, and in Read mode it links to Ann's inbox. The person's own Needs attention leaves these out. The agent finds them when it sorts the inbox: a reply right under one (as with any mention) marks it handled, and an inbox's `agent_handled` property can keep handled ones too, one key each, like `seen_mentions`.
 - **Needs attention:** a ` ```needs-attention ` block (in your inbox, under the top tasks, or on any page) shows what waits on you. Everything it shows is written in it, one line each:
 
   ```needs-attention
@@ -96,7 +120,11 @@ An inbox is a note for things to sort later: new tasks, notes, questions.
   login: your-github-login
   ```
 
-  `show` is `questions, mentions` for one box, *Needs your attention*, with both (also when left out, and the box says so), or just `questions` (*Questions for you*) or `mentions` (*Mentions of you*): two blocks make two separate boxes. **Questions** are the tasks with an open question (a `question` property with the question in a few words) for `owner`: the tasks they asked for (`requested_by`), review (`reviewer`) or whose agent has them (`assignee`). Each links to its task, where the question's options are, and shows *Waiting for your answer*. Once something is written under the task's `**Answer:**` line, it no longer waits on you: it folds under *Answered, waiting for the agent* at the end of the box, and the head counts it apart. Such a task shows *Needs a decision* among the top tasks, until the agent acts on the answer and empties `question`. **Mentions** are every place in the vault that mentions `login`: the note and the heading above, as a link to that place, the line's words, and when the note last changed, newest first, after the questions. The box reads every note once and keeps what it found per note version on the device, so later looks only read what changed. A mention leaves the box when someone replies right under it: the very next line starts with `@` and another person's login. In a Comments block, a reply posted with **Post** counts too: the next comment's words start with `@` and another person's login. **Seen** (or **All seen**) folds it under *Seen*: it's kept in your inbox's `seen_mentions` property, one commit, so every device agrees, and it shows again if its line changes. Without `owner` or `login`, the box says which is missing.
+  `show` is `questions, mentions` for one box, *Needs your attention*, with both (also when left out, and the box says so), or just `questions` (*Questions for you*) or `mentions` (*Mentions of you*): two blocks make two separate boxes. **Questions** are the tasks with an open question (a `question` property with the question in a few words) for `owner`: the tasks they asked for (`requested_by`), review (`reviewer`) or whose agent has them (`assignee`). Each links to its task, where the question's options are, and shows *Waiting for your answer*. Write under the task's `**Answer:**` line, or post a fresh dated comment starting with `@your-agent`, using the agent name configured by `agent_mention`. A comment counts only when its author matches the inbox's configured `github` login and the task has its current *Question* section; it is linked to that question. Nonempty replies count, with the latest valid matching reply used. Older unlinked comments, other authors and replies linked to an earlier question do not count. Changing the question or its `question` property invalidates linked replies; use **Answer:** or post a fresh comment. An answer folds the task under *Answered, waiting for the agent* until the agent records the author, words and decision, removes the full *Question* section and clears `question`. Answering alone does not complete a task or bypass review. Such a task shows *Needs a decision* among the top tasks until the agent acts. **Mentions** are every place in the vault that mentions `login`: the note and the heading above, as a link to that place, the line's words, and when the note last changed, newest first, after the questions. The box reads every note once and keeps what it found per note version on the device, so later looks only read what changed. A mention leaves the box when someone replies right under it: the very next line starts with `@` and another person's login. In a Comments block, a reply posted with **Post** counts too: the next comment's words start with `@` and another person's login. **Seen** (or **All seen**) folds it under *Seen*: it's kept in your inbox's `seen_mentions` property, one commit, so every device agrees, and it shows again if its line changes. **Resolve all**, inside the *Seen* fold, marks everything there as resolved, as other apps resolve a thread, and takes it out of the fold in one commit; the items stay seen (kept in `seen_resolved` too), so they never come back as new, and the seen lists drop whatever no longer exists. Without `owner` or `login`, the box says which is missing.
 
   Add `assignments` to show the open tasks assigned to the inbox's GitHub login or vault name. **Seen** folds an assignment under *Seen* across devices. Changing the assignee through the app creates a new assignment. Email-only labels stay on the task.
 - **The Inbox dot:** when your own inbox's ` ```needs-attention ` block has a question waiting for your answer, or a mention with no reply that isn't seen, the Inbox button (and the Inbox row in the sidebar) shows a red dot. It's checked in the background with the box's own look-ups, so it reads nothing new after the first time.
+
+### Close a reviewed task from the inbox
+
+Add `reviews` to a needs-attention block's `show` list and set `review-statuses: Testing` (or your review states). On writable rows, **Mark as Done** asks for confirmation, then saves only the configured finished status in one commit. The task name opens the full task. The app rereads the task and refuses a changed revision, reviewer or review state; conflicts leave the row visible for reload. Read-only rows keep their task link without a completion button.

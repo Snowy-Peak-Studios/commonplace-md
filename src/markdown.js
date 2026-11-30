@@ -4,10 +4,10 @@
 // `.mermaid-diagram`, `.top-tasks-block`, `.app-block`) for the app to fill.
 
 import { MarkdownIt } from "../vendor/vendor.js";
-import { parseWikilink, isImagePath, prepareForPreview, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, MENTION, newTasksBlock, NOTE_SECTIONS, fenceLanguage, commentHeader } from "./vault.js";
+import { parseWikilink, isImagePath, mediaKind, prepareForPreview, TASK_BLOCKS, SPRINT_BLOCKS, ASSET_BLOCKS, RATING_BLOCKS, taskOrder, MENTION, newTasksBlock, NOTE_SECTIONS, fenceLanguage, commentHeader, PAGE_LIST_BLOCKS, reviewLists } from "./vault.js";
 
 /** The blocks the app draws a box in, besides ```top-tasks and ```mermaid: each box shows only where its block is. */
-export const APP_BLOCKS = [...TASK_BLOCKS, ...SPRINT_BLOCKS];
+export const APP_BLOCKS = [...TASK_BLOCKS, ...SPRINT_BLOCKS, ...ASSET_BLOCKS, ...RATING_BLOCKS];
 
 /** Callout kinds and the icon each shows. */
 const CALLOUT_ICONS = {
@@ -157,6 +157,13 @@ export function createMarkdown() {
       const width = /^(\d+)(?:x\d+)?$/.exec(link.alias || "")?.[1] || "";
       return `<span class="embed-img" data-path="${esc(path)}" data-width="${width}" data-alt="${esc(link.target)}"></span>`;
     }
+    if (mediaKind(link.target)) {
+      // Audio or video: the app puts a small player there (`fillMedia`), with the file fetched like an image.
+      const path = env.resolve(link.target);
+      const kind = mediaKind(link.target);
+      if (!path) return `<span class="embed-note missing">Missing ${kind}: ${esc(link.target)}</span>`;
+      return `<span class="embed-media" data-path="${esc(path)}" data-kind="${kind}" data-alt="${esc(link.alias || link.target)}"></span>`;
+    }
     if (/\.base$/i.test(link.target)) {
       // A base: the app fills the placeholder with its table. Inside an embedded page it stays a link.
       const path = env.resolve(link.target);
@@ -189,7 +196,7 @@ export function createMarkdown() {
       const title = NOTE_SECTIONS[lang];
       const lineOffset = (env.lineOffset ?? 0) + (token.map?.[0] ?? -1) + 1;
       const inComments = lang === "comments";
-      const body = md.render(token.content, { ...env, lineOffset, inNoteSection: true, inComments });
+      const body = md.render(lang === "review" ? reviewMarkdown(token.content) : token.content, { ...env, lineOffset, inNoteSection: true, inComments });
       const attrs = `class="note-section" data-section="${lang}" data-heading="${title}"`;
       if (lang === "work-history") return `<details ${attrs}><summary>${title}</summary>\n${body}</details>\n`;
       const lines = inComments && token.map ? ` data-start="${token.map[0]}" data-close="${token.map[1] - 1}"` : "";
@@ -232,12 +239,23 @@ export function createMarkdown() {
     // Its source stays the code's text, not an attribute, like a Mermaid diagram's.
     if (lang === "inbox-overview") return `<div class="inbox-overview-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
     if (lang === "ai-work-time") return `<div class="ai-time-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
+    // A ```occupied block: the app lists the assets that tasks in progress occupy now, and where two tasks overlap.
+    if (lang === "occupied") return `<div class="occupied-block"><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
+    // A ```local-only-links block: the app lists the links from shared notes into a _local_only folder.
+    if (lang === "local-only-links") return `<div class="local-only-block"><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
+    // A ```toc or ```subpages block: the app lists the page's headings, or the pages with it as their parent.
+    if (PAGE_LIST_BLOCKS.includes(lang)) return `<div class="page-list-block" data-kind="${lang}"><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
     if (lang === "base") return `<div class="base-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
     // A task's ```subtasks, ```relations and ```commits, and a sprint's ```sprint: the app puts the box there.
-    // A `task:` line shows another task's box, on any page.
+    // A `task:` line shows another task's box, on any page; a ```sprint block's `show`, `owner` and `login` say
+    // how much of the sprint's box it shows and whose tasks it also counts.
     if (APP_BLOCKS.includes(lang)) {
-      const { task, sprint } = appBlockOptions(token.content);
-      return `<div class="app-block" data-block="${lang}"${task ? ` data-task="${esc(task)}"` : ""}${sprint ? ` data-sprint="${esc(sprint)}"` : ""}><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
+      const o = appBlockOptions(token.content);
+      // An ```assets block's lines are paths, not options; an empty one says so, since its code shows the block's name.
+      const keys = lang === "sprint" ? ["task", "sprint", "show", "owner", "login"] : lang === "assets" ? [] : ["task", "sprint"];
+      const attrs = keys.map((k) => (o[k] ? ` data-${k}="${esc(o[k])}"` : "")).join("")
+        + (lang === "assets" && !token.content.trim() ? ' data-empty="1"' : "");
+      return `<div class="app-block" data-block="${lang}"${attrs}><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
     }
     if (lang !== "mermaid") return fence(tokens, idx, options, env, self);
     return `<div class="mermaid-diagram"><pre><code>${esc(token.content)}</code></pre></div>\n`;
@@ -307,14 +325,18 @@ export function topTasksOptions(src) {
 /**
  * The options of a task's or a sprint's block (```subtasks, ```relations, ```commits, ```sprint), one per line:
  * `task: C-12` (a task's ID, name or `[[link]]`: show that task's box, on any page) and, for ```sprint,
- * `sprint: current` (or `next`, or a sprint's name or link). Left out, the page's own. Other lines are ignored.
+ * `sprint: current` (or `next`, or a sprint's name or link; left out, the page's own), `show: progress` (only the
+ * head, goal and progress bar, without the task list; anything else or left out: all of it) and `owner: Your Name`
+ * with an optional `login: your-login` (also count that person's tasks in the sprint). Other lines are ignored.
  */
 export function appBlockOptions(src) {
-  const out = { task: "", sprint: "" };
+  const out = { task: "", sprint: "", show: "", owner: "", login: "" };
   for (const line of String(src ?? "").split("\n")) {
-    const m = line.match(/^\s*(task|sprint)\s*:\s*(.*?)\s*$/i);
+    const m = line.match(/^\s*(task|sprint|show|owner|login)\s*:\s*(.*?)\s*$/i);
     if (m) out[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, "").trim();
   }
+  out.show = /^progress$/i.test(out.show) ? "progress" : "";
+  out.login = out.login.replace(/^@/, "");
   return out;
 }
 
@@ -383,4 +405,14 @@ export function boardOptions(src) {
   };
   return { columns: list("columns"), areas: list("areas"), assignee: fields.assignee ?? "",
     sprint: fields.sprint ?? "", types: list("type") };
+}
+
+/**
+ * A task's ```review block as Markdown for its Review section: *What changed* and *What to test*, each a list; an
+ * empty one says so rather than leave a gap. The items stay plain list items, never checkboxes.
+ */
+function reviewMarkdown(src) {
+  const { changed, test } = reviewLists(src);
+  const list = (items) => items.length ? items.map((t) => `- ${t}`).join("\n") : "*Not written yet.*";
+  return `**What changed**\n\n${list(changed)}\n\n**What to test**\n\n${list(test)}\n`;
 }

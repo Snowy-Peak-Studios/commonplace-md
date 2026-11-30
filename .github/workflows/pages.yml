@@ -18,15 +18,15 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# Two jobs, as GitHub's own Pages workflow has: `build` puts the site together and uploads it, and `deploy` starts
+# only after that job is over. In one job, the deploy sometimes asked for the uploaded site a moment before GitHub
+# listed it, and failed with "No artifacts named github-pages were found"; the job between them gives it that time.
 jobs:
-  deploy:
+  build:
     # A private copy of the repo doesn't publish: Pages would make it public.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,6 +36,22 @@ jobs:
         with:
           ref: dev
           path: site/dev
+      # The code graph for agents and people: graphify reads the code alone (code-only, no AI model, no key) and
+      # writes graph.json and the clickable graph.html into graphify-out/, served at dev/graphify-out/graph.html
+      # (and at the site's own graphify-out/ once main has a .graphifyignore). A failure here never stops a deploy.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the code graph
+        continue-on-error: true
+        run: |
+          pip install --quiet graphifyy==0.9.92
+          dirs="site/dev"
+          if [ -f site/.graphifyignore ]; then echo >> site/.graphifyignore; echo "dev/" >> site/.graphifyignore; dirs="site/dev site"; fi
+          for d in $dirs; do
+            (cd "$d" && graphify extract . --code-only --no-cluster && graphify cluster-only . --no-label)
+            rm -rf "$d/graphify-out/cache" "$d/graphify-out/manifest.json" "$d"/graphify-out/.graphify_*
+          done
       - name: Name the version in development
         run: |
           rm -rf site/.git site/dev/.git site/.github site/dev/.github
@@ -53,5 +69,22 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.again.outputs.page_url }}
+    steps:
+      # If GitHub still doesn't list the uploaded site, wait a little and ask once more before failing.
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Wait before trying again
+        if: ${{ steps.deployment.outcome == 'failure' }}
+        run: sleep 20
+      - id: again
+        if: ${{ steps.deployment.outcome == 'failure' }}
         uses: actions/deploy-pages@v4

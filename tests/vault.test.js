@@ -5,10 +5,11 @@ import {
   inboxCandidates, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
   TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
-  fieldProp, linkTarget, isDoneStatus, subtasksOf, parentProblem, findTask,
-  isoDay, addDays, sprints, sprintChoices, nextSprint, sprintTasks, sprintSuggestions, taskCommitLinks,
+  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask,
+  isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, sprintTasks, sprintSuggestions, taskCommitLinks,
   linkList, relationFields, taskRelations, blockedTasks, setProps, suggestTasks,
-  hasBlock, withBlocks, withTaskLayout, addComment, commentReply, blockContents, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, relativeLink, boardColumns, assigneeOptions, assigneeMatches, assignmentTasks, reviewTasks, sortAssignments, withSeenAssignments,
+  pageListDepth, tocTree, subpagesOf,
+  hasBlock, withBlocks, withTaskLayout, addComment, commentReply, blockContents, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, relativeLink, boardColumns, assigneeOptions, assigneeMatches, assignmentTasks, reviewTasks, reviewDoneProps, sortAssignments, withSeenAssignments,
 } from "../src/vault.js";
 
 const NOTE = [
@@ -281,6 +282,30 @@ test("images get dated safe names that resolve from the note and avoid collision
   assert.throws(() => imageAttachment({...image, type: "text/plain"}, "Home.md", "", []), /Choose a PNG/);
 });
 
+test("audio and video files are told by their name, and get image-like attachment names and embeds", async () => {
+  const { mediaAttachment, mediaKind, mediaType, isMediaPath, isMediaFile, captureAttachment } = await import("../src/vault.js");
+  assert.equal(mediaKind("Attachments/Lektion 3.MP3"), "audio");
+  assert.equal(mediaType("a.m4a"), "audio/mp4");
+  assert.equal(mediaKind("clip.webm"), "video");
+  assert.equal(mediaType("clip.mov"), "video/quicktime");
+  assert.equal(isMediaPath("notes.md"), false);
+  assert.equal(isMediaPath("picture.png"), false);
+  assert.equal(isMediaFile({ name: "", type: "audio/mpeg" }), true);
+  const now = new Date("2026-11-23T12:00:00Z");
+  const audio = { name: "Lektion 3 (Hören).mp3", type: "audio/mpeg", size: 2048 };
+  const upload = mediaAttachment(audio, "Notes/German.md", "Attachments", [], now, "deadbeef");
+  assert.equal(upload.path, "Attachments/Lektion-3-Horen-2026-11-23-12-00-00-deadbeef.mp3");
+  assert.equal(upload.link, "![[Lektion-3-Horen-2026-11-23-12-00-00-deadbeef.mp3]]");
+  // No name ending: the type gives one. No Attachments folder: next to the note.
+  assert.equal(mediaAttachment({ name: "", type: "video/webm", size: 9 }, "Notes/German.md", "", [], now, "deadbeef").path,
+    "Notes/media-2026-11-23-12-00-00-deadbeef.webm");
+  assert.throws(() => mediaAttachment({ ...audio, size: 25 * 1024 * 1024 + 1 }, "Home.md", "", []), /25 MiB/);
+  assert.throws(() => mediaAttachment({ ...audio, size: 0 }, "Home.md", "", []), /empty/);
+  assert.throws(() => mediaAttachment({ name: "notes.txt", type: "text/plain", size: 3 }, "Home.md", "", []), /audio or video/);
+  // A capture's recording is embedded, so it plays in the note.
+  assert.equal(captureAttachment(audio, "Notes/Inbox.md", "Attachments", [], now, "deadbeef").link, upload.link);
+});
+
 test("an image inserts at the cursor or after the note's properties", () => {
   const link = "![[picture.png]]";
   const front = "---\nowner: Alex\n---";
@@ -549,6 +574,67 @@ test("the next sprint counts on, starts after the last ends (or today), and last
   assert.equal(nextSprint(null, 14, "2026-11-14").name, "Sprint 1");
 });
 
+test("sprint capacity averages completed work from the three latest ended sprints", () => {
+  const sprintNotes = [
+    { path: "Sprints/Sprint 1.md", props: { start: "2026-01-01", end: "2026-01-14" } },
+    { path: "Sprints/Sprint 2.md", props: { start: "2026-01-15", end: "2026-01-28" } },
+    { path: "Sprints/Sprint 3.md", props: { start: "2026-01-29", end: "2026-02-11" } },
+    { path: "Sprints/Sprint 4.md", props: { start: "2026-02-12", end: "2026-02-25" } },
+    { path: "Sprints/Sprint 5.md", props: { start: "2026-03-15", end: "2026-03-28" } },
+  ];
+  const tasks = [
+    { path: "Tasks/Old.md", props: { sprint: "[[Sprint 1]]", status: "Done", estimate: 99 } },
+    { path: "Tasks/Two.md", props: { sprint: "[[Sprint 2]]", status: "Done", estimate: 10 } },
+    { path: "Tasks/Three.md", props: { sprint: "[[Sprint 3]]", status: "Done", estimate: 12 } },
+    { path: "Tasks/Four.md", props: { sprint: "[[Sprint 4]]", status: "Done", estimate: 14 } },
+    { path: "Tasks/Cancelled.md", props: { sprint: "[[Sprint 4]]", status: "Cancelled", estimate: 90 } },
+    { path: "Tasks/Still open.md", props: { sprint: "[[Sprint 4]]", status: "To Do", estimate: 80 } },
+  ];
+  const resolve = (target) => `Sprints/${target}.md`;
+  assert.deepEqual(sprintCapacity(sprintNotes, tasks, { today: "2026-03-15", resolve }), {
+    unit: "points", average: 12,
+    samples: [{ name: "Sprint 4", value: 14 }, { name: "Sprint 3", value: 12 }, { name: "Sprint 2", value: 10 }],
+  });
+  assert.equal(sprintCapacity(sprintNotes, tasks, { today: "2026-01-10", resolve }), null, "no ended sprint yet");
+});
+
+test("sprint capacity falls back to task counts when completed tasks lack estimates", () => {
+  const sprintNotes = [
+    { path: "Sprints/Sprint 1.md", props: { start: "2026-01-01", end: "2026-01-07" } },
+    { path: "Sprints/Sprint 2.md", props: { start: "2026-01-08", end: "2026-01-14" } },
+  ];
+  const tasks = [
+    { path: "Tasks/A.md", props: { sprint: "[[Sprint 1]]", status: "Done", estimate: 5 } },
+    { path: "Tasks/B.md", props: { sprint: "[[Sprint 2]]", status: "Done" } },
+    { path: "Tasks/C.md", props: { sprint: "[[Sprint 2]]", status: "Done" } },
+  ];
+  assert.deepEqual(sprintCapacity(sprintNotes, tasks, { today: "2026-01-16", resolve: (target) => `Sprints/${target}.md` }), {
+    unit: "tasks", average: 1.5,
+    samples: [{ name: "Sprint 2", value: 2 }, { name: "Sprint 1", value: 1 }],
+  });
+});
+
+test("the sprint planner picks free backlog tasks by priority then age within remaining capacity", () => {
+  const capacity = { unit: "points", average: 5 };
+  const carried = [{ path: "Tasks/Carry.md", props: { estimate: 2 } }];
+  const tasks = [
+    { path: "Tasks/High.md", props: { id: "C-1", priority: "High", estimate: 4 } },
+    { path: "Tasks/Medium old.md", props: { id: "C-2", priority: "Medium", estimate: 2 } },
+    { path: "Tasks/Medium newer.md", props: { id: "C-3", priority: "Medium", estimate: 1 } },
+    { path: "Tasks/Low.md", props: { id: "C-4", priority: "Low", estimate: 1 } },
+    { path: "Tasks/Assigned.md", props: { assignee: "Ann" } },
+    { path: "Tasks/Blocked.md", props: { status: "Blocked" } },
+    { path: "Tasks/Waiting.md", props: { status: "Waiting" } },
+    { path: "Tasks/Done.md", props: { status: "Done" } },
+    { path: "Tasks/Epic.md", props: { type: "Epic" } },
+    { path: "Tasks/Already planned.md", props: { sprint: "[[Sprint 9]]" } },
+  ];
+  assert.deepEqual(sprintBacklogPlan(tasks, { capacity, carried }).map(({ path, recommended }) => [path, recommended]), [
+    ["Tasks/High.md", false], ["Tasks/Medium old.md", true], ["Tasks/Medium newer.md", true], ["Tasks/Low.md", false],
+  ]);
+  assert.ok(sprintBacklogPlan(tasks, { capacity: null, carried }).every((task) => !task.recommended), "no history preselects nothing");
+});
+
 test("a sprint's tasks by status in the setup's order, with how many are done and how many points", () => {
   const notes = [
     { path: "Tasks/A.md", props: { id: "T-2", sprint: "[[Sprint 1]]", status: "Done", estimate: 3 } },
@@ -565,6 +651,26 @@ test("a sprint's tasks by status in the setup's order, with how many are done an
   assert.deepEqual(s.points, { done: 3, total: 9, unit: "points" });
   assert.deepEqual(s.open.map((t) => t.id), ["T-1", "T-3", "T-5"]);
   assert.equal(sprintTasks(notes.slice(2, 3), "Sprints/Sprint 1.md", { setup, resolve: (t) => idx.resolve(t) }).points, null);
+  assert.equal(s.mine, null, "no owner, no share");
+});
+
+test("a sprint's tasks count one person's share: by name (with or without their agent) or GitHub login", () => {
+  const notes = [
+    { path: "Tasks/A.md", props: { id: "T-1", sprint: "[[Sprint 1]]", status: "Done", estimate: 3, assignee: "Ana Lée" } },
+    { path: "Tasks/B.md", props: { id: "T-2", sprint: "[[Sprint 1]]", status: "In Progress", estimate: 2, assignee: "Ana Lee (Claude)" } },
+    { path: "Tasks/C.md", props: { id: "T-3", sprint: "[[Sprint 1]]", status: "To Do", assignee: "@ana-gh" } },
+    { path: "Tasks/D.md", props: { id: "T-4", sprint: "[[Sprint 1]]", status: "To Do", assignee: "Bo" } },
+    { path: "Tasks/E.md", props: { id: "T-5", sprint: "[[Sprint 2]]", status: "To Do", assignee: "Ana Lee" } },
+  ];
+  const idx = new LinkIndex([...notes.map((n) => n.path), ...SPRINTS.map((n) => n.path)]);
+  const setup = taskSetup({});
+  const resolve = (t) => idx.resolve(t);
+  const of = (owner) => sprintTasks(notes, "Sprints/Sprint 1.md", { setup, resolve, owner }).mine;
+  assert.deepEqual(of({ name: "Ana Lee" }), { total: 2, done: 1, points: { done: 3, total: 5, unit: "points" } });
+  assert.deepEqual(of({ name: "Ana Lee", login: "ana-gh" }), { total: 3, done: 1, points: { done: 3, total: 5, unit: "points" } });
+  assert.deepEqual(of({ name: "", login: "@ana-gh" }), { total: 1, done: 0, points: null });
+  assert.deepEqual(of({ name: "Cy" }), { total: 0, done: 0, points: null });
+  assert.equal(of({ name: " ", login: "" }), null);
 });
 
 test("top tasks with sprints: the current sprint's free ones, else the next sprint's, marked", () => {
@@ -740,6 +846,52 @@ test("the tasks with an open question, for their person: asked for, reviewing, o
   assert.equal(questionOf({}), "");
 });
 
+test("posted answers belong to the current question and configured person and agent", async () => {
+  const { taskAnswer, taskCommentAnswer, findMentions, setProps, mentionKey, sortAgentMentions } = await import("../src/vault.js");
+  const identity = { login: "ann-example", agent: "anns-agent" };
+  const original = '---\nid: X-1\nquestion: "Which format?"\nstatus: To Do\n---\n# Task\n\n## ❓ Question\n\n*(Agent, 2026-11-24)* Which format?\n\n**Answer:**\n\n```comments\n```\n';
+  const post = (src, message, login = identity.login) => {
+    const lines = src.split("\n"), start = lines.indexOf("```comments"), close = lines.indexOf("```", start + 1);
+    return addComment(src, start, close, message, login, new Date("2026-11-24T10:00:00Z"));
+  };
+  const answered = post(original, "@anns-agent Use Markdown.\nKeep the links.");
+  assert.match(answered, /<!-- question-id: /);
+  assert.equal(taskAnswer(answered, identity), "@anns-agent Use Markdown.\nKeep the links.");
+  assert.equal(taskCommentAnswer(answered, identity).author, "ann-example");
+  assert.equal(taskCommentAnswer(answered, identity).time, "2026-11-24 10:00 UTC");
+  assert.match(taskCommentAnswer(answered, identity).question, /Which format/);
+  assert.equal(taskAnswer(answered), "", "no configured identity means no comment answer");
+  assert.equal(taskAnswer(answered, { ...identity, agent: "other-agent" }), "");
+  assert.equal(taskAnswer(answered, { ...identity, login: "bob-example" }), "");
+  for (const message of ["An unrelated note about @anns-agent.", "`@anns-agent` Use text.", "```md\n@anns-agent Use text.\n```", "@anns-agent"]) {
+    assert.equal(taskAnswer(post(original, message), identity), "", message);
+  }
+  assert.equal(taskAnswer(post(original, "@anns-agent Use text.", "bob-example"), identity), "");
+  assert.equal(taskAnswer(post(original, "@anns-agent Use text.", ""), identity), "");
+  assert.equal(taskAnswer(answered.replace(/    <!-- answer-to: .* -->\n/, ""), identity), "", "older mentions without a question link are ignored");
+  assert.equal(taskAnswer(answered.replace('question: "Which format?"', 'question: "Which colour?"'), identity), "", "a different question invalidates the reply");
+  assert.equal(taskAnswer(answered.replace("Which format?\n\n**Answer", "Different prompt?\n\n**Answer"), identity), "");
+  assert.equal(taskAnswer(setProps(answered, [["question", ""]]), identity), "", "cleared questions cannot be answered");
+  const reasked = answered.replace(/## ❓ Question[\s\S]*?\*\*Answer:\*\*/, '## ❓ Question\n\n*(Agent, 2026-11-24)* Which format?\n\n**Answer:**');
+  assert.equal(taskAnswer(reasked, identity), "", "a recreated section does not inherit even the same question's old answer");
+  const fresh = post(reasked, "@anns-agent Use CSV this time.");
+  assert.equal(taskAnswer(fresh, identity), "@anns-agent Use CSV this time.");
+  const oldMention = { ...findMentions(answered).find((m) => m.login === identity.agent), path: "Tasks/Format.md" };
+  const repeated = post(reasked, "@anns-agent Use Markdown.\nKeep the links.");
+  const repeatedMentions = findMentions(repeated).filter((m) => m.login === identity.agent).map((m) => ({ ...m, path: oldMention.path }));
+  const handled = [mentionKey(oldMention.path, oldMention)];
+  assert.equal(sortAgentMentions(repeatedMentions, handled).open.length, 1, "the same reply to a later question still reaches the agent");
+  const nextKey = mentionKey(oldMention.path, repeatedMentions.at(-1));
+  assert.notEqual(nextKey, handled[0]);
+  assert.equal(sortAgentMentions(repeatedMentions, [...handled, nextKey]).open.length, 0, "repeated sorting after handling is quiet");
+  const latest = post(post(answered, "Unrelated follow-up."), "@anns-agent Use plain text instead.");
+  assert.equal(taskAnswer(latest, identity), "@anns-agent Use plain text instead.");
+  assert.equal(taskAnswer(latest, identity), taskAnswer(latest, identity), "repeated sorting is read-only");
+  assert.equal(taskAnswer(answered.replace("**Answer:**", "**Answer:** Use the Answer line."), identity), "Use the Answer line.");
+  const mention = post(original, "@ann-example Which one?", "bob-example");
+  assert.equal(findMentions(post(mention, "@bob-example This one.")).find((m) => m.login === "ann-example").answered, true, "question metadata does not hide a posted mention reply");
+});
+
 test("the answer written on a task: after its Answer line or heading, up to the next heading", async () => {
   const { taskAnswer } = await import("../src/vault.js");
   const task = (answer) => `---\nid: T-1\nquestion: "Books only?"\n---\n\n# Reading list\n\n## ❓ Question\n\n- **(a) Books only**\n\n${answer}\n## Acceptance criteria\n\n- [ ] Done\n`;
@@ -895,6 +1047,42 @@ test("a vault's people come from its inboxes' github and owner, each login once"
     { login: "bob", name: "bob", path: "Notes/Inboxes/Bob.md" },
     { login: "zedq", name: "Zed Q", path: "Notes/Inbox.md" },
   ]);
+});
+
+test("a vault's agents come from its inboxes' agent_mention, never taking a person's login", async () => {
+  const { vaultAgents, vaultPeople } = await import("../src/vault.js");
+  const notes = [
+    { path: "Notes/Inbox.md", props: { owner: "Zed Q", github: "zedq", agent_mention: "@zedsAgent" } },
+    { path: "Notes/Inboxes/Ann.md", props: { owner: "Ann Lee", github: "ann-lee", agent_mention: "zedq" } },
+    { path: "Notes/Inboxes/Bob.md", props: { github: "bob", agent_mention: "ZEDSAGENT" } },
+    { path: "Notes/Inboxes/Cy.md", props: { owner: "Cy", agent_mention: "cys-bot" } },
+    { path: "Notes/Inboxes/Bad.md", props: { owner: "Bad", agent_mention: "not a name" } },
+  ];
+  assert.deepEqual(vaultAgents(notes), [
+    { login: "cys-bot", name: "Cy's agent", owner: "Cy", path: "Notes/Inboxes/Cy.md", agent: true },
+    { login: "zedsAgent", name: "Zed Q's agent", owner: "Zed Q", path: "Notes/Inbox.md", agent: true },
+  ], "a person's login and a name used twice are left out");
+  assert.equal(vaultPeople(notes).some((p) => p.agent), false, "the people (and assignees) have no agents");
+});
+
+test("an agent's mentions in any note: open, handled by key, or answered by a reply; a changed line is open again", async () => {
+  const { findMentions, mentionKey, sortAgentMentions } = await import("../src/vault.js");
+  const text = [
+    "---", "status: To Do", "note: \"@annsAgent in front matter\"", "---",
+    "# Plan", "@annsAgent please tidy this page.", "Ask @annsAgent about `@annsAgent in code`.",
+    "@annsAgent move the old notes.", "@ann-lee done, moved them.",
+    "```", "@annsAgent in a fence", "```",
+    "```comments", "- **ann-lee** · 2026-11-23", "  @annsAgent sort these comments too.", "```",
+  ].join("\n");
+  const found = findMentions(text).filter((m) => m.login.toLowerCase() === "annsagent").map((m) => ({ ...m, path: "Notes/Plan.md" }));
+  assert.deepEqual(found.map((m) => m.line), [6, 7, 8, 15], "text and comments count; front matter, code and fences don't");
+  const handled = [mentionKey("Notes/Plan.md", found[0])];
+  const sorted = sortAgentMentions(found, handled);
+  assert.deepEqual(sorted.handled.map((m) => m.line), [6]);
+  assert.deepEqual(sorted.answered.map((m) => m.line), [8]);
+  assert.deepEqual(sorted.open.map((m) => m.line), [7, 15]);
+  const changed = findMentions(text.replace("please tidy", "please, tidy")).filter((m) => m.line === 6).map((m) => ({ ...m, path: "Notes/Plan.md" }));
+  assert.deepEqual(sortAgentMentions(changed, handled).open.length, 1, "a changed line is open again");
 });
 
 test("a new-tasks block: its owner and its items, list marks and checkboxes taken off", async () => {
@@ -1063,4 +1251,252 @@ test("a mention in Comments is answered by the next dated comment that starts wi
   // A comment of words with no @ isn't a reply; the plain format (the reply on the very next line) still counts.
   assert.equal(findMentions("```comments\n- **ann-lee** · 2026-11-18 19:22 UTC\n\n    @bob-k look\n\n- **bob-k** · 2026-11-18 19:31 UTC\n\n    Looks good.\n```")[0].answered, false);
   assert.equal(findMentions("```comments\n- @bob-k look\n- @ann-lee done\n```").find((m) => m.login === "bob-k").answered, true);
+});
+
+test("a page's contents nest its headings and its subpages follow their parent property", () => {
+  assert.equal(pageListDepth("toc", {}), 3);
+  assert.equal(pageListDepth("toc", { depth: 4 }), 4);
+  assert.equal(pageListDepth("toc", { depth: 1 }), null);
+  assert.equal(pageListDepth("subpages", null), 1);
+  assert.equal(pageListDepth("subpages", { depth: "2" }), 2);
+  assert.equal(pageListDepth("subpages", { depth: 4 }), null);
+  const heads = [{ name: "Title", level: 1 }, { name: "A", level: 2 }, { name: "A1", level: 3 }, { name: "A1x", level: 4 }, { name: "B", level: 2 }, { name: "B0", level: 4 }];
+  const names = (nodes) => nodes.map((n) => n.children.length ? [n.name, names(n.children)] : n.name);
+  assert.deepEqual(names(tocTree(heads)), [["A", ["A1"]], "B"]);
+  assert.deepEqual(names(tocTree(heads, 4)), [["A", [["A1", ["A1x"]]]], ["B", ["B0"]]]);
+  const index = new LinkIndex(["Home.md", "Wiki/Guides.md", "Wiki/Setup.md", "Wiki/Deep.md", "Tasks/C-1.md", "Loop.md"]);
+  const notes = [
+    { path: "Wiki/Setup.md", props: { parent: "[[Home]]" } },
+    { path: "Wiki/Guides.md", props: { parent: "[[Home]]" } },
+    { path: "Wiki/Deep.md", props: { parent: "[[Guides]]" } },
+    { path: "Tasks/C-1.md", props: { parent: "[[Home]]" } },
+    { path: "Loop.md", props: { parent: "[[Loop]]" } },
+    { path: "Home.md", props: { parent: "[[Deep]]" } },
+  ];
+  const opts = { resolve: (t, from) => index.resolve(t, from), skip: (p) => p.startsWith("Tasks/") };
+  const paths = (nodes) => nodes.map((n) => n.children.length ? [n.path, paths(n.children)] : n.path);
+  assert.deepEqual(paths(subpagesOf(notes, "Home.md", opts)), ["Wiki/Guides.md", "Wiki/Setup.md"]);
+  // Deeper levels nest, and Home, looped back to from Deep, isn't shown again.
+  assert.deepEqual(paths(subpagesOf(notes, "Home.md", { ...opts, depth: 3 })), [["Wiki/Guides.md", ["Wiki/Deep.md"]], "Wiki/Setup.md"]);
+  assert.deepEqual(subpagesOf(notes, "Loop.md", opts), []);
+  // An `order` number puts a page first; pages without one follow by name.
+  const ordered = notes.map((n) => n.path === "Wiki/Setup.md" ? { ...n, props: { ...n.props, order: 1 } } : n);
+  assert.deepEqual(paths(subpagesOf(ordered, "Home.md", opts)), ["Wiki/Setup.md", "Wiki/Guides.md"]);
+});
+
+test("a sprint's time: today's day in it, the days left with today, and the part gone by", () => {
+  assert.deepEqual(sprintTime("2026-11-16", "2026-11-29", "2026-11-16"), { days: 14, day: 1, left: 14, share: 0, startsIn: 0 });
+  assert.deepEqual(sprintTime("2026-11-16", "2026-11-29", "2026-11-21"), { days: 14, day: 6, left: 9, share: 5 / 14, startsIn: 0 });
+  assert.deepEqual(sprintTime("2026-11-16", "2026-11-29", "2026-11-29"), { days: 14, day: 14, left: 1, share: 13 / 14, startsIn: 0 });
+  assert.deepEqual(sprintTime("2026-11-16", "2026-11-29", "2026-12-05"), { days: 14, day: 14, left: 0, share: 1, startsIn: 0 }, "ended");
+  assert.deepEqual(sprintTime("2026-11-30", "2026-12-13", "2026-11-27"), { days: 14, day: 0, left: 14, share: 0, startsIn: 3 }, "not started");
+  assert.deepEqual(sprintTime("2027-03-27", "2027-03-29", "2027-03-28"), { days: 3, day: 2, left: 2, share: 1 / 3, startsIn: 0 }, "across a clock change");
+  assert.equal(sprintTime("", "2026-11-29", "2026-11-21"), null);
+  assert.equal(sprintTime("2026-11-16", "", "2026-11-21"), null);
+  assert.equal(sprintTime("2026-11-29", "2026-11-16", "2026-11-21"), null, "end before start");
+});
+
+test("a file's GitHub address keeps the slashes and encodes each part of the branch and the path", () => {
+  const repo = { owner: "Ann", repo: "notes", branch: "main" };
+  assert.equal(githubFileUrl(repo, "Notes/Inbox.md"), "https://github.com/Ann/notes/blob/main/Notes/Inbox.md");
+  assert.equal(githubFileUrl(repo, "Wiki/Tasks/A task with spaces & #1.md"),
+    "https://github.com/Ann/notes/blob/main/Wiki/Tasks/A%20task%20with%20spaces%20%26%20%231.md");
+  assert.equal(githubFileUrl(repo, "Notatki/Łódź's łąka.md"), "https://github.com/Ann/notes/blob/main/Notatki/%C5%81%C3%B3d%C5%BA's%20%C5%82%C4%85ka.md");
+  assert.equal(githubFileUrl({ ...repo, branch: "feature/new look" }, "a.md"), "https://github.com/Ann/notes/blob/feature/new%20look/a.md");
+  assert.equal(githubFileUrl({ ...repo, branch: "" }, "/a.md"), "https://github.com/Ann/notes/blob/main/a.md", "no branch: main; no empty parts");
+});
+
+test("Resolve all: seen items leave the fold but stay seen, and the lists keep only what still exists", async () => {
+  const { mentionKey, sortMentions, SEEN_MENTIONS, SEEN_ASSIGNMENTS, SEEN_RESOLVED, shownSeen, resolveAllSeen, keptResolved } = await import("../src/vault.js");
+  const a = { path: "Notes/A.md", login: "ann", text: "@ann one", answered: false };
+  const b = { path: "Notes/B.md", login: "ann", text: "@ann two", answered: false };
+  const t = { path: "Tasks/T.md", key: JSON.stringify(["Tasks/T.md", "@ann", ""]) };
+  const ka = mentionKey(a.path, a), kb = mentionKey(b.path, b);
+  const props = { [SEEN_MENTIONS]: [ka, kb, "Gone.md#00000000"], [SEEN_ASSIGNMENTS]: [t.key, "[\"Old.md\",\"@ann\",\"\"]"] };
+  const entries = Object.fromEntries(resolveAllSeen(props, { found: [a, b], tasks: [t] }));
+  assert.deepEqual(entries[SEEN_MENTIONS], [ka, kb], "a gone mention drops out");
+  assert.deepEqual(entries[SEEN_ASSIGNMENTS], [t.key], "a gone assignment drops out");
+  assert.deepEqual(entries[SEEN_RESOLVED], [ka, kb, t.key]);
+  // Resolved items are still seen (never new again) but no longer shown under Seen.
+  const ms = sortMentions([a, b], entries[SEEN_MENTIONS]);
+  assert.deepEqual(ms.open, []);
+  assert.deepEqual(shownSeen({ mentions: ms.seen, assignments: [t] }, entries[SEEN_RESOLVED]), { mentions: [], assignments: [] });
+  // A mention seen later still shows under Seen until the next Resolve all.
+  const c = { path: "Notes/C.md", login: "ann", text: "@ann three", answered: false };
+  assert.deepEqual(shownSeen({ mentions: [a, c] }, entries[SEEN_RESOLVED]).mentions, [c]);
+  // A kind the box didn't read is left as it was.
+  const onlyMentions = Object.fromEntries(resolveAllSeen(props, { found: [a], tasks: null }));
+  assert.equal(onlyMentions[SEEN_ASSIGNMENTS], undefined);
+  assert.deepEqual(onlyMentions[SEEN_RESOLVED], [ka, t.key, "[\"Old.md\",\"@ann\",\"\"]"]);
+  // The resolved list follows the seen lists when they shrink.
+  assert.deepEqual(keptResolved([ka, kb, t.key], [kb], []), [kb]);
+  assert.deepEqual(keptResolved(null, [ka], [t.key]), []);
+  assert.deepEqual(keptResolved(ka, [ka], null), [ka], "one key written as text");
+});
+
+test("an assets block lists one path per line from the repo's root, folders with a slash, notes after #", async () => {
+  const { assetList, assetOptions } = await import("../src/vault.js");
+  assert.deepEqual(assetList(""), []);
+  assert.deepEqual(assetList([
+    "# planned for the movement work",
+    "- Source/Game/Player.cpp # movement",
+    "* `Content/Maps/Level 1.umap`",
+    "./Content/Characters/",
+    "  /Docs\\Design.md  ",
+    "source/game/player.cpp",
+    "../outside.txt",
+    "",
+    "\"Config/Default Game.ini\"",
+  ].join("\n")), [
+    { path: "Source/Game/Player.cpp", folder: false, note: "movement" },
+    { path: "Content/Maps/Level 1.umap", folder: false, note: "" },
+    { path: "Content/Characters", folder: true, note: "" },
+    { path: "Docs/Design.md", folder: false, note: "" },
+    { path: "Config/Default Game.ini", folder: false, note: "" },
+  ], "comments, the same path in another case and paths leaving the repo are left out");
+  assert.deepEqual(assetList("Notes/C#/Intro.md"), [{ path: "Notes/C#/Intro.md", folder: false, note: "" }], "a # inside a path stays");
+  assert.deepEqual(assetList("a.md\r\nb.md\r\n"), [{ path: "a.md", folder: false, note: "" }, { path: "b.md", folder: false, note: "" }]);
+  // repo: and branch: lines name another GitHub repo for the paths; they aren't paths themselves.
+  const other = "repo: Example-Org/game\nbranch: dev\n- Source/A.cpp";
+  assert.deepEqual(assetList(other), [{ path: "Source/A.cpp", folder: false, note: "" }]);
+  assert.deepEqual(assetOptions(other), { repo: "Example-Org/game", branch: "dev" });
+  assert.deepEqual(assetOptions("Source/A.cpp"), { repo: "", branch: "" });
+  assert.deepEqual(assetOptions("Repo: `not a repo`\nBRANCH: 'feature/x'"), { repo: "", branch: "feature/x" }, "an odd repo is left out");
+});
+
+test("occupied assets: tasks in progress or claimed occupy their assets; overlaps by path, folder and repo; conflicts per task", async () => {
+  const { taskAssets, occupies, assetsOverlap, occupiedAssets, assetConflicts } = await import("../src/vault.js");
+  const setup = taskSetup({});
+  assert.equal(taskAssets("# No block\n"), null);
+  assert.deepEqual(taskAssets("```assets\nrepo: Org/Game\n- Source/A.cpp\n```\n```assets\nother.md\n```"),
+    { repo: "org/game", branch: "", items: [{ path: "Source/A.cpp", folder: false, note: "" }] }, "the first block counts");
+  // Who occupies: in progress, or claimed and not in review, put off or finished; never an epic.
+  const p = (status, assignee = "Ann (Claude)", more = {}) => ({ status, assignee, ...more });
+  assert.equal(occupies(p("In Progress"), setup), true);
+  assert.equal(occupies(p("in progress"), setup), true, "any case");
+  assert.equal(occupies(p("In Progress", ""), setup), true, "in progress counts even with no assignee");
+  assert.equal(occupies(p("To Do", "Ann"), setup), true, "claimed for an agent, not started yet");
+  assert.equal(occupies(p("Blocked", "Ann"), setup), true, "claimed and blocked still holds its files");
+  assert.equal(occupies(p("To Do", ""), setup), false, "free and not started");
+  for (const s of ["Testing", "Waiting", "Done", "Cancelled"]) assert.equal(occupies(p(s), setup), false, `${s} frees the assets`);
+  assert.equal(occupies(p("In Progress"), null), true, "with no setup too");
+  assert.equal(occupies(p("Testing"), null), false);
+  assert.equal(occupies(p("In Progress", "Ann", { type: "Epic" }), setup), false);
+  const custom = taskSetup({ fields: { status: { values: ["Backlog", "Doing", "Review", "Shipped"] } } });
+  assert.equal(occupies(p("Doing", ""), custom), true, "a setup without In Progress: its second status");
+  assert.equal(occupies(p("Backlog", "Ann"), custom), true, "claimed in the backlog");
+  for (const s of ["Review", "Shipped"]) assert.equal(occupies(p(s), custom), false, s);
+  assert.equal(occupies(p("Backlog", ""), custom), false);
+  // Overlaps: any case, a folder holds its files, a folder doesn't hold a sibling with the same start.
+  const f = (path, folder = false) => ({ path, folder });
+  assert.equal(assetsOverlap(f("Content/Maps/A.umap"), f("content/maps/a.umap")), true);
+  assert.equal(assetsOverlap(f("Content/Maps", true), f("Content/Maps/A.umap")), true);
+  assert.equal(assetsOverlap(f("Content/Map", true), f("Content/Maps/A.umap")), false);
+  assert.equal(assetsOverlap(f("Content/Maps/A.umap"), f("Content/Maps/B.umap")), false);
+  // The occupied list and conflicts.
+  const task = (id, status, assignee, block) => ({ path: `Tasks/${id}.md`, props: { id, status, assignee }, assets: taskAssets("```assets\n" + block + "\n```") });
+  const tasks = [
+    task("T-1", "In Progress", "Ann (Claude)", "repo: Org/Game\nContent/Maps/\nSource/Player.cpp"),
+    task("T-2", "In Progress", "Bo", "repo: org/game\ncontent/maps/Level 1.umap"),
+    task("T-6", "Testing", "Eve", "repo: Org/Game\nSource/Player.cpp # in review: frees it"),
+    task("T-3", "To Do", "", "repo: Org/Game\nSource/Player.cpp"),
+    task("T-4", "In Progress", "Cy", "Source/Player.cpp # in the vault's own repo, another project"),
+    task("T-5", "Done", "Di", "repo: Org/Game\nContent/Maps/Level 1.umap"),
+  ];
+  const rows = occupiedAssets(tasks, setup);
+  assert.deepEqual(rows.map((r) => [r.repo, r.path, r.tasks.map((t) => t.props.id), r.conflict]), [
+    ["", "Source/Player.cpp", ["T-4"], false],
+    ["org/game", "Content/Maps", ["T-1", "T-2"], true],
+    ["org/game", "content/maps/Level 1.umap", ["T-1", "T-2"], true],
+    ["org/game", "Source/Player.cpp", ["T-1"], false],
+  ], "To Do, Testing and Done tasks hold nothing; repos stay apart; a folder and a file in it conflict");
+  assert.deepEqual(assetConflicts(tasks.find((t) => t.props.id === "T-3"), tasks, setup).map((c) => [c.asset.path, c.tasks.map((t) => t.props.id)]), [["Source/Player.cpp", ["T-1"]]],
+    "a task still To Do is warned before it's claimed");
+  assert.deepEqual(assetConflicts(tasks.find((t) => t.props.id === "T-4"), tasks, setup), [], "the same path in another repo isn't a conflict");
+  assert.deepEqual(assetConflicts({ path: "Tasks/T-9.md", assets: null }, tasks, setup), []);
+  assert.deepEqual(occupiedAssets([], setup), []);
+});
+
+test("review summary: a task's ```review block gives what changed and what to test; none is null", async () => {
+  const { taskReview } = await import("../src/vault.js");
+  assert.equal(taskReview("# Old task\n```work-history\n- Done.\n```\n"), null, "an older task has no summary");
+  assert.deepEqual(taskReview("```review\n```"), { changed: [], test: [] }, "an empty block is empty, not made up");
+  const text = [
+    "# T", "```review", "Changed:", "- The inbox shows a summary.", "  It wraps long text.", "* A [[Home]] link stays as written.",
+    "", "What to test: open the Inbox", "- [ ] Check phone width", "Fixed: a plain line", "```",
+    "```review", "changed:", "- Second block", "```",
+  ].join("\n");
+  assert.deepEqual(taskReview(text), {
+    changed: ["The inbox shows a summary. It wraps long text.", "A [[Home]] link stays as written."],
+    test: ["open the Inbox", "Check phone width", "Fixed: a plain line"],
+  }, "labels in any case, continuation lines, checkboxes dropped, the first block counts");
+  assert.deepEqual(taskReview("```review\n- Before any label\nto test:\n- One\n```"), { changed: [], test: ["One"] }, "lines before a label are left out");
+  assert.equal(taskReview("````markdown\n```review\nchanged:\n- Example\n```\n````"), null, "an example inside another fence doesn't count");
+});
+
+test("local-only links: links from outside a _local_only folder into one are found, in every form; within one they're fine", async () => {
+  const { localOnlyRoot, localOnlyLinks, findMarkdownLinks, LinkIndex } = await import("../src/vault.js");
+  assert.equal(localOnlyRoot("_local_only/Draft.md"), "_local_only/");
+  assert.equal(localOnlyRoot("Team/_Local_Only/Sub/Plan.md"), "team/_local_only/", "any depth, any case");
+  assert.equal(localOnlyRoot("Notes/_local_only.md"), null, "a note named like it isn't a folder");
+  assert.equal(localOnlyRoot("Notes/A.md"), null);
+  assert.deepEqual(findMarkdownLinks("[a](x.md) ![b](<y z.png> \"t\") `[c](no.md)`").map((l) => l.href), ["x.md", "y z.png"]);
+  const idx = new LinkIndex(["_local_only/Draft.md", "_local_only/pic.png", "Team/_local_only/Plan.md", "Notes/A.md", "Notes/B.md"]);
+  const resolve = (t, from) => idx.resolve(t, from);
+  const text = [
+    "[[Draft]] and ![[pic.png]] and [[B]] and [ok](B.md)",
+    "[up](../_local_only/Draft.md) [top](/_local_only/Gone%20one.md) [[_local_only/Missing]]",
+    "`[[Draft]]` and [web](https://example.com/_local_only/x.md)",
+    "```", "[[Plan]]", "```",
+  ].join("\n");
+  assert.deepEqual(localOnlyLinks(text, "Notes/A.md", resolve).map((l) => [l.raw, l.target, l.embed, l.line]), [
+    ["[[Draft]]", "_local_only/Draft.md", false, 1],
+    ["![[pic.png]]", "_local_only/pic.png", true, 1],
+    ["[[_local_only/Missing]]", "_local_only/Missing", false, 2],
+    ["[up](../_local_only/Draft.md)", "_local_only/Draft.md", false, 2],
+    ["[top](/_local_only/Gone%20one.md)", "_local_only/Gone one.md", false, 2],
+  ], "wikilinks, embeds, relative, from the top, encoded and missing; not in code, not web addresses, not shared notes");
+  assert.deepEqual(localOnlyLinks("[[Draft]] [x](pic.png) [[B]]", "_local_only/Other.md", resolve), [], "within the same folder, and out to shared notes, is fine");
+  assert.deepEqual(localOnlyLinks("[[Plan]]", "_local_only/Other.md", resolve).map((l) => l.target), ["Team/_local_only/Plan.md"], "into another _local_only folder isn't");
+});
+
+
+test("active work joins the current sprint and keeps completed history", () => {
+  const current = { name: "Sprint 2" };
+  for (const sprint of [undefined, "[[Sprint 1]]", "[[Sprint 3]]"])
+    assert.deepEqual(workSprintProps({ status: "In Progress", sprint }, { current }), [["sprint", "[[Sprint 2]]"]]);
+  assert.deepEqual(workSprintProps({ status: "In Progress", sprint: "[[Sprint 2]]" }, { current }), []);
+  for (const status of ["To Do", "Testing", "Done", "Waiting"])
+    assert.deepEqual(workSprintProps({ status, sprint: "[[Sprint 1]]" }, { current }), []);
+  assert.deepEqual(workSprintProps({ status: "In Progress", type: "Epic" }, { current }), []);
+  assert.deepEqual(workSprintProps({ status: "In Progress" }), []);
+  const off = taskSetup({ fields: { sprint: { on: false } } });
+  assert.deepEqual(workSprintProps({ status: "In Progress" }, { setup: off, current }), []);
+  const custom = taskSetup({ fields: { sprint: { on: true, prop: "iteration" }, status: { on: true, prop: "state" }, type: { on: true, prop: "kind" } } });
+  assert.deepEqual(workSprintProps({ state: "In Progress", kind: "Story" }, { setup: custom, current }), [["iteration", "[[Sprint 2]]"]]);
+});
+
+
+test("review completion changes only the configured status for the current reviewer", () => {
+  const note = { path: "Tasks/Review.md", props: { id: "X-1", status: "Testing", reviewer: "Ann Example", assignee: "Other", sprint: "[[Sprint 1]]" } };
+  const original = structuredClone(note);
+  assert.deepEqual(reviewDoneProps(note, null, { name: "Ann Example" }), [["status", "Done"]]);
+  assert.deepEqual(note, original, "the review request does not mutate task properties");
+  assert.equal(reviewDoneProps(note, null, { name: "Other" }), null, "an explicit reviewer wins over the assignee");
+  for (const status of ["To Do", "In Progress", "Done", "Cancelled"])
+    assert.equal(reviewDoneProps({ ...note, props: { ...note.props, status } }, null, { name: "Ann Example" }), null);
+  assert.equal(reviewDoneProps({ ...note, props: { ...note.props, type: "Epic" } }, null, { name: "Ann Example" }), null);
+  const setup = taskSetup({ fields: { status: { prop: "state", values: ["Open", "Verify", "Shipped"] }, reviewer: { prop: "checked_by" }, assignee: { prop: "assigned" } } });
+  const custom = { path: "Tasks/Custom.md", props: { state: "Verify", assigned: "@ann" } };
+  assert.deepEqual(reviewDoneProps(custom, setup, { login: "ann" }, ["Verify"]), [["state", "Shipped"]]);
+});
+
+
+test("successful completion uses the configured final status with a default", () => {
+  assert.equal(finishedTaskStatus(), "Done");
+  const setup = taskSetup({ fields: { status: { prop: "stage", values: ["Open", "Review", "Shipped"] } } });
+  assert.equal(finishedTaskStatus(setup), "Shipped");
+  assert.equal(isDoneStatus("shipped", setup), true);
+  assert.equal(isDoneStatus("Cancelled", setup), true);
+  assert.equal(isDoneStatus("Review", setup), false);
 });

@@ -93,20 +93,74 @@ const SKIP = new Set(["node_modules"]);
 const fileKey = (id, path) => `${id}:${path}`;
 const vaultRange = (id) => IDBKeyRange.bound(`${id}:`, `${id}:￿`);
 
-/** A vault kept in the browser: one IndexedDB record per file, { bytes, mtime }. */
+/**
+ * Several requests on the `files` and `meta` stores in one transaction, so they all happen or none do. `make` gets
+ * the two stores and returns the requests; the promise gives their results once the transaction is done.
+ */
+async function filesAndMeta(mode, make) {
+  const tx = (await db()).transaction(["files", "meta"], mode);
+  try {
+    return await new Promise((resolve, reject) => {
+      const reqs = make(tx.objectStore("files"), tx.objectStore("meta"));
+      tx.oncomplete = () => resolve(reqs.map((r) => r?.result));
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch (e) {
+    throw new GitHubError(0, `This browser's storage refused: ${e?.message || e}`);
+  }
+}
+
+/**
+ * A vault kept in the browser: one IndexedDB record per file, { bytes, mtime }, and an index of them in `meta`
+ * (`index:<id>`: path -> { size, mtime }), changed in the same transaction as each file, so listing the vault reads
+ * no file's bytes. A vault kept before the index (or one whose index doesn't match its files) gets it built once.
+ */
 export class BrowserFiles {
   constructor(id) {
     this.id = id;
   }
+  get indexKey() {
+    return `index:${this.id}`;
+  }
   async list(withDots = false, under = "") {
-    const [keys, values] = await Promise.all([
-      idb("files", "readonly", (st) => st.getAllKeys(vaultRange(this.id))),
-      idb("files", "readonly", (st) => st.getAll(vaultRange(this.id))),
-    ]);
-    return keys.map((k, i) => ({
-      path: k.slice(this.id.length + 1), size: values[i].bytes.byteLength, mtime: values[i].mtime,
-      bytes: async () => new Uint8Array(values[i].bytes),
-    })).filter((f) => f.path.startsWith(under));
+    const [keys, saved] = await filesAndMeta("readonly", (files, meta) => [files.getAllKeys(vaultRange(this.id)), meta.get(this.indexKey)]);
+    const paths = keys.map((k) => k.slice(this.id.length + 1));
+    const fits = saved && paths.length === Object.keys(saved).length && paths.every((p) => saved[p]);
+    const index = fits ? saved : await this.buildIndex();
+    return Object.entries(index).filter(([path]) => path.startsWith(under))
+      .map(([path, e]) => ({ path, size: e.size, mtime: e.mtime, bytes: () => this.read(path) }));
+  }
+  /** Reads every record once, one at a time, and keeps the index of them: all in one transaction. */
+  async buildIndex() {
+    const index = {};
+    await filesAndMeta("readwrite", (files, meta) => {
+      const cursor = files.openCursor(vaultRange(this.id));
+      cursor.onsuccess = () => {
+        const c = cursor.result;
+        if (!c) { meta.put(index, this.indexKey); return; }
+        index[c.key.slice(this.id.length + 1)] = { size: c.value.bytes.byteLength, mtime: c.value.mtime };
+        c.continue();
+      };
+      return [];
+    });
+    return index;
+  }
+  /** Changes a file and its index entry together; with no index yet, `list` builds it later from the files. */
+  change(path, record) {
+    return filesAndMeta("readwrite", (files, meta) => {
+      if (record) files.put(record, fileKey(this.id, path));
+      else files.delete(fileKey(this.id, path));
+      const get = meta.get(this.indexKey);
+      get.onsuccess = () => {
+        const index = get.result;
+        if (!index) return;
+        if (record) index[path] = { size: record.bytes.byteLength, mtime: record.mtime };
+        else delete index[path];
+        meta.put(index, this.indexKey);
+      };
+      return [];
+    });
   }
   async read(path) {
     const rec = await idb("files", "readonly", (st) => st.get(fileKey(this.id, path)));
@@ -115,13 +169,13 @@ export class BrowserFiles {
   }
   write(path, bytes) {
     const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    return idb("files", "readwrite", (st) => st.put({ bytes: copy, mtime: Date.now() }, fileKey(this.id, path)));
+    return this.change(path, { bytes: copy, mtime: Date.now() });
   }
   remove(path) {
-    return idb("files", "readwrite", (st) => st.delete(fileKey(this.id, path)));
+    return this.change(path, null);
   }
   clear() {
-    return idb("files", "readwrite", (st) => st.delete(vaultRange(this.id)));
+    return filesAndMeta("readwrite", (files, meta) => [files.delete(vaultRange(this.id)), meta.delete(this.indexKey)]);
   }
 }
 
@@ -460,18 +514,162 @@ export function zipFiles(files) {
   return out;
 }
 
+// ---- reading a copy back: the app's own zips (stored), and deflated ones ----
+
+/** How big a copy to restore may be. */
+export const ZIP_LIMITS = Object.freeze({ archive: 200 * 1024 * 1024, expanded: 500 * 1024 * 1024, files: 20000 });
+
+const zipError = (text) => new GitHubError(0, text);
+const mb = (n) => Math.round(n / 1024 / 1024);
+
+/** Why a path in a zip can't be a file in a vault, or "" when it can. */
+export function zipPathProblem(path) {
+  if (!path) return "a file with no name";
+  if (/[\u0000-\u001f\u007f]/.test(path)) return `${JSON.stringify(path)} has a control character in its name`;
+  if (path.includes("\\")) return `${path} uses a backslash`;
+  if (path.startsWith("/") || /^[A-Za-z]:/.test(path)) return `${path} is an absolute path`;
+  if (path.split("/").some((part) => part === "" || part === "." || part === "..")) return `${path} leads outside the vault or has an empty folder name`;
+  return "";
+}
+
+/** The same file for a folder on any disk: Windows and macOS don't tell case or Unicode forms apart. */
+const pathKey = (path) => path.normalize("NFC").toLowerCase();
+
+/** Two entries that would be the same file, or a file that is also a folder; "" when there are none. */
+export function zipConflict(paths) {
+  const seen = new Map();
+  for (const path of paths) {
+    const key = pathKey(path);
+    if (seen.has(key)) return seen.get(key) === path ? `${path} is in it twice` : `${seen.get(key)} and ${path} would be the same file`;
+    seen.set(key, path);
+  }
+  for (const [key, path] of seen) {
+    const parts = key.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      const folder = parts.slice(0, i).join("/");
+      if (seen.has(folder)) return `${seen.get(folder)} is a file and also a folder of ${path}`;
+    }
+  }
+  return "";
+}
+
+const NO_INFLATE = "This browser can't unpack compressed zips. Try another browser, or unzip it and open the folder as a vault.";
+
+async function inflateRaw(data, size) {
+  let stream;
+  try { stream = new DecompressionStream("deflate-raw"); } catch { throw zipError(NO_INFLATE); }
+  const out = new Uint8Array(size);
+  let at = 0;
+  const reader = new Blob([data]).stream().pipeThrough(stream).getReader();
+  for (;;) {
+    let step;
+    try { step = await reader.read(); } catch { throw zipError("The zip is damaged: a file in it can't be unpacked."); }
+    if (step.done) break;
+    if (at + step.value.length > size) {
+      reader.cancel().catch(() => {});
+      throw zipError("The zip is damaged: a file in it is bigger than it says.");
+    }
+    out.set(step.value, at);
+    at += step.value.length;
+  }
+  if (at !== size) throw zipError("The zip is damaged: a file in it is smaller than it says.");
+  return out;
+}
+
+/**
+ * The files in a zip, [{ path, bytes }], from its central directory. Every check runs before any file is
+ * returned: the zip's size, its files' count and unpacked size (ZIP_LIMITS), each path (zipPathProblem), clashes
+ * (zipConflict) and each file's CRC. Folders are skipped. Zip64, encryption, split zips, names not in UTF-8 and
+ * methods other than stored and deflated are refused with a plain message.
+ */
+export async function readZip(input, limits = ZIP_LIMITS) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (bytes.length > limits.archive) throw zipError(`The zip is ${mb(bytes.length)} MB: copies up to ${mb(limits.archive)} MB can be restored.`);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  }
+  if (end < 0) throw zipError("This isn't a zip, or it's damaged.");
+  const count = view.getUint16(end + 10, true), cdSize = view.getUint32(end + 12, true), cdStart = view.getUint32(end + 16, true);
+  if (view.getUint16(end + 4, true) || view.getUint16(end + 6, true) || view.getUint16(end + 8, true) !== count) {
+    throw zipError("This zip is split into parts; that kind can't be restored.");
+  }
+  if (count === 0xffff || cdSize === 0xffffffff || cdStart === 0xffffffff) throw zipError("This is a very big kind of zip (Zip64); that kind can't be restored.");
+  if (count > limits.files) throw zipError(`The zip has ${count} files: copies with up to ${limits.files} can be restored.`);
+  if (cdStart + cdSize > end) throw zipError("This zip is damaged: its list of files is cut off.");
+  const entries = [];
+  let at = cdStart;
+  let total = 0;
+  for (let n = 0; n < count; n++) {
+    if (at + 46 > end || view.getUint32(at, true) !== 0x02014b50) throw zipError("This zip is damaged: its list of files is cut off.");
+    const flags = view.getUint16(at + 8, true);
+    const method = view.getUint16(at + 10, true);
+    const crc = view.getUint32(at + 16, true);
+    const packed = view.getUint32(at + 20, true);
+    const size = view.getUint32(at + 24, true);
+    const nameLen = view.getUint16(at + 28, true);
+    const skip = view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    const local = view.getUint32(at + 42, true);
+    let path;
+    try { path = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(at + 46, at + 46 + nameLen)); } catch {
+      throw zipError("A file name in the zip isn't in UTF-8; that kind can't be restored. Unzip it and open the folder as a vault instead.");
+    }
+    at += 46 + nameLen + skip;
+    if (flags & 1) throw zipError(`${path} is encrypted: a zip with a password can't be restored.`);
+    if (packed === 0xffffffff || size === 0xffffffff || local === 0xffffffff) throw zipError("This is a very big kind of zip (Zip64); that kind can't be restored.");
+    if (path.endsWith("/")) {
+      if (size) throw zipError(`The zip is damaged: the folder ${path} has data in it.`);
+      continue;
+    }
+    if (method !== 0 && method !== 8) throw zipError(`${path} is packed in a way that can't be read here. Unzip it and open the folder as a vault instead.`);
+    if (method === 0 && packed !== size) throw zipError(`The zip is damaged: ${path} has two sizes.`);
+    const problem = zipPathProblem(path);
+    if (problem) throw zipError(`This zip can't be restored: ${problem}.`);
+    total += size;
+    if (total > limits.expanded) throw zipError(`Unpacked, the zip is over ${mb(limits.expanded)} MB: copies up to that can be restored.`);
+    entries.push({ path, method, crc, packed, size, local });
+  }
+  const clash = zipConflict(entries.map((e) => e.path));
+  if (clash) throw zipError(`This zip can't be restored: ${clash}.`);
+  if (entries.some((e) => e.method === 8) && typeof DecompressionStream !== "function") throw zipError(NO_INFLATE);
+  const files = [];
+  for (const e of entries) {
+    if (e.local + 30 > bytes.length || view.getUint32(e.local, true) !== 0x04034b50) throw zipError(`The zip is damaged: ${e.path} isn't where its list says.`);
+    const start = e.local + 30 + view.getUint16(e.local + 26, true) + view.getUint16(e.local + 28, true);
+    if (start + e.packed > bytes.length) throw zipError(`The zip is damaged: ${e.path} is cut off.`);
+    const data = bytes.subarray(start, start + e.packed);
+    const out = e.method === 0 ? data.slice() : await inflateRaw(data, e.size);
+    if (crc32(out) !== e.crc) throw zipError(`The zip is damaged: ${e.path} doesn't match its checksum.`);
+    files.push({ path: e.path, bytes: out });
+  }
+  return files;
+}
+
+/** A restored vault's settings: its .commonplace.json when it has one, else its start page if there's one. */
+export function restoredSettings(files) {
+  const marker = files.find((f) => f.path === MARKER);
+  const settings = marker && parseMarker(decode(marker.bytes), "", "");
+  if (settings) return settings;
+  return { home: ["Home.md", "README.md"].find((p) => files.some((f) => f.path === p)) || "" };
+}
+
+/** A vault's name from its copy's file name: "My notes 2026-11-22.zip" → "My notes". */
+export const nameFromZip = (fileName) => String(fileName || "").replace(/\.zip$/i, "").replace(/\s+\d{4}-\d{2}-\d{2}(\s*\(\d+\))?$/, "").trim() || "Restored notes";
+
 // ---- what a new vault starts with ----
 
 /** The example vault's files (as in the app's example-vault/ folder), fetched from the app's own site. */
 export const EXAMPLE_FILES = [
   ".agents/skills/public-check/SKILL.md", ".agents/skills/sort-inbox/SKILL.md", ".agents/skills/start-task/SKILL.md",
   ".agents/skills/wrap-up-task/SKILL.md", ".claude/skills/public-check/SKILL.md", ".claude/skills/sort-inbox/SKILL.md",
-  ".claude/skills/start-task/SKILL.md", ".claude/skills/wrap-up-task/SKILL.md", "AGENTS.md", "Attachments/An example PDF.pdf",
+  ".claude/skills/start-task/SKILL.md", ".claude/skills/wrap-up-task/SKILL.md", "AGENTS.md", "Attachments/A short chime.mp3",
+  "Attachments/A test pattern.mp4", "Attachments/An example PDF.pdf",
   "Attachments/commonplace.svg", "Bases/Sprints.base", "Bases/Tasks.base", "CLAUDE.md", "Data/Pantry.tsv",
   "Data/Reading list.csv", "Data/settings.json", "Data/word_count.py", "Guide.md", "Home.md", "How To/Add a vault.md",
   "How To/Connect to GitHub.md", "How To/How To.md", "How To/Invite someone.md", "How To/Markdown and blocks.md",
   "How To/Run sprints.md",
-  "How To/Save, drafts and conflicts.md", "How To/Use it on a phone.md", "How To/Use your inbox.md",
+  "How To/Save, drafts and conflicts.md", "How To/Switch AI agents.md", "How To/Use it on a phone.md", "How To/Use your inbox.md",
   "How To/Work with tasks.md", "How To/Write and link notes.md", "Notes/Inbox.md", "Notes/Inboxes/Your name.md",
   "Other kinds of files.md", "Set up tasks.md", "Sprints/Sprint 1.md", "Sprints/Sprint 2.md", "Task Board.md",
   "Tasks/Add a reading list.md", "Tasks/Get set up.md", "Tasks/Invite a friend.md", "Tasks/Make a note template.md",
@@ -505,6 +703,7 @@ export const EXAMPLE_VAULTS = [
     key: "small-team", label: "Small team · Pocket Garden", name: "Pocket Garden", directory: "examples/small-team",
     files: [
       ".commonplace.json",
+      ".gitignore",
       "Home.md",
       "Notes/Inboxes/Miro Finch.md",
       "Notes/Inboxes/Neri Holt.md",
@@ -570,10 +769,32 @@ export function emptyVault(name, kept) {
   return [{ path: "Home.md", bytes: encode(`# ${name}\n\nThis vault is only on this device: not on GitHub, not on your other devices. ${where}\n\nPress **New note** to start.\n`) }];
 }
 
-/** Fetches a starter before writing any notes. The feature guide keeps its existing best-effort fetch. */
-export async function fetchExample(example = EXAMPLE_VAULTS[0], base = new URL(`${example.directory}/`, document.baseURI)) {
+/**
+ * The download (opened from the disk) can't fetch its own files, so its build packs the starters into a plain
+ * script: `globalThis.COMMONPLACE_PACKED` maps each file's path in the app's folder to its bytes in base64.
+ */
+export const packedFiles = () => globalThis.COMMONPLACE_PACKED || null;
+
+/** Bytes from base64. */
+export function fromBase64(text) {
+  const raw = atob(text);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+/**
+ * Fetches a starter before writing any notes. The feature guide keeps its existing best-effort fetch. In the
+ * download, the starter comes from the packed script instead, with no fetch.
+ */
+export async function fetchExample(example = EXAMPLE_VAULTS[0], base = null, packed = packedFiles()) {
   const got = await Promise.all(example.files.map(async (path) => {
+    if (packed) {
+      const data = packed[`${example.directory}/${path}`];
+      return data == null ? null : { path, bytes: fromBase64(data) };
+    }
     try {
+      base ??= new URL(`${example.directory}/`, document.baseURI);
       const res = await fetch(new URL(path.split("/").map(encodeURIComponent).join("/"), base));
       return res.ok ? { path, bytes: new Uint8Array(await res.arrayBuffer()) } : null;
     } catch {

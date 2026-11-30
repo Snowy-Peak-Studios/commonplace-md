@@ -11,7 +11,7 @@ A sprint is a note in `Sprints/` with a `start`, an `end` and a `goal`, like [Sp
 
 ## Put a task in a sprint
 
-On the task, pick the sprint in its **Sprint** field. It offers the current sprint first, then the next. A new task goes on the next sprint by itself, so the current one's plan stays as agreed.
+On the task, pick the sprint in its **Sprint** field. It offers the current sprint first, then the next. A new task goes on the next sprint by itself. Claiming it, setting it to In Progress, or saving work while it is In Progress automatically puts it in the current sprint, in the same save. This includes work started early from a future sprint and work resumed from an older sprint. Epics, completed work and review records keep their assignments. With Sprint off or no current sprint, the assignment stays unchanged.
 
 ## Follow a sprint
 
@@ -19,8 +19,12 @@ A sprint's page shows its box where the note has a ` ```sprint ` block: its date
 
 ## Start the next one
 
-On the latest sprint, press **Start the next sprint**. It makes the next sprint note (its dates follow from the sprint length) and moves the unfinished tasks you keep ticked into it, all in one commit.
+On the latest sprint, press **Start the next sprint**. The dialog starts with the unfinished tasks ticked, then uses up to the three most recent ended sprints to estimate how much work fits. It uses the estimate unit when every completed task has an estimate; otherwise it uses task counts. Free backlog tasks are sorted by priority, then oldest, and preselected while they fit the remaining average. Tasks with no estimate count as one unit when the history uses estimates. You can change any checkmark and see the selected total update. With no ended sprints, no backlog tasks start ticked and the dialog explains why.
+
+Change the name, dates, goal or task selections, then press **Start sprint**. The new sprint note and every selected task move are saved in one commit.
 
 ## In your inbox
 
 With `sprint: current-then-next` in the top-tasks block, your [inbox](Use%20your%20inbox.md) shows the current sprint's free tasks, then the next one's when it has none left. **Push to the next sprint** puts a task off until then.
+
+When the planning dialog warns that completed tasks have no sprint, its average covers only assigned work. Check the completion history before treating that number as the amount the team finished.

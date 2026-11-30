@@ -2,16 +2,18 @@
 
 import { DOMPurify, yamlLoad } from "../vendor/vendor.js";
 import { GitHub, newTokenUrl } from "./github.js";
-import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS } from "./local.js";
+import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
 import { Mirror } from "./mirror.js";
 import {
-  LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, captureAttachment, captureAttachmentText, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate, splitFrontMatter, titleProblem, toLf,
+  LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind, mediaType, mediaAttachment, MEDIA_ACCEPT, captureAttachment, captureAttachmentText, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate, splitFrontMatter, titleProblem, toLf,
   inboxCandidates, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker, reposToCheck, repoKey,
   CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks, WAITING, waitingDays, waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, listProp, parentTarget,
-  fieldProp, linkTarget, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint, sprintTasks,
+  pageListDepth, tocTree, subpagesOf,
+  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint, sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, githubFileUrl, assetList, assetOptions, taskAssets, occupiedAssets, assetConflicts,
   sprintSuggestions, taskCommitLinks, linkList, relationFields, taskRelations, blockedTasks,
-  hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, questionTasks, taskAnswer, findMentions, vaultPeople, newTasksBlock, newTaskItems, replaceNewTasks, editNewTask, addComment, commentReply,
-  blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage, withTaskLayout, boardColumns, assigneeOptions, foldName, assignmentTasks, reviewTasks, sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID,
+  hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY, localOnlyLinks, linkCandidates, localOnlyFrom, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, newTasksBlock, newTaskItems, replaceNewTasks, editNewTask, addComment, commentReply,
+  blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage, withTaskLayout, boardColumns, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview, sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen, keptResolved,
+  noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
 } from "./vault.js";
 import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions, boardOptions } from "./markdown.js";
 import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage } from "./editor.js";
@@ -21,6 +23,7 @@ import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView, printNote } from "./print.js";
 import { aiTimeSamples, aiTimeGroups, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
+import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 
 // ================================================================
 // Helpers
@@ -32,6 +35,12 @@ const APP_NAME = "Commonplace.md";
 
 /** This is the development version, served under dev/ beside the released one, on the same origin. */
 const DEV_BUILD = /\/dev\/(index\.html)?$/.test(location.pathname);
+/**
+ * The download to try it out, opened from the disk: its build packs the example notes into a script. It opens
+ * them as a vault in this browser and never talks to GitHub (its page allows no network at all).
+ */
+const DOWNLOAD = !!packedFiles();
+const SETUP_URL = "https://github.com/Snowy-Peak-Studios/commonplace-md/blob/main/docs/getting-started.md#set-it-up-with-github";
 /** The name in the tab's title: the development version says so. Commit messages keep APP_NAME. */
 const SHOWN_APP = DEV_BUILD ? `${APP_NAME} (dev)` : APP_NAME;
 /** The address of the released (`dev` false) or development version, at the same page. */
@@ -92,6 +101,7 @@ const BINARY = new RegExp("\\.(zip|7z|rar|gz|tgz|bz2|xz|tar|jar|apk|dmg|iso|msi|
   + "|doc|docx|xls|xlsx|xlsm|ppt|pptx|odt|ods|odp|epub|psd|ai|sketch|fig|xcf|kra|blend|fbx|glb|ico|sqlite|db|pck)$", "i");
 function kindOf(path) {
   if (isImagePath(path)) return "image";
+  if (isMediaPath(path)) return "media";
   if (BINARY.test(path)) return "binary";
   return TEXT_KINDS[(/\.(\w+)$/.exec(path)?.[1] || "").toLowerCase()] || "text";
 }
@@ -101,7 +111,7 @@ function iconFor(path) {
   return { md: "file", csv: "table", base: "table", image: "image", pdf: "file" }[kind] || "blank";
 }
 /** Files the app shows but never edits. */
-const viewOnly = (kind) => kind === "image" || kind === "binary" || kind === "pdf" || kind === "base";
+const viewOnly = (kind) => kind === "image" || kind === "media" || kind === "binary" || kind === "pdf" || kind === "base";
 
 function emptyState(iconName, title, text, ...actions) {
   return h("div", { class: "empty" }, icon(iconName, "big"), h("h2", {}, title), text ? h("p", {}, text) : null, ...actions);
@@ -118,9 +128,9 @@ const skeleton = () => h("div", { class: "skeleton" }, h("div", { class: "sk h" 
  * Opens a modal. Each button is { label, kind, icon, value, onclick }; an `onclick` returning false keeps
  * the dialog open. Resolves with the chosen button's value (null when dismissed).
  */
-function modal({ title, text, body = [], wide = false, buttons, onOpen }) {
+function modal({ title, text, body = [], wide = false, cls = "", buttons, onOpen }) {
   return new Promise((resolve) => {
-    const dlg = h("dialog", { class: `modal${wide ? " wide" : ""}` });
+    const dlg = h("dialog", { class: `modal${wide ? " wide" : ""}${cls ? ` ${cls}` : ""}` });
     let result = null;
     const foot = h("div", { class: "modal-foot" });
     const els = buttons.map((b) => {
@@ -259,6 +269,8 @@ const linkEnv = (repo, fromPath, depth = 0) => {
 
 // Goes up whenever a tree's files change, so work done for an older tree (base views) is done again.
 let treeVersion = 0;
+let textSearchRun = 0;
+const SEARCHABLE_TEXT = /\.(md|markdown|txt|csv|tsv|base|json|ya?ml|canvas)$/i;
 
 async function loadTree(repo, force = false, { readOnly = false, current = () => true } = {}) {
   if (!readOnly && !force && app.trees.has(repo.id)) return app.trees.get(repo.id);
@@ -466,13 +478,14 @@ function renderShortcuts() {
 }
 
 function renderTree() {
+  const run = ++textSearchRun;
   const host = $("#tree");
   const repo = app.repo;
   const tree = repo && app.trees.get(repo.id);
   if (!tree) return fill(host);
   const q = $("#filter").value.trim().toLowerCase();
   document.body.classList.toggle("filtering", !!q);
-  if (q) return renderMatches(host, repo, tree, q);
+  if (q) return renderMatches(host, repo, tree, q, run);
 
   const root = { dirs: new Map(), files: [], count: 0 };
   for (const path of tree.files.keys()) {
@@ -507,41 +520,69 @@ function renderTree() {
   markActive();
 }
 
-function renderMatches(host, repo, tree, q) {
+function renderMatches(host, repo, tree, q, run) {
   const score = (p) => {
     const name = baseName(p).toLowerCase();
     return name.startsWith(q) ? 0 : name.includes(q) ? 1 : 2;
   };
-  const matches = [...tree.files.keys()].filter((p) => p.toLowerCase().includes(q))
-    .sort((a, b) => score(a) - score(b) || a.localeCompare(b)).slice(0, 100);
-  const query = $("#filter").value.trim();
-  const results = h("div", {});
-  fill(host, 
+  const nameMatches = [...tree.files.keys()].filter((p) => p.toLowerCase().includes(q))
+    .sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+  const namePaths = new Set(nameMatches);
+  const matches = nameMatches.slice(0, 100);
+  const status = h("p", { class: "side-empty search-progress", role: "status", "aria-live": "polite" }, "Searching page text…");
+  const results = h("div", { class: "search-results" });
+  fill(host,
+    h("div", { class: "side-label" }, "Page names"),
     ...matches.map((path) => fileRow(repo, path, iconFor(path), shownName(path), dirName(path) || null)),
-    matches.length ? null : h("p", { class: "side-empty" }, "No file name matches."),
-    h("button", { class: "btn small search-text", "data-icon": "search", onclick: () => searchText(repo, query, results) },
-      `Search inside notes for “${query}”`),
+    matches.length ? null : h("p", { class: "side-empty" }, "No page names match."),
+    h("div", { class: "side-label" }, "Page text"),
+    status,
     results,
   );
   fillIcons(host);
   markActive();
+  searchText(repo, tree, q, namePaths, status, results, run);
 }
 
-async function searchText(repo, query, host) {
-  fill(host, h("p", { class: "side-empty" }, "Searching…"));
-  try {
-    const data = await gh.searchCode(repo, query);
-    const prefix = repo.folder ? repo.folder.replace(/\/+$/, "") + "/" : "";
-    const paths = data.items.map((i) => i.path).filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length));
-    fill(host, 
-      h("div", { class: "side-label" }, paths.length ? "Found inside" : "Nothing found inside notes"),
-      ...paths.map((path) => fileRow(repo, path, iconFor(path), shownName(path), dirName(path) || null)),
-      isLocal(repo) || mirror.searchesHere(repo) ? null : h("p", { class: "side-empty" }, "GitHub's search can lag a few minutes behind the latest saves."),
-    );
-    markActive();
-  } catch (e) {
-    fill(host, h("p", { class: "side-empty error" }, `Search failed: ${e.message}`));
-  }
+async function searchText(repo, tree, query, namePaths, status, host, run) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const candidates = [...tree.files].filter(([path]) => SEARCHABLE_TEXT.test(path) && !namePaths.has(path));
+  const matches = [];
+  let next = 0;
+  let done = 0;
+  let failed = 0;
+  const worker = async () => {
+    while (run === textSearchRun) {
+      const at = next++;
+      if (at >= candidates.length || matches.length >= 100) return;
+      const [path, sha] = candidates[at];
+      try {
+        // Saved edits waiting on this device are newer than their tree SHA; other blobs are pinned to
+        // the open tree, so searches never fall back to GitHub's default-branch index.
+        const text = tree.changed.has(path)
+          ? (await gh.readText(repo, fullPath(repo, path))).text
+          : await gh.readBlobText(repo, sha);
+        const lower = text.toLowerCase();
+        if (words.every((word) => lower.includes(word))) {
+          const lines = text.split(/\r?\n/);
+          const line = lines.find((value) => words.some((word) => value.toLowerCase().includes(word)));
+          if (line && matches.length < 100) matches.push({ path, line: line.trim().replace(/\s+/g, " ").slice(0, 220) });
+        }
+      } catch { failed++; }
+      done++;
+      if (done % 20 === 0 && run === textSearchRun) {
+        status.textContent = `Searching page text… ${done} of ${candidates.length}`;
+        fill(host, ...matches.map(({ path, line }) => fileRow(repo, path, iconFor(path), shownName(path), line)));
+        markActive();
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, candidates.length) }, worker));
+  if (run !== textSearchRun) return;
+  fill(host, ...matches.map(({ path, line }) => fileRow(repo, path, iconFor(path), shownName(path), line)));
+  markActive();
+  status.textContent = matches.length ? `${matches.length}${matches.length === 100 ? "+" : ""} matching page${matches.length === 1 ? "" : "s"}`
+    : failed ? `No matches found; ${failed} page${failed === 1 ? " could" : "s could"} not be read.` : "No text matches.";
 }
 
 function markActive(path = app.file?.path) {
@@ -623,7 +664,7 @@ function renderHeader() {
       COPY_BADGE[copyStatus(f.repo, f.path)]
         ? h("span", { class: "badge", title: COPY_BADGE[copyStatus(f.repo, f.path)][1] }, COPY_BADGE[copyStatus(f.repo, f.path)][0])
         : null);
-    title.title = f.path;
+    title.title = `${f.path}\nRight-click to copy its link or path`;
   } else {
     fill(title, h("span", { class: "name" }, app.pageTitle));
     title.title = "";
@@ -638,6 +679,13 @@ function renderHeader() {
       b.title = modes[i][1];
     });
   }
+  // Insert and Add media: in the top bar, next to the title, while a note is edited.
+  $("#edit-tools").hidden = !(f?.kind === "md" && f.editor && app.mode === "edit" && writable);
+  const image = $("#image-btn");
+  image.disabled = !!f?.imageUpload;
+  image.classList.toggle("busy", !!f?.imageUpload);
+  fill(image, icon(f?.imageUpload ? "spinner" : "image"), h("span", { class: "label" }, f?.imageUpload ? "Uploading…" : "Add media"));
+  image.title = f?.imageUpload ? "Uploading the file…" : "Add an image, audio or video at the cursor";
   const save = $("#save-btn");
   save.hidden = !f || viewOnly(f.kind) || !writable;
   save.disabled = !(f?.dirty || uploadable(f)) || app.saving || !!f?.imageUpload;
@@ -698,7 +746,9 @@ async function route() {
   flushDraft();
   closeSideOnPhone();
   const { parts, heading, params } = parseHash();
-  if (parts[0] === "join") return join(params);
+  if (parts[0] === "join") {
+    return DOWNLOAD ? showProblem("Invite links need the app online", "This is the download to try it out: it can't open notes on GitHub. Open the link in the app online instead.") : join(params);
+  }
   if (!app.token && !app.repos.some(isLocal)) return showWelcome(store.get("join"));
   document.body.classList.remove("no-token");
   if (parts[0] === "settings") {
@@ -711,7 +761,11 @@ async function route() {
     if (fieldsOf) editTaskFields(fieldsOf);
     return;
   }
-  const repo = app.repos.find((r) => r.id === parts[0]);
+  // #/find?vault=<id>&tag=…&stars=…: the Find page, in a vault (the one in the address, else the current one).
+  const finding = parts[0] === "find";
+  const repo = finding
+    ? app.repos.find((r) => r.id === params.get("vault")) || app.repo || app.repos.find((r) => r.id === store.get("lastRepo")) || app.repos[0]
+    : app.repos.find((r) => r.id === parts[0]);
   if (!repo) {
     const last = app.repos.find((r) => r.id === store.get("lastRepo")) || app.repos[0];
     if (!last) {
@@ -723,8 +777,8 @@ async function route() {
     }
     return redirect(hrefFor(last));
   }
-  const path = parts.slice(1).join("/");
-  if (app.file && app.file.repo === repo && app.file.path === path) {
+  const path = finding ? "" : parts.slice(1).join("/");
+  if (!finding && app.file && app.file.repo === repo && app.file.path === path) {
     if (heading) scrollToHeading(heading);
     return;
   }
@@ -762,6 +816,7 @@ async function route() {
     return;
   }
   if (nav !== app.nav) return;
+  if (finding) return showFind(repo, params, nav);
   if (!path) {
     // No start page (a folder opened as a vault, say): its first note at the top, else its first note anywhere.
     const notes = [...tree.files.keys()].filter((p) => /\.md$/i.test(p)).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
@@ -865,9 +920,10 @@ async function openFile(repo, tree, path, heading, nav) {
   if (!tree.files.has(path)) return showProblem("No such file", `There's no ${path} in ${repo.label}.`);
   const kind = kindOf(path);
   markActive(path);
-  if (kind === "image" || kind === "binary" || kind === "pdf") {
+  if (kind === "image" || kind === "media" || kind === "binary" || kind === "pdf") {
     app.file = { repo, path, kind, sha: tree.files.get(path) };
     renderHeader();
+    if (kind === "media") return showMain(h("div", { class: "media-wrap" }, mediaPlayer(repo, path, mediaKind(path))));
     if (kind !== "image") return showMain(fileView(repo, path, tree.files.get(path), kind));
     const img = h("img", { class: "image-view", alt: path });
     showMain(h("div", { class: "image-wrap" }, img));
@@ -965,7 +1021,7 @@ function applyMode(focus = false) {
       language: f.kind === "text" ? languageFor(f.path) : null,
       vault: f.repo.vault && f.kind === "md",
       readOnly: !canWrite(f.repo),
-      people: () => loadPeople(f.repo),
+      people: () => loadMentionable(f.repo),
     });
   }
   if (f.editor) setEditorText(f.editor, f.text);
@@ -995,21 +1051,15 @@ function onTextChanged(text, changes) {
   warnLater();
 }
 
-/** The chooser, clipboard and editor drop all go through the same image action. */
+/**
+ * The chooser (**Add media** in the top bar), the clipboard and an editor drop all go through the same action,
+ * for an image, an audio or a video file. Here: the paste and the drop on the editor.
+ */
 function setupImageTools(f) {
-  const input = h("input", { type: "file", accept: IMAGE_ACCEPT, hidden: true, "aria-label": "Choose an image",
-    onchange: () => {
-      const file = input.files[0];
-      input.value = "";
-      if (file) addImage(f, file);
-    } });
-  const pick = h("button", { type: "button", class: "btn small", onclick: () => input.click() }, icon("image"), "Add image");
-  const status = h("span", { class: "muted", role: "status" });
-  f.dom.imageTools = { pick, status };
   const pane = f.dom.editorPane;
-  pane.append(h("div", { class: "image-tools" }, pick, input, status));
-  const imageFile = (transfer) => transfer && ([...transfer.files].find((file) => file.type.startsWith("image/") || isImagePath(file.name))
-    || [...(transfer.items ?? [])].find((item) => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile());
+  const media = (type) => /^(image|audio|video)\//.test(type);
+  const imageFile = (transfer) => transfer && ([...transfer.files].find((file) => media(file.type) || isImagePath(file.name) || isMediaFile(file))
+    || [...(transfer.items ?? [])].find((item) => item.kind === "file" && media(item.type))?.getAsFile());
   const handle = (event, transfer, at) => {
     const file = imageFile(transfer);
     if (!file) return;
@@ -1019,7 +1069,7 @@ function setupImageTools(f) {
   };
   pane.addEventListener("paste", (event) => handle(event, event.clipboardData), true);
   pane.addEventListener("dragover", (event) => {
-    if ([...(event.dataTransfer?.items ?? [])].some((item) => item.kind === "file" && (!item.type || item.type.startsWith("image/")))) {
+    if ([...(event.dataTransfer?.items ?? [])].some((item) => item.kind === "file" && (!item.type || media(item.type)))) {
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
     }
@@ -1028,26 +1078,29 @@ function setupImageTools(f) {
     f.editor?.posAtCoords({ x: event.clientX, y: event.clientY }) ?? undefined), true);
 }
 
+const upper = (word) => word[0].toUpperCase() + word.slice(1);
+
 async function addImage(f, file, at = f.editor?.state.selection.main.head) {
   if (app.file !== f || app.mode !== "edit" || !canWrite(f.repo) || at == null) return;
   if (f.imageUpload || app.saving) return toast("Wait for the current save or upload to finish.", "info");
-  if (!isLocal(f.repo) && navigator.onLine === false) return toast("Connect to GitHub before adding an image.", "error");
+  // An image, or an audio or video file: each is named and embedded the same way.
+  const what = !isImagePath(file.name) && !file.type.startsWith("image/") && isMediaFile(file)
+    ? mediaKind(file.name) || file.type.split("/")[0] : "image";
+  const a = what === "image" ? "an image" : `a ${what} file`;
+  if (!isLocal(f.repo) && navigator.onLine === false) return toast(`Connect to GitHub before adding ${a}.`, "error");
   const nav = f.repo.vault && findNavBlock(f.text);
-  if (nav && at >= nav.from && at <= nav.to) return toast("Move the cursor outside the navigation box to add an image.", "info");
+  if (nav && at >= nav.from && at <= nav.to) return toast(`Move the cursor outside the navigation box to add ${a}.`, "info");
 
-  const { pick, status } = f.dom.imageTools;
   const tree = app.trees.get(f.repo.id);
   f.imageUpload = { at };
-  pick.disabled = true;
-  status.textContent = "Uploading image…";
   renderHeader();
   try {
-    const image = imageAttachment(file, f.path, f.repo.attachments, tree?.files.keys() ?? []);
+    const image = (what === "image" ? imageAttachment : mediaAttachment)(file, f.path, f.repo.attachments, tree?.files.keys() ?? []);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const saved = await gh.writeBytes(f.repo, fullPath(f.repo, image.path), bytes, `Add ${image.path} from ${APP_NAME}`);
     wroteCommit(f.repo, saved);
     treeChanged(f.repo, image.path, saved.sha);
-    if (app.file !== f) return toast(`Image saved to ${image.path}.`, "ok");
+    if (app.file !== f) return toast(`${upper(what)} saved to ${image.path}.`, "ok");
     const { at: cursor, insert } = imageInsertion(f.text, f.imageUpload.at, image.link);
     const currentNav = f.repo.vault && findNavBlock(f.text);
     if (currentNav && cursor >= currentNav.from && cursor <= currentNav.to) {
@@ -1059,15 +1112,120 @@ async function addImage(f, file, at = f.editor?.state.selection.main.head) {
     }
     if (app.mode === "edit") f.editor.focus();
     else renderPreview();
-    toast("Image added. Save the note to keep the link.", "ok");
+    toast(`${upper(what)} added. Save the note to keep the link.`, "ok");
   } catch (e) {
-    toast(`Image not added: ${e.message}`, "error");
+    toast(`${upper(what)} not added: ${e.message}`, "error");
   } finally {
     f.imageUpload = null;
-    pick.disabled = false;
-    status.textContent = "";
     renderHeader();
   }
+}
+
+// ---- the Insert menu ----
+
+/**
+ * Insert: a searchable list of Markdown and app blocks, each with a small read-mode preview. Hovering an entry
+ * previews it; a click or a tap selects it (and previews it, on touch too); Insert, Enter or a double-click puts it
+ * in the note at the cursor. The arrow keys move through the list while the search box keeps the focus.
+ */
+async function openInsertMenu(f) {
+  if (app.file !== f || app.mode !== "edit" || !f.editor || !canWrite(f.repo)) return;
+  const sel = f.editor.state.selection.main;
+  let shown = INSERTS;
+  let chosen = INSERTS[0];
+  const search = h("input", { type: "search", class: "input insert-search", placeholder: "Search: list, table, sprint…", autocomplete: "off", spellcheck: "false",
+    role: "combobox", "aria-expanded": "true", "aria-controls": "insert-list", "aria-autocomplete": "list", "aria-label": "Search what to insert" });
+  const list = h("div", { class: "insert-list", id: "insert-list", role: "listbox", "aria-label": "What to insert" });
+  const about = h("p", { class: "insert-about" });
+  const sample = h("div", { class: "preview insert-sample", inert: true });
+  const source = h("pre", { class: "insert-source", "aria-label": "What goes into the note" });
+  const preview = h("div", { class: "insert-preview", "aria-live": "polite" },
+    h("div", { class: "insert-label" }, "Preview"), about, sample, h("div", { class: "insert-label" }, "Adds"), source);
+  let insertBtn = null;
+  const optionId = (e) => `insert-${e.id}`;
+
+  const showPreview = (e) => {
+    if (!e) {
+      about.textContent = "Nothing matches. Try another word.";
+      fill(sample);
+      source.textContent = "";
+      return;
+    }
+    about.textContent = e.about;
+    const body = h("div", { class: "note-body" });
+    body.innerHTML = sanitize(renderNote(md, insertSample(e), linkEnv(f.repo, f.path)).html);
+    fillIcons(body);
+    fillDiagrams(body);
+    fill(sample, body);
+    source.textContent = e.text;
+  };
+  const choose = (e, scroll = false) => {
+    chosen = e;
+    for (const el of list.querySelectorAll("[role=option]")) el.setAttribute("aria-selected", String(el.id === (e && optionId(e))));
+    if (e) search.setAttribute("aria-activedescendant", optionId(e));
+    else search.removeAttribute("aria-activedescendant");
+    if (insertBtn) insertBtn.disabled = !e;
+    showPreview(e);
+    if (scroll && e) list.querySelector(`#${optionId(e)}`)?.scrollIntoView({ block: "nearest" });
+  };
+  const draw = () => {
+    shown = filterInserts(search.value);
+    fill(list, INSERT_GROUPS.map((group) => {
+      const items = shown.filter((e) => e.group === group);
+      if (!items.length) return null;
+      return h("div", { class: "insert-group", role: "group", "aria-label": group }, h("div", { class: "insert-group-name", "aria-hidden": "true" }, group),
+        items.map((e) => h("div", { class: "insert-option", id: optionId(e), role: "option", "aria-selected": "false",
+          onmouseenter: () => showPreview(e),
+          onclick: () => { choose(e); if (!matchMedia("(pointer: coarse)").matches) search.focus(); },
+          ondblclick: () => { choose(e); insertBtn?.click(); } },
+        h("span", { class: "insert-name" }, e.label), e.inline ? h("span", { class: "insert-kind" }, "in a line") : null)));
+    }));
+    if (!shown.length) list.append(h("p", { class: "muted insert-none" }, "Nothing matches."));
+    choose(shown.includes(chosen) ? chosen : shown[0] ?? null);
+  };
+  list.addEventListener("mouseleave", () => showPreview(chosen));
+  search.addEventListener("input", draw);
+  search.addEventListener("keydown", (event) => {
+    const i = shown.indexOf(chosen);
+    const moves = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: shown.length - 1, PageDown: i + 5, PageUp: i - 5 };
+    if (event.key in moves && shown.length && !(event.key in { Home: 1, End: 1 } && search.value)) {
+      event.preventDefault();
+      choose(shown[Math.max(0, Math.min(shown.length - 1, moves[event.key]))], true);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (chosen) insertBtn?.click();
+    }
+  });
+
+  const picked = await modal({
+    title: "Insert",
+    text: "Pick what to add at the cursor. The preview shows how it looks in Read mode.",
+    cls: "insert-modal",
+    body: [search, h("div", { class: "insert-panes" }, list, preview)],
+    buttons: [{ label: "Cancel", value: null }, { label: "Insert", kind: "primary", icon: "plus", onclick: () => chosen ?? false }],
+    onOpen: ({ buttons }) => {
+      insertBtn = buttons[1];
+      draw();
+      // A phone's keyboard would cover the list, so the search box takes the focus only with a mouse or keys.
+      if (!matchMedia("(pointer: coarse)").matches) search.focus();
+    },
+  });
+  if (!picked || app.file !== f || !f.editor) return;
+  insertEntry(f, picked, sel.from, sel.to);
+}
+
+/** Puts an Insert menu entry into the note, with its placeholder selected so typing replaces it. */
+function insertEntry(f, entry, from, to) {
+  const text = f.editor.state.doc.toString();
+  const end = Math.min(text.length, Math.max(from, to));
+  const c = insertion(text, Math.min(from, end), end, entry);
+  const nav = f.repo.vault && findNavBlock(text);
+  if (nav && c.from <= nav.to && c.to >= nav.from) {
+    f.editor.focus();
+    return toast("Move the cursor outside the navigation box to insert there.", "info");
+  }
+  f.editor.dispatch({ changes: { from: c.from, to: c.to, insert: c.insert }, selection: { anchor: c.anchor, head: c.head }, scrollIntoView: true, userEvent: "input" });
+  f.editor.focus();
 }
 
 function updateDirty() {
@@ -1103,6 +1261,9 @@ function renderPreview() {
   const previousBoards = [...f.dom.preview.querySelectorAll(".board-columns")].map((board) => board.scrollLeft);
   fillBoards(body, f);
   fillAiTime(body, f);
+  fillOccupied(body, f);
+  fillLocalOnlyLinks(body, f);
+  fillPageLists(body, f);
   if (previousBoards.some(Boolean)) {
     requestAnimationFrame(() => body.querySelectorAll(".board-columns").forEach((board, i) => {
       board.scrollLeft = previousBoards[i] ?? 0;
@@ -1133,10 +1294,13 @@ function renderPreview() {
     subtasks: isTask && (() => subtasksBox(f, setup)),
     relations: isTask && (() => relationsBox(f, setup)),
     commits: isTask && (() => commitsBox(f, props)),
-    sprint: isSprint && (() => sprintBox(f, setup)),
-  }, setup && ((kind, d) => kind === "sprint" ? otherSprintBox(f, setup, d.sprint) : otherTaskBox(f, setup, kind, d.task, isTask ? props : null)));
+    sprint: isSprint && ((d) => sprintBox(f, setup, null, d)),
+    assets: isTask && ((d, el) => assetsBox(f, d.empty ? "" : el.querySelector("code")?.textContent ?? "", setup)),
+    rating: () => ratingRow(f),
+  }, setup && ((kind, d) => kind === "sprint" ? otherSprintBox(f, setup, d.sprint, d) : otherTaskBox(f, setup, kind, d.task, isTask ? props : null)));
+  fillFolds(body, f.repo, f.path);
   const aiEstimate = isTask ? aiEstimateField(f, setup) : null;
-  fill(f.dom.preview, form, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm) : "", body);
+  fill(f.dom.preview, form, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo) : "", body);
   commentFocus?.focus();
   fitWide(f);
 }
@@ -1154,6 +1318,93 @@ function aiEstimateField(f, setup) {
     h("strong", {}, "AI time estimate: "), estimate.reason || `${aiTimeLabel(estimate.mean)} average`,
     estimate.count ? h("small", { class: "muted" }, ` · ${estimate.count} completed task${estimate.count === 1 ? "" : "s"} · observed ${aiTimeLabel(estimate.min)}–${aiTimeLabel(estimate.max)}${estimate.count === 1 ? " · provisional: one sample" : ""}`) : null,
     h("small", { class: "muted ai-time-note" }, "Recorded AI work only, never human time. A guide, not a promised finish time."));
+}
+
+/**
+ * Each ```occupied block becomes the list of assets that tasks in progress occupy now (from their ```assets blocks),
+ * with the tasks on each and a warning where two or more overlap. `show: conflicts` lists only those. It's worked
+ * out from the saved tasks each time, so finishing, unclaiming or editing a task updates it. Nothing is locked.
+ */
+function fillOccupied(root, f) {
+  const blocks = root.querySelectorAll(".occupied-block");
+  if (!blocks.length) return;
+  const setup = taskSetupOf(f.repo);
+  const all = setup ? taskAssetsOf(f.repo, setup).tasks : null;
+  for (const el of blocks) {
+    if (el.parentElement.closest(".embed-page")) continue;
+    if (!setup || !all) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for occupied assets…")); continue; }
+    const onlyConflicts = /^\s*show\s*:\s*conflicts\s*$/im.test(el.querySelector("code")?.textContent ?? "");
+    const rows = occupiedAssets(all, setup).filter((r) => !onlyConflicts || r.conflict);
+    const conflicts = rows.filter((r) => r.conflict).length;
+    const taskRef = (t) => h("a", { href: hrefFor(f.repo, t.path), class: "occupied-task" },
+      t.props.id ? h("span", { class: "st-id" }, String(t.props.id)) : null, shownName(t.path),
+      h("span", { class: "muted" }, ` · ${t.props.status ?? ""}${t.props.assignee ? `, ${t.props.assignee}` : ""}`));
+    el.replaceWith(h("section", { class: "occupied", "aria-label": "Occupied assets" },
+      h("div", { class: "st-head" }, h("span", { class: "st-title" }, onlyConflicts ? "Asset conflicts" : "Occupied assets"),
+        h("span", { class: "st-count" }, `${rows.length} ${rows.length === 1 ? "asset" : "assets"}`
+          + (conflicts && !onlyConflicts ? ` · ${conflicts} with more than one task` : ""))),
+      rows.length
+        ? h("ul", { class: "st-list occupied-list" }, rows.map((r) => h("li", { class: r.conflict ? "conflict" : null },
+          h("span", { class: "occupied-path" }, icon(r.conflict ? "warning" : r.folder ? "folder" : "file"),
+            r.repo ? h("span", { class: "muted" }, `${r.repo}: `) : null, r.path + (r.folder ? "/" : "")),
+          h("span", { class: "occupied-tasks" }, ...r.tasks.flatMap((t, i) => [i ? h("span", { class: "muted" }, " and ") : null, taskRef(t)])))))
+        : h("p", { class: "muted sprint-empty" }, onlyConflicts ? "No two tasks in progress plan to change the same asset."
+          : "No task in progress lists assets yet. A task's ```assets block lists them; it counts while the task is in progress or claimed, until it goes to Testing or is done."),
+      h("p", { class: "muted assets-hint" }, "From the ```assets blocks of tasks in progress or claimed (not in Testing). A warning, not a lock: check with the other task before you change the same file.")));
+  }
+}
+
+/**
+ * Every link from a note into a `_local_only` folder that isn't its own (`localOnlyFrom`), for the vault's notes,
+ * read once per tree version: each note's links are kept by blob sha (`linkCandidates`), and resolved against the
+ * current tree, so a page added later counts. `links` is null until they're in; the open note is drawn again then.
+ */
+const localOnlyLoads = new Map();
+function localOnlyLinksOf(repo) {
+  const tree = app.trees.get(repo.id);
+  if (!tree) return { links: null };
+  const known = localOnlyLoads.get(repo.id);
+  if (known?.version === tree.version) return known;
+  const entry = { version: tree.version, links: known?.links ?? null };
+  const paths = [...tree.files.keys()].filter((p) => /\.md$/i.test(p));
+  entry.load = (async () => {
+    const cache = baseCache("linkCandidates", repo);
+    const missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
+    if (missing.length) {
+      for (const [p, text] of await readNotes(repo, tree, missing)) cache[tree.files.get(p)] = linkCandidates(text, p);
+      const live = new Set(tree.files.values());
+      keepBaseCache("linkCandidates", repo, (sha) => live.has(sha));
+    }
+    return paths.flatMap((p) => localOnlyFrom(cache[tree.files.get(p)] ?? [], p, (t, from) => tree.index.resolve(t, from))
+      .map((l) => ({ ...l, from: p })));
+  })().then((links) => { entry.links = links; redrawNote(); }, () => { localOnlyLoads.delete(repo.id); });
+  localOnlyLoads.set(repo.id, entry);
+  return entry;
+}
+
+/**
+ * Each ```local-only-links block becomes the list of links from notes into a `_local_only` folder that isn't their
+ * own: notes there stay on one device (the folder is listed in .gitignore), so such a link leads nowhere for everyone else.
+ * Each row names the note (with its line) and the target; a warning, nothing is changed.
+ */
+function fillLocalOnlyLinks(root, f) {
+  const blocks = root.querySelectorAll(".local-only-block");
+  if (!blocks.length) return;
+  const { links } = localOnlyLinksOf(f.repo);
+  for (const el of blocks) {
+    if (el.parentElement.closest(".embed-page")) continue;
+    if (!links) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for links into _local_only…")); continue; }
+    el.replaceWith(h("section", { class: "occupied local-only-links", "aria-label": "Links into _local_only" },
+      h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Links into _local_only"),
+        h("span", { class: "st-count" }, `${links.length} ${links.length === 1 ? "link" : "links"}`)),
+      links.length
+        ? h("ul", { class: "st-list occupied-list" }, links.map((l) => h("li", { class: "conflict" },
+          h("span", { class: "occupied-path" }, icon("warning"),
+            h("a", { href: hrefFor(f.repo, l.from) }, shownName(l.from)), l.line ? h("span", { class: "muted" }, ` · line ${l.line}`) : null),
+          h("span", { class: "occupied-tasks" }, h("code", {}, l.raw), h("span", { class: "muted" }, " → "), l.target))))
+        : h("p", { class: "muted sprint-empty" }, "No note links into a _local_only folder."),
+      h("p", { class: "muted assets-hint" }, `A ${LOCAL_ONLY} folder is for notes that stay on one device (list it in the repo's .gitignore), so a link into it from anywhere else leads nowhere for everyone else. Notes inside one may link to each other.`)));
+  }
 }
 
 function fillAiTime(root, f) {
@@ -1182,6 +1433,70 @@ function fillAiTime(root, f) {
         : h("p", { class: "muted" }, "No completed AI tasks with valid work_time minutes and these grouping fields yet."),
       h("small", { class: "muted" }, "work_time is AI-only whole minutes. Missing or invalid values, cancelled tasks and epics are excluded. History does not predict a guaranteed finish time.")));
   }
+}
+
+/**
+ * A ```toc block lists the page's headings, each a link to its place; a ```subpages block lists the pages whose
+ * `parent` property leads to this page (not the project's tasks, which the board lists). Both follow the page as
+ * it changes, and stay as their source in embedded pages.
+ */
+function fillPageLists(root, f) {
+  for (const el of root.querySelectorAll(".page-list-block")) {
+    if (el.parentElement.closest(".embed-page")) continue;
+    const kind = el.dataset.kind;
+    // An empty block shows its name as its source (see markdown.js), which is no option.
+    const source = el.querySelector("code").textContent;
+    let options;
+    try { options = source.trim() === kind ? {} : yamlLoad(source) || {}; } catch { options = null; }
+    const depth = options && typeof options === "object" ? pageListDepth(kind, options) : null;
+    if (depth == null) {
+      fill(el, h("p", { class: "muted" }, kind === "toc" ? "Check this toc block: depth is 2 to 6 (the smallest heading it shows)." : "Check this subpages block: depth is 1 to 3 (how many levels of pages)."));
+      continue;
+    }
+    el.replaceWith(kind === "toc" ? tocBox(root, f, depth) : subpagesBox(f, depth, linkTarget(options.page)));
+  }
+}
+
+function tocBox(root, f, depth) {
+  const headings = [...root.querySelectorAll(":scope > [data-heading]")].filter((x) => /^H[1-6]$/.test(x.tagName))
+    .map((x) => ({ name: x.dataset.heading, shown: x.textContent.trim() || x.dataset.heading, level: Number(x.tagName[1]) }));
+  const shown = new Map(headings.map((x) => [x.name, x.shown]));
+  const list = (nodes) => h("ul", {}, nodes.map((n) => h("li", {},
+    h("a", { class: "wikilink", href: hrefFor(f.repo, f.path, n.name), "data-path": f.path, "data-heading": n.name, "data-target": shownName(f.path) }, shown.get(n.name) || n.name),
+    n.children.length ? list(n.children) : null)));
+  const tree = tocTree(headings, depth);
+  return h("nav", { class: "page-list", "aria-label": "Contents" }, h("strong", {}, "Contents"),
+    tree.length ? list(tree) : h("p", { class: "muted" }, "No headings on this page yet. Add ## headings to list them here."));
+}
+
+/** `page:` (a name or a link) lists that page's subpages instead of this page's. */
+function subpagesBox(f, depth, page = "") {
+  const tree = app.trees.get(f.repo.id);
+  const entry = notesWithProps(f.repo, "pages", (p) => /\.md$/i.test(p));
+  const head = h("strong", {}, "Subpages");
+  if (!tree || !entry.notes) return h("nav", { class: "page-list", "aria-label": "Subpages" }, head, h("p", { class: "muted", role: "status" }, "Looking for subpages…"));
+  const of = page ? tree.index.resolve(page, f.path) : f.path;
+  if (!of) return h("nav", { class: "page-list", "aria-label": "Subpages" }, head, h("p", { class: "muted" }, `No page is called “${page}”, so this subpages block shows nothing.`));
+  const setup = taskSetupOf(f.repo);
+  // Tasks (the board lists them) and templates (their `parent` is for the notes made from them) are left out.
+  const template = cleanDir(f.repo.template || "");
+  const templates = template ? dirName(template) : "";
+  const isTemplate = (p) => p === template || (!!templates && p.startsWith(`${templates}/`));
+  const pages = subpagesOf(entry.notes, of, { resolve: (t, from) => tree.index.resolve(t, from), skip: (p) => isTemplate(p) || (!!setup && isSetupTask(setup, p)), depth });
+  // A page's `description` property shows after its name, as a line of Markdown (code, links, bold).
+  const props = new Map(entry.notes.map((n) => [n.path, n.props]));
+  const about = (path) => {
+    const said = props.get(path)?.description;
+    if (typeof said !== "string" || !said.trim()) return null;
+    const span = h("span", { class: "page-list-about" });
+    span.innerHTML = sanitize(md.renderInline(said.trim(), linkEnv(f.repo, path)));
+    return [": ", span];
+  };
+  const list = (nodes) => h("ul", {}, nodes.map((n) => h("li", {},
+    h("a", { class: "wikilink", href: hrefFor(f.repo, n.path), "data-path": n.path, "data-heading": "", "data-target": shownName(n.path) }, shownName(n.path)),
+    about(n.path), n.children.length ? list(n.children) : null)));
+  return h("nav", { class: "page-list", "aria-label": "Subpages" }, head,
+    pages.length ? list(pages) : h("p", { class: "muted" }, `No pages have ${shownName(of)} as their parent yet. Add parent: "[[${shownName(of)}]]" to a page's properties to list it here.`));
 }
 
 /** How wide a table or base view may grow on a big screen. */
@@ -1217,7 +1532,7 @@ function fitWide(f) {
 }
 
 /**
- * Puts each box where its block is written in the note (```subtasks, ```relations, ```commits, ```sprint).
+ * Puts each box where its block is written in the note (```subtasks, ```relations, ```commits, ```sprint, ```rating).
  * A box with nothing to show leaves no trace; a block on a page that isn't a task (or a sprint), or one
  * inside an embedded page, keeps its code, as it does outside the app. No block, no box.
  */
@@ -1228,7 +1543,7 @@ function fillAppBlocks(body, boxes, other = null) {
     const box = (el.dataset.task || el.dataset.sprint) && other ? other(el.dataset.block, el.dataset) : undefined;
     if (box !== undefined) { el.replaceWith(box ?? ""); continue; }
     const make = boxes[el.dataset.block];
-    if (make) el.replaceWith(make() ?? "");
+    if (make) el.replaceWith(make(el.dataset, el) ?? "");
   }
 }
 
@@ -1306,6 +1621,42 @@ function notesWithProps(repo, what, wanted) {
 }
 const taskNotes = (repo, setup) => notesWithProps(repo, "tasks", (p) => isSetupTask(setup, p));
 const sprintNotes = (repo, setup) => notesWithProps(repo, "sprints", (p) => isSprintNote(setup, p));
+
+/**
+ * Every task with its planned assets (`taskAssets`, from its ```assets block): [{ path, props, assets }], read once
+ * per tree version (each note's assets cached by blob sha, like `taskStates`). `tasks` is null until they're in;
+ * the open note is drawn again then. Only this repo's tasks: another vault's never count.
+ */
+const assetLoads = new Map();
+function taskAssetsOf(repo, setup) {
+  const tree = app.trees.get(repo.id);
+  const notes = taskNotes(repo, setup).notes;
+  if (!tree || !notes) return { tasks: null };
+  const known = assetLoads.get(repo.id);
+  if (known?.version === tree.version && known.notes === notes) return known;
+  const entry = { version: tree.version, notes, tasks: known?.tasks ?? null };
+  entry.load = readTaskAssets(repo, tree, notes.map((n) => n.path))
+    .then((byPath) => { entry.tasks = notes.map((n) => ({ ...n, assets: ownRepoAssets(repo, byPath.get(n.path)) })); redrawNote(); },
+      () => { assetLoads.delete(repo.id); });
+  assetLoads.set(repo.id, entry);
+  return entry;
+}
+
+/** A `repo:` line naming the vault's own repo is the same project as no line at all: both become "". */
+const ownRepoAssets = (repo, assets) => (assets && repo.owner && assets.repo === `${repo.owner}/${repo.repo}`.toLowerCase()
+  ? { ...assets, repo: "" } : assets);
+
+/** Each task's planned assets (`taskAssets`), from its whole text: cached by blob sha, like `taskStates`. */
+async function readTaskAssets(repo, tree, paths) {
+  const cache = baseCache("taskAssets", repo);
+  const missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
+  if (missing.length) {
+    for (const [p, text] of await readNotes(repo, tree, missing)) cache[tree.files.get(p)] = taskAssets(text);
+    const live = new Set(tree.files.values());
+    keepBaseCache("taskAssets", repo, (sha) => live.has(sha));
+  }
+  return new Map(paths.map((p) => [p, cache[tree.files.get(p)] ?? null]));
+}
 
 /** The setup's sprint field, when sprints are on (or there's no setup, and the folder is `Sprints`). */
 function sprintField(setup) {
@@ -1443,6 +1794,51 @@ function commitsBox(f, props, of = null) {
       c.repo !== own ? h("span", { class: "st-status" }, c.repo.slice(c.repo.indexOf("/") + 1)) : null))));
 }
 
+/**
+ * A task's ```assets block as a box: the files and assets the task expects to occupy (planned, written by the person
+ * or the agent), each linked to the page in the vault, or to the file on GitHub, when it can be. What the task really
+ * changed is in its Commits.
+ */
+function assetsBox(f, src, setup = null) {
+  const list = assetList(src);
+  // Other tasks that occupy the same assets now, as a warning before anyone starts: from the saved tasks.
+  const all = setup ? taskAssetsOf(f.repo, setup).tasks : null;
+  const mine = ownRepoAssets(f.repo, { repo: assetOptions(src).repo.toLowerCase(), items: list });
+  const conflicts = all ? assetConflicts({ path: f.path, assets: mine }, all, setup) : [];
+  const taskRef = (t) => h("a", { href: hrefFor(f.repo, t.path), title: `${shownName(t.path)}: ${t.props.status ?? ""}, ${t.props.assignee ?? ""}` },
+    String(t.props.id ?? "").trim() || shownName(t.path));
+  const taken = (a) => {
+    const c = conflicts.find((x) => x.asset.path === a.path);
+    return c ? h("span", { class: "chip asset-taken", title: "Another task that's in progress plans to change this too" },
+      icon("warning"), "Also ", ...c.tasks.flatMap((t, i) => [i ? ", " : null, taskRef(t)])) : null;
+  };
+  // `repo: owner/name` puts the paths in another GitHub repo (and `branch:` on its branch; left out, its default, HEAD).
+  const opts = assetOptions(src);
+  const [owner, name] = opts.repo.split("/");
+  const elsewhere = !!opts.repo && opts.repo.toLowerCase() !== `${f.repo.owner}/${f.repo.repo}`.toLowerCase();
+  const tree = app.trees.get(f.repo.id);
+  const folder = (f.repo.folder || "").replace(/\/+$/, "");
+  const inVault = (p) => (!folder ? p : p.startsWith(folder + "/") ? p.slice(folder.length + 1) : null);
+  const link = (a) => {
+    if (elsewhere) return h("a", { href: githubFileUrl({ owner, repo: name, branch: opts.branch || "HEAD" }, a.path), target: "_blank", rel: "noopener noreferrer", title: `Open it in ${opts.repo} on GitHub` }, a.path + (a.folder ? "/" : ""));
+    const v = inVault(a.path);
+    if (v != null && !a.folder && tree?.files.has(v)) return h("a", { href: hrefFor(f.repo, v) }, a.path);
+    if (!isLocal(f.repo)) return h("a", { href: githubFileUrl(f.repo, a.path), target: "_blank", rel: "noopener noreferrer", title: "Open it on GitHub" }, a.path + (a.folder ? "/" : ""));
+    return h("span", {}, a.path + (a.folder ? "/" : ""));
+  };
+  return h("section", { class: "assets", "aria-label": "Occupied assets" },
+    h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Occupied assets"),
+      elsewhere ? h("span", { class: "st-of" }, `in ${opts.repo}${opts.branch ? ` (${opts.branch})` : ""}`) : null,
+      h("span", { class: "st-count" }, list.length ? `${list.length} planned` : "None yet")),
+    conflicts.length ? h("p", { class: "asset-warning", role: "note" }, icon("warning"),
+      `${conflicts.length} of these ${conflicts.length === 1 ? "is" : "are"} occupied by another task in progress. Check with it before you change ${conflicts.length === 1 ? "it" : "them"}.`) : null,
+    list.length
+      ? h("ul", { class: "st-list" }, list.map((a) => h("li", {}, icon(a.folder ? "folder" : "file"), link(a),
+        a.note ? h("span", { class: "st-status" }, a.note) : null, taken(a))))
+      : h("p", { class: "muted sprint-empty" }, "List the files and assets this task will use, one per line in its ```assets block, from the repo's root (a folder ends with /)."),
+    h("p", { class: "muted assets-hint" }, "Planned, before the work. What the task really changed is in its Commits."));
+}
+
 /** A new task under this one, in the tasks folder: linked to it, with its area and sprint, from the note template. */
 async function addSubtask(parent, setup) {
   const { repo } = parent;
@@ -1529,7 +1925,7 @@ const amount = (n, unit = "") => `${n} ${n === 1 ? unit.replace(/s$/, "") : unit
  * page, naming it and linking to it. When there's no such sprint it says so; Start the next sprint stays on the
  * sprint's own page. Undefined without a `sprint:` line, so the block is drawn as before.
  */
-function otherSprintBox(f, setup, input) {
+function otherSprintBox(f, setup, input, opts = {}) {
   if (!input) return undefined;
   const none = (said) => h("section", { class: "sprint-box", "aria-label": "Sprint" },
     h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Sprint")), h("p", { class: "muted sprint-empty" }, said));
@@ -1544,10 +1940,15 @@ function otherSprintBox(f, setup, input) {
     return none(word === "current" || word === "now" ? "No sprint is going on today."
       : word === "next" ? "No sprint is planned after this one yet." : `No sprint is called “${linkName(input)}”.`);
   }
-  return sprintBox(f, setup, pick.path);
+  return sprintBox(f, setup, pick.path, opts);
 }
 
-function sprintBox(f, setup, path = null) {
+/**
+ * A sprint's box: its head, goal, progress and tasks by status. From the block's options (`opts`, its dataset):
+ * `show: progress` leaves out the task list (and Start the next sprint), for an inbox or a Home; `owner` (and
+ * `login`) adds a line with that person's share of the sprint.
+ */
+function sprintBox(f, setup, path = null, opts = {}) {
   const tasks = taskNotes(f.repo, setup).notes;
   const all = sprintNotes(f.repo, setup).notes;
   if (!tasks || !all) return null;
@@ -1557,13 +1958,35 @@ function sprintBox(f, setup, path = null) {
   const away = !!path && path !== f.path;
   const me = list.find((s) => s.path === (path ?? f.path));
   if (!me) return null;
-  const s = sprintTasks(tasks, me.path, { setup, resolve: (t, from) => tree.index.resolve(t, from) });
-  const start = !away && canWrite(f.repo) && list[0]?.path === f.path
-    ? h("button", { class: "btn small", onclick: () => startNextSprint(f, setup, me, s.open) }, icon("plus"), "Start the next sprint") : null;
+  const progressOnly = opts.show === "progress";
+  const owner = opts.owner || opts.login ? { name: opts.owner ?? "", login: opts.login ?? "" } : null;
+  const s = sprintTasks(tasks, me.path, { setup, resolve: (t, from) => tree.index.resolve(t, from), owner });
+  const start = !progressOnly && !away && canWrite(f.repo) && list[0]?.path === f.path
+    ? h("button", { class: "btn small", onclick: () => startNextSprint(f, setup, me, s.open, tasks, all) }, icon("plus"), "Start the next sprint") : null;
   const dates = me.start ? `${shortDay(me.start)} – ${shortDay(me.end, true) || "?"}` : "No dates yet: set start and end";
-  const done = `${s.done} of ${s.total} task${s.total === 1 ? "" : "s"} done`
-    + (s.points ? ` · ${s.points.done} of ${amount(s.points.total, s.points.unit)}` : "");
-  return h("section", { class: "sprint-box", "aria-label": "Sprint" },
+  const count = (x) => `${x.done} of ${x.total} task${x.total === 1 ? "" : "s"} done`
+    + (x.points ? ` · ${x.points.done} of ${amount(x.points.total, x.points.unit)}` : "");
+  const done = count(s);
+  // How much of the sprint's time is gone, in its own colour under the tasks' bar, so the two can be compared.
+  const t = sprintTime(me.start, me.end, isoDate());
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const timeText = !t ? null : t.startsIn ? `Starts in ${plural(t.startsIn, "day")}`
+    : t.left === 0 ? `Ended · ${plural(t.days, "day")}`
+    : `Day ${t.day} of ${t.days} · ${t.left === 1 ? "the last day" : `${t.left} days left`}`;
+  const time = t ? [
+    h("div", { class: "st-count sprint-time-text" }, timeText),
+    h("div", { class: "st-bar sprint-time", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(t.days),
+      "aria-valuenow": String(t.days - t.left), "aria-label": `Time: ${timeText}` }, h("span", { style: `width: ${Math.round(t.share * 100)}%` })),
+  ] : [];
+  const who = opts.owner || "@" + opts.login;
+  const mine = s.mine && s.total
+    ? h("div", { class: "st-count sprint-mine" }, `${who}: `, s.mine.total ? count(s.mine) : "no tasks in this sprint") : null;
+  const tasksList = progressOnly ? [] : s.groups.map((g) => h("div", { class: "sprint-group" },
+    h("div", { class: "sprint-status" }, g.status || "No status", h("span", { class: "muted" }, ` ${g.tasks.length}`)),
+    h("ul", { class: "st-list" }, g.tasks.map((t) => h("li", { class: t.done ? "done" : null },
+      h("a", { href: hrefFor(f.repo, t.path) }, t.id ? h("span", { class: "st-id" }, t.id) : null, shownName(t.path)),
+      t.points != null ? h("span", { class: "st-status" }, amount(t.points, s.points?.unit)) : null)))));
+  return h("section", { class: progressOnly ? "sprint-box sprint-progress" : "sprint-box", "aria-label": "Sprint" },
     h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Sprint"),
       away ? h("a", { class: "st-of", href: hrefFor(f.repo, me.path), title: `Open ${me.name}` }, me.name) : null,
       h("span", { class: `sprint-when ${me.when}` }, WHEN[me.when]),
@@ -1573,29 +1996,38 @@ function sprintBox(f, setup, path = null) {
       h("div", { class: "st-count sprint-done" }, done),
       h("div", { class: "st-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(s.total), "aria-valuenow": String(s.done),
         "aria-label": done }, h("span", { style: `width: ${Math.round((s.done / s.total) * 100)}%` })),
-      ...s.groups.map((g) => h("div", { class: "sprint-group" },
-        h("div", { class: "sprint-status" }, g.status || "No status", h("span", { class: "muted" }, ` ${g.tasks.length}`)),
-        h("ul", { class: "st-list" }, g.tasks.map((t) => h("li", { class: t.done ? "done" : null },
-          h("a", { href: hrefFor(f.repo, t.path) }, t.id ? h("span", { class: "st-id" }, t.id) : null, shownName(t.path)),
-          t.points != null ? h("span", { class: "st-status" }, amount(t.points, s.points?.unit)) : null))))),
-    ] : h("p", { class: "muted sprint-empty" }, "No tasks in this sprint yet. Pick it in a task's Sprint field."));
+      ...time,
+      mine,
+      ...tasksList,
+    ] : [...time, h("p", { class: "muted sprint-empty" }, "No tasks in this sprint yet. Pick it in a task's Sprint field.")]);
 }
 
 /**
  * Makes the sprint after this one (its name counted on, its dates from the setup's length) and moves the
  * unfinished tasks the person keeps ticked into it: all in one commit.
  */
-async function startNextSprint(f, setup, current, open) {
+async function startNextSprint(f, setup, current, open, tasks, sprintList) {
   const { repo } = f;
   const field = sprintField(setup);
   const tree = await loadTree(repo);
   const plan = nextSprint(current, field.length_days, isoDate());
+  const resolve = (target, from) => tree.index.resolve(target, from);
+  const sprintProp = fieldProp(setup, "sprint"), statusProp = fieldProp(setup, "status");
+  const estimateProp = fieldProp(setup, "estimate"), assigneeProp = fieldProp(setup, "assignee");
+  const capacity = sprintCapacity(sprintList, tasks, { today: isoDate(), sprintProp, statusProp, estimateProp, resolve, setup });
+  const unassignedDone = tasks.filter((n) => isDoneStatus(n.props[statusProp], setup)
+    && !linkTarget(n.props[sprintProp]) && String(n.props[fieldProp(setup, "type")] ?? "").toLowerCase() !== "epic").length;
+  const carried = open.map((t) => tasks.find((n) => n.path === t.path)).filter(Boolean);
+  const backlog = sprintBacklogPlan(tasks, { capacity, sprintProp, statusProp, assigneeProp, estimateProp,
+    typeProp: fieldProp(setup, "type"), priorityProp: fieldProp(setup, "priority"), setup, carried });
   const name = h("input", { class: "input", value: plan.name, autocomplete: "off" });
   const start = h("input", { class: "input", type: "date", value: plan.start });
   const end = h("input", { class: "input", type: "date", value: plan.end });
   const goal = h("input", { class: "input", autocomplete: "off", placeholder: "What should this sprint get done?" });
   const hint = h("small", {});
-  const boxes = open.map((t) => h("input", { type: "checkbox", checked: true, value: t.path }));
+  const boxes = [...open.map((t) => ({ ...t, recommended: true, carried: true })), ...backlog]
+    .map((t) => h("input", { type: "checkbox", checked: t.recommended, value: t.path }));
+  const total = h("small", { class: "muted" });
   let createBtn;
   const pathOf = () => `${field.folder}/${name.value.trim()}.md`;
   const problem = () => {
@@ -1614,16 +2046,39 @@ async function startNextSprint(f, setup, current, open) {
     if (createBtn) createBtn.disabled = !!p;
   };
   for (const el of [name, start, end]) el.addEventListener("input", update);
+  const selectedTasks = () => boxes.map((box, i) => box.checked ? (i < open.length ? carried[i] : backlog[i - open.length]) : null).filter(Boolean);
+  const pickedSize = (task) => capacity && capacity.unit !== "tasks" && String(task.props[estimateProp] ?? "").trim() && Number.isFinite(Number(task.props[estimateProp]))
+    ? Number(task.props[estimateProp]) : 1;
+  const updateTotal = () => {
+    const selected = selectedTasks();
+    const size = selected.reduce((sum, task) => sum + pickedSize(task), 0);
+    total.textContent = capacity && capacity.unit !== "tasks"
+      ? `Selected: ${amount(Number(size.toFixed(1)), capacity.unit)} across ${selected.length} task${selected.length === 1 ? "" : "s"}`
+      : `Selected: ${selected.length} task${selected.length === 1 ? "" : "s"}`;
+  };
+  boxes.forEach((box) => box.addEventListener("change", updateTotal));
+  const historyText = capacity
+    ? `About ${amount(Number(capacity.average.toFixed(1)), capacity.unit)}: the last ${capacity.samples.length} finished sprint${capacity.samples.length === 1 ? "" : "s"} did ${capacity.samples.map((x) => amount(x.value, capacity.unit)).join(", ")}.`
+    : "No finished sprints to learn from yet, so no backlog tasks are suggested.";
   const body = [
     h("label", { class: "field" }, h("span", {}, "Name"), name),
     h("div", { class: "sprint-dates" }, h("label", { class: "field" }, h("span", {}, "Start"), start), h("label", { class: "field" }, h("span", {}, "End"), end)),
     h("label", { class: "field" }, h("span", {}, "Goal"), goal),
     h("div", { class: "field" }, hint),
+    h("div", { class: "field sprint-plan" }, h("p", { class: "muted" }, historyText),
+      unassignedDone ? h("p", { class: "bad" }, `${unassignedDone} completed task${unassignedDone === 1 ? " has" : "s have"} no sprint. This estimate only counts assigned work; check completion history before using it as capacity.`) : null, total),
   ];
   if (open.length) {
     body.push(h("div", { class: "field" }, h("span", {}, `Move the unfinished tasks from ${current.name}`),
-      h("div", { class: "sprint-move" }, open.map((t, i) => h("label", { class: "check-line" }, boxes[i],
+        h("div", { class: "sprint-move" }, open.map((t, i) => h("label", { class: "check-line" }, boxes[i],
         t.id ? h("span", { class: "st-id" }, t.id) : null, shownName(t.path), t.status ? h("span", { class: "muted" }, ` · ${t.status}`) : null)))));
+  }
+  if (backlog.length) {
+    body.push(h("div", { class: "field" }, h("span", {}, "Free backlog tasks"),
+      h("div", { class: "sprint-move" }, backlog.map((t, i) => h("label", { class: "check-line" }, boxes[open.length + i],
+        t.props.id ? h("span", { class: "st-id" }, String(t.props.id)) : null, shownName(t.path),
+        t.props.priority ? h("span", { class: "muted" }, ` · ${t.props.priority}`) : null,
+        capacity && capacity.unit !== "tasks" ? h("span", { class: "muted" }, ` · ${pickedSize(t)} ${capacity.unit}`) : null)))));
   }
   const created = await modal({
     title: "Start the next sprint",
@@ -1664,7 +2119,7 @@ async function startNextSprint(f, setup, current, open) {
         }
       } },
     ],
-    onOpen: ({ buttons }) => { createBtn = buttons[1]; update(); name.focus(); },
+    onOpen: ({ buttons }) => { createBtn = buttons[1]; update(); updateTotal(); name.focus(); },
   });
   if (!created) return;
   location.hash = hrefFor(repo, created);
@@ -1785,7 +2240,12 @@ async function setTaskField(f, field, input, control) {
   if (value == null) return toast(`${field.label}: that isn't a ${field.kind === "date" ? "date" : "number"}.`, "error");
   const assigned = field.key === "assignee" && value !== shownValue(noteProps(f.text)[field.prop]).trim();
   const entries = [[field.prop, value], ...(assigned ? assignmentEdits(value) : [])];
-  const next = withProps(f.text, entries);
+  let next;
+  try {
+    next = await withWorkSprint(f.repo, f.path, withProps(f.text, entries));
+    const prop = fieldProp(taskSetupOf(f.repo), "sprint");
+    if (noteProps(next)[prop] !== noteProps(f.text)[prop]) entries.push([prop, noteProps(next)[prop]]);
+  } catch (e) { return toast(`Not changed: ${e.message}`, "error"); }
   if (next === toLf(f.text)) return;
   const redraw = () => {
     const scroll = $("#main").scrollTop;
@@ -1876,10 +2336,19 @@ function loadSuggestions(repo, areas, who, count, sprintMode, order, waitDays) {
   return suggestLoads.get(key);
 }
 
-/**
- * When sprints are on: the sprint property and the current and next sprints ({ path, name }, either may be
- * missing); null when sprints are off or there are no sprint notes.
- */
+/** Include today's sprint in the same save as active task work. */
+async function withWorkSprint(repo, path, text) {
+  if (!text) return text;
+  const setup = await loadTaskSetup(repo), props = noteProps(text);
+  if (!isSetupTask(setup, path) || !sprintField(setup)
+    || String(props[fieldProp(setup, "status")] ?? "").trim().toLowerCase() !== "in progress"
+    || String(props[fieldProp(setup, "type")] ?? "").trim().toLowerCase() === "epic") return text;
+  const tree = app.trees.get(repo.id) ?? await loadTree(repo);
+  const sprint = await suggestSprints(repo, tree);
+  return withProps(text, workSprintProps(props, { setup, current: sprint?.now }));
+}
+
+/** The sprint property and current/next sprints; no current choice when dates overlap. */
 async function suggestSprints(repo, tree) {
   const setup = await loadTaskSetup(repo);
   const field = sprintField(setup);
@@ -1887,7 +2356,8 @@ async function suggestSprints(repo, tree) {
   const paths = [...tree.files.keys()].filter((p) => isSprintNote(setup, p));
   if (!paths.length) return null;
   const list = sprints(await baseNotes(repo, tree, paths), isoDate());
-  return { prop: field.prop, now: list.find((s) => s.when === "now") ?? null, next: list.find((s) => s.when === "next") ?? null };
+  const active = list.filter((s) => s.when === "now");
+  return { prop: field.prop, now: active.length === 1 ? active[0] : null, next: list.find((s) => s.when === "next") ?? null };
 }
 
 /**
@@ -1920,7 +2390,10 @@ function loadQuestions(repo, who, login) {
     const load = baseNotes(repo, tree, [...tree.files.keys()].filter(isTaskPath)).then(async (notes) => {
       const tasks = questionTasks(notes, who, login);
       // Only the tasks with a question are read whole, to see whether an answer is written on them yet.
-      const answers = await taskAnswers(repo, tree, tasks.map((t) => t.path)).catch(() => new Map());
+      const inboxes = await loadInboxNotes(repo);
+      const person = vaultPeople(inboxes).find((p) => foldName(p.name) === foldName(who) && (!login || p.login.toLowerCase() === login.toLowerCase()));
+      const agent = vaultAgents(inboxes).find((a) => a.path === person?.path)?.login || "";
+      const answers = await taskAnswers(repo, tree, tasks.map((t) => t.path), { login: person?.login || login, agent }).catch(() => new Map());
       return tasks.map((t) => ({ ...t, answer: answers.get(t.path) ?? "" }));
     });
     questionLoads.set(key, load);
@@ -1957,30 +2430,42 @@ function assigneeList(repo, id) {
   loadCollaborators(repo).then((known) => { collaborators = known; draw(); });
   return list;
 }
-function loadPeople(repo) {
+/** The vault's inbox notes, read once per tree version: the people and their agents come from them. */
+function loadInboxNotes(repo) {
   const tree = app.trees.get(repo.id);
   if (!tree) return Promise.resolve([]);
   const key = `${repo.id}:${tree.version}`;
   if (!peopleLoads.has(key)) {
     for (const k of peopleLoads.keys()) if (k.startsWith(`${repo.id}:`)) peopleLoads.delete(k);
     const paths = inboxCandidates([...tree.files.keys()], repo.inbox, repo.inboxes || "");
-    const load = paths.length ? baseNotes(repo, tree, paths).then(vaultPeople) : Promise.resolve([]);
+    const load = paths.length ? baseNotes(repo, tree, paths) : Promise.resolve([]);
     peopleLoads.set(key, load);
     load.catch(() => peopleLoads.delete(key));
   }
   return peopleLoads.get(key);
 }
+function loadPeople(repo) {
+  return loadInboxNotes(repo).then(vaultPeople);
+}
+/** Everyone `@` can mention: the people, then their agents (`agent_mention`). Not for assignees. */
+function loadMentionable(repo) {
+  return loadInboxNotes(repo).then((notes) => [...vaultPeople(notes), ...vaultAgents(notes)]);
+}
 
-/** Each `@login` of a person with an inbox becomes a link to that inbox; any other stays plain text. */
+/**
+ * Each `@login` of a person with an inbox becomes a link to that inbox, and each `@name` of their agent
+ * (`agent_mention`) a link to the same inbox, which the agent sorts; any other stays plain text.
+ */
 function fillMentions(root, repo) {
   const spans = [...root.querySelectorAll("span.mention")];
   if (!spans.length) return;
-  loadPeople(repo).then((people) => {
+  loadMentionable(repo).then((people) => {
     const byLogin = new Map(people.map((p) => [p.login.toLowerCase(), p]));
     for (const span of spans) {
       const p = byLogin.get(String(span.dataset.login).toLowerCase());
       if (!p || !span.isConnected) continue;
-      span.replaceWith(h("a", { class: "mention", href: hrefFor(repo, p.path), title: `${p.name}'s inbox` }, `@${span.dataset.login}`));
+      const title = p.agent ? `${p.name}: it finds this when it sorts ${p.owner}'s inbox` : `${p.name}'s inbox`;
+      span.replaceWith(h("a", { class: p.agent ? "mention agent" : "mention", href: hrefFor(repo, p.path), title }, `@${span.dataset.login}`));
     }
   }, () => {});
 }
@@ -2096,6 +2581,7 @@ function fillNewTasks(root, f) {
       const links = (draft.files ?? []).filter((file) => input.value.includes(file.link)).map((file) => file.link);
       attachments.innerHTML = sanitize(md.renderInline(links.join(" "), linkEnv(f.repo, f.path)));
       fillImages(attachments, f.repo, f.path);
+      fillMedia(attachments, f.repo);
       status.textContent = draft.upload ? "Uploading attachment…" : draft.error || "";
       status.setAttribute("role", draft.error ? "alert" : "status");
     };
@@ -2203,7 +2689,7 @@ function fillComments(root, f) {
     const suggested = commentReply(lines.slice(start + 1, close).join("\n"), login);
     const old = previous[index];
     const field = old?.field ?? h("div", { class: "input comment-input" });
-    const view = old?.view ?? createCommentEditor(field, suggested, () => loadPeople(f.repo));
+    const view = old?.view ?? createCommentEditor(field, suggested, () => loadMentionable(f.repo));
     if (old && view.state.doc.toString() === old.suggested) setEditorText(view, suggested);
     if (view.hasFocus) focused = view;
     f.commentEditors.push({ field, view, suggested });
@@ -2336,7 +2822,7 @@ function fillInboxOverview(root, f) {
       && overviewPrefs().repo === f.repo.id && overviewPrefs().path === f.path;
     loadOverviewModule().then((mod) => {
       if (!current()) return;
-      mod.mountOverview(el, options, { h, fill, icon, current, repos: () => app.repos, href: hrefFor,
+      mod.mountOverview(el, options, { h, fill, icon, current, repos: () => app.repos, href: hrefFor, reviewSummary,
         read: readOverviewSource,
         prune: (keys) => {
           const kept = store.get("inboxOverviewSourceSettings", {});
@@ -2472,11 +2958,86 @@ async function loadAssignments(repo, name, login) {
   return assignmentTasks(entry.notes ?? [], setup, { name, login });
 }
 
-async function loadReviews(repo, name, login, statuses) {
+async function loadReviews(repo, name, login, statuses, withSummary = false) {
   const setup = await loadTaskSetup(repo);
   const entry = taskNotes(repo, setup);
   await entry.load;
-  return reviewTasks(entry.notes ?? [], setup, { name, login }, statuses);
+  const reviews = reviewTasks(entry.notes ?? [], setup, { name, login }, statuses);
+  const tree = app.trees.get(repo.id);
+  if (!withSummary || !reviews.length || !tree) return reviews;
+  const byPath = await readTaskReviews(repo, tree, reviews.map((t) => t.path));
+  return reviews.map((t) => ({ ...t, review: byPath.get(t.path) ?? null }));
+}
+
+/** Close a reviewed task from its row, refusing stale rows and concurrent saves. */
+async function finishReview(repo, task, identity, statuses, button) {
+  if (!canWrite(repo) || !usable(repo)) return;
+  button.disabled = true;
+  try {
+    const setup = await loadTaskSetup(repo);
+    const done = finishedTaskStatus(setup);
+    if (!await confirmDialog(`Mark ${task.id || shownName(task.path)} as Done?`,
+      `Its status becomes ${done}. This saves the task to ${savedOn(repo)}.`, "Mark as Done")) return;
+    const { text, sha } = await gh.readText(repo, fullPath(repo, task.path), { fresh: true });
+    const props = noteProps(text);
+    const entries = reviewDoneProps({ path: task.path, props }, setup, identity, statuses);
+    if (!canWrite(repo) || !usable(repo) || !task.sha || sha !== task.sha || !entries) {
+      toast(`${shownName(task.path)} changed since this review was shown. Reload it first.`, "error");
+      return;
+    }
+    const next = setProps(text, entries);
+    if (!next) throw Error("The task has no properties to change.");
+    const res = await gh.writeText(repo, fullPath(repo, task.path), next, sha,
+      `${task.id ? task.id + ": " : ""}marked as ${done} from ${APP_NAME}`);
+    wroteCommit(repo, res);
+    baseCache("baseProps", repo)[res.sha] = noteProps(next);
+    treeChanged(repo, task.path, res.sha);
+    checkInboxDot(repo);
+    if (app.file?.repo === repo && app.file.dom?.preview.isConnected) {
+      const scroll = $("#main").scrollTop;
+      renderPreview();
+      $("#main").scrollTop = scroll;
+    }
+    toast(`${task.id || shownName(task.path)} marked as Done`, "ok");
+  } catch (e) {
+    toast(e.isConflict ? `${shownName(task.path)} changed before it could be saved. Reload it first.` : `Not changed: ${e.message}`, "error");
+  } finally {
+    if (button.isConnected) button.disabled = false;
+  }
+}
+
+/** Each task's review summary (`taskReview`), from its whole text: cached by blob sha, like `taskAssets`. */
+async function readTaskReviews(repo, tree, paths) {
+  const cache = baseCache("taskReview", repo);
+  const missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
+  if (missing.length) {
+    for (const [p, text] of await readNotes(repo, tree, missing)) cache[tree.files.get(p)] = taskReview(text);
+    const live = new Set(tree.files.values());
+    keepBaseCache("taskReview", repo, (sha) => live.has(sha));
+  }
+  return new Map(paths.filter((p) => Object.hasOwn(cache, tree.files.get(p))).map((p) => [p, cache[tree.files.get(p)]]));
+}
+
+/** How many lines of each review list a For review row shows; the rest are on the task. */
+const REVIEW_SHOWN = 3;
+
+/**
+ * A For review row's summary: what changed and what to test, from the task's ```review block (`taskReview`),
+ * the first few lines of each, and a link to the task for the rest. A task without the block says its summary is
+ * missing (older tasks have none), never a made-up one. Also used by the inbox overview.
+ */
+function reviewSummary(review, href) {
+  if (!review || (!review.changed.length && !review.test.length)) {
+    return h("span", { class: "attention-text review-missing" },
+      review ? "Its review summary is empty: " : "No review summary on this task: ", h("a", { href }, "open the task"), " and read its work history.");
+  }
+  const part = (label, items) => h("div", { class: "review-part" }, h("strong", {}, label),
+    items.length
+      ? h("ul", {}, items.slice(0, REVIEW_SHOWN).map((t) => h("li", {}, t)),
+        items.length > REVIEW_SHOWN ? h("li", { class: "muted" }, `and ${items.length - REVIEW_SHOWN} more on the task`) : null)
+      : h("span", { class: "muted" }, " Not written yet."));
+  return h("div", { class: "attention-text review-summary" },
+    part("What changed", review.changed), part("What to test", review.test), h("a", { href, class: "review-more" }, "Full details on the task"));
 }
 
 const ATTENTION_TITLES = { both: ["Needs your attention", "info"], questions: ["Questions for you", "question"], mentions: ["Mentions of you", "info"], assignments: ["Assigned to you", "check"], reviews: ["For review", "check"] };
@@ -2531,7 +3092,7 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
     !seen && canMark ? h("button", { class: "btn small ghost attention-seen-btn", type: "button", title: "Mark it as seen: it folds under Seen, and the Inbox dot stops counting it", onclick: () => markSeen([m]) }, icon("check"), "Seen") : null,
     h("span", { class: "attention-text" }, m.text));
   Promise.all([
-    askR ? loadReviews(repo, owner, login, reviewStatuses) : [],
+    askR ? loadReviews(repo, owner, login, reviewStatuses, true) : [],
     askQ && hasTasks ? loadQuestions(repo, owner, login) : [],
     askM ? loadMentions(repo, login) : { found: [], read: 0 },
     askA ? loadAssignments(repo, owner, login) : [],
@@ -2544,18 +3105,25 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
     const asked = questions.filter((t) => !t.answer), answered = questions.filter((t) => t.answer);
     const ms = sortMentions(found, seenNow);
     const assigned = sortAssignments(assignments.filter((t) => !reviewPaths.has(t.path)), note && noteProps(note.text)[SEEN_ASSIGNMENTS]);
+    const visible = shownSeen({ mentions: ms.seen, assignments: assigned.seen }, note && noteProps(note.text)[SEEN_RESOLVED]);
     head.textContent = [
       askR ? `${reviews.length} for review · ${reviewStatuses.join(", ")}` : wantR ? "Add owner or login to show reviews" : "",
       askQ ? `${asked.length} question${asked.length === 1 ? "" : "s"} for ${owner} · Answer on the task` + (answered.length ? `, ${answered.length} answered` : "") : wantQ ? "No owner: line, so no questions" : "",
-      askM ? `${ms.open.length} new mention${ms.open.length === 1 ? "" : "s"} of @${login} in ${read} notes` + (ms.seen.length ? `, ${ms.seen.length} seen` : "") + (ms.answered.length ? `, ${ms.answered.length} answered` : "") : wantM ? "No login: line, so no mentions" : "",
+      askM ? `${ms.open.length} new mention${ms.open.length === 1 ? "" : "s"} of @${login} in ${read} notes` + (visible.mentions.length ? `, ${visible.mentions.length} seen` : "") + (ms.answered.length ? `, ${ms.answered.length} answered` : "") : wantM ? "No login: line, so no mentions" : "",
       askA ? assigned.open.length + " new assignment" + (assigned.open.length === 1 ? "" : "s") : "",
       showSet ? "" : "Questions and mentions (the block sets no show)",
     ].filter(Boolean).join(" · ");
     if (canMark && ms.open.length + assigned.open.length > 1) head.after(h("button", { class: "btn small ghost attention-all", type: "button", title: "Mark every new assignment and mention as seen", onclick: () => markSeen(ms.open, assigned.open) }, icon("check"), "All seen"));
-    const reviewRow = (t) => h("li", { class: "attention-review" }, kind("review"),
-      h("a", { href: hrefFor(repo, t.path), class: "suggest-name" }, t.id ? h("span", { class: "muted" }, `${t.id} `) : null, shownName(t.path)),
-      h("span", { class: "chip" }, t.status), h("a", { href: hrefFor(repo, t.path), class: "btn small" }, "Review"),
-      h("span", { class: "attention-text" }, tasks.find((q) => q.path === t.path)?.question || "Test, then close or request changes on the task."));
+    const reviewRow = (t) => {
+      const expectedSha = tree.files.get(t.path);
+      return h("li", { class: "attention-review" }, kind("review"),
+        h("a", { href: hrefFor(repo, t.path), class: "suggest-name" }, t.id ? h("span", { class: "muted" }, `${t.id} `) : null, shownName(t.path)),
+        h("span", { class: "chip" }, t.status),
+        canWrite(repo) && usable(repo) ? h("button", { class: "btn small review-done", type: "button",
+          onclick: (event) => finishReview(repo, { ...t, sha: expectedSha }, { name: owner, login }, reviewStatuses, event.currentTarget) }, "Mark as Done") : null,
+        tasks.find((q) => q.path === t.path)?.question ? h("span", { class: "attention-text" }, tasks.find((q) => q.path === t.path).question) : null,
+        reviewSummary(t.review, hrefFor(repo, t.path)));
+    };
     const rows = [
       reviews.length && show.length > 1 ? h("li", { class: "attention-section" }, h("strong", {}, "For review")) : null,
       ...reviews.map(reviewRow), ...asked.map(questionRow),
@@ -2563,8 +3131,12 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
     ].filter(Boolean);
     if (!rows.length) rows.push(h("li", { class: "muted" }, "Nothing waits on you."));
     if (answered.length) rows.push(h("li", { class: "attention-answered" }, h("details", {}, h("summary", { class: "muted", title: "Your answers are on these tasks. Each leaves the list once the agent acts on it." }, `Answered, waiting for the agent (${answered.length})`), h("ol", { class: "attention-list" }, answered.map(questionRow)))));
-    const seenRows = [...assigned.seen.map((t) => assignmentRow(t, true)), ...ms.seen.map((m) => mentionRow(m, true))];
-    if (seenRows.length) rows.push(h("li", { class: "attention-seen" }, h("details", {}, h("summary", { class: "muted" }, `Seen (${seenRows.length})`), h("ol", { class: "attention-list" }, seenRows))));
+    const seenRows = [...visible.assignments.map((t) => assignmentRow(t, true)), ...visible.mentions.map((m) => mentionRow(m, true))];
+    // Resolve all takes them all out of the fold, as other apps resolve a thread; they stay seen, so they never come back as new.
+    const resolve = canMark ? h("button", { class: "btn small ghost attention-resolve", type: "button",
+      title: "Mark every seen item as resolved: it leaves this list and doesn't come back as new",
+      onclick: () => resolveInboxSeen(note, askM ? allFound : null, askA ? allAssignments : null) }, icon("check"), "Resolve all") : null;
+    if (seenRows.length) rows.push(h("li", { class: "attention-seen" }, h("details", {}, h("summary", { class: "muted" }, `Seen (${seenRows.length})`), resolve, h("ol", { class: "attention-list" }, seenRows))));
     list.replaceChildren(...rows);
   }, () => list.replaceChildren(h("li", { class: "muted" }, "The notes couldn't be read.")));
   return box;
@@ -2575,11 +3147,30 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
  */
 function markInboxSeen(f, mentions, found, assignments, allAssignments) {
   if (app.file !== f || (!mentions.length && !assignments.length)) return;
-  const was = f.dirty;
   const props = noteProps(f.text);
   const entries = [];
   if (mentions.length) entries.push([SEEN_MENTIONS, withSeenMentions(props[SEEN_MENTIONS], mentions, found)]);
   if (assignments.length) entries.push([SEEN_ASSIGNMENTS, withSeenAssignments(props[SEEN_ASSIGNMENTS], assignments, allAssignments)]);
+  // The seen lists drop what's gone; the resolved list follows them.
+  if (props[SEEN_RESOLVED] != null) {
+    const now = Object.fromEntries(entries);
+    entries.push([SEEN_RESOLVED, keptResolved(props[SEEN_RESOLVED], now[SEEN_MENTIONS] ?? props[SEEN_MENTIONS], now[SEEN_ASSIGNMENTS] ?? props[SEEN_ASSIGNMENTS])]);
+  }
+  writeInboxProps(f, entries, "Marked as seen: Save to keep it");
+}
+
+/**
+ * **Resolve all**: every seen item is resolved and leaves the Seen fold for good, in one commit (or with the existing draft). The seen
+ * lists of the kinds the box read keep only what still exists; `found` or `tasks` is null for a kind it didn't read.
+ */
+function resolveInboxSeen(f, found, tasks) {
+  if (app.file !== f) return;
+  writeInboxProps(f, resolveAllSeen(noteProps(f.text), { found, tasks }), "Resolved: Save to keep it");
+}
+
+/** Writes properties into the open inbox and saves it, or keeps them with its unsaved changes and says so. */
+function writeInboxProps(f, entries, unsaved) {
+  const was = f.dirty;
   const next = setProps(f.text, entries);
   if (!next || next === f.text) return;
   f.text = next;
@@ -2589,7 +3180,7 @@ function markInboxSeen(f, mentions, found, assignments, allAssignments) {
   renderPreview();
   $("#main").scrollTop = scroll;
   if (!was) save();
-  else toast("Marked as seen: Save to keep it", "info");
+  else toast(unsaved, "info");
 }
 
 /** How the box's head says each sprint choice. */
@@ -2753,12 +3344,29 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
 }
 
 /**
+ * What the Claim dialog adds when the task's planned assets are occupied by other tasks in progress: who has which,
+ * so the person (or their agent) can check before starting. A warning only: nothing is locked. "" when there's none.
+ */
+function claimWarning(repo, path) {
+  const setup = taskSetupOf(repo);
+  const all = setup ? taskAssetsOf(repo, setup).tasks : null;
+  const me = all?.find((t) => t.path === path);
+  const conflicts = me ? assetConflicts(me, all, setup) : [];
+  if (!conflicts.length) return "";
+  const said = (t) => `${String(t.props.id ?? "").trim() || shownName(t.path)} (${t.props.status ?? ""}, ${t.props.assignee ?? ""})`;
+  const lines = conflicts.slice(0, 3).map((c) => `${c.asset.path}${c.asset.folder ? "/" : ""}: ${c.tasks.map(said).join(", ")}`);
+  return ` Careful: other tasks in progress plan to change the same ${conflicts.length === 1 ? "asset" : "assets"}. ${lines.join("; ")}`
+    + `${conflicts.length > 3 ? `; and ${conflicts.length - 3} more` : ""}.`;
+}
+
+/**
  * Claims a task for `who`: one commit that sets its status and assignee, unless someone took it first.
  * `move` ({ prop, name }) also puts it in that sprint, in the same commit.
  */
 async function claimSuggested(repo, path, who, button, move = null, waitDays = 7) {
   if (!await confirmDialog(`Claim ${shownName(path)}?`,
-    `Its status becomes In Progress and its assignee ${who}${move ? `, and it moves into ${move.name}` : ""}. This saves the task to ${savedOn(repo)}.`, "Claim")) return;
+    `Its status becomes In Progress and its assignee ${who}${move ? `, and it moves into ${move.name}` : ""}. Active work joins the current sprint when one exists. This saves the task to ${savedOn(repo)}.`
+      + claimWarning(repo, path), "Claim")) return;
   button.disabled = true;
   try {
     const { text, sha } = await gh.readText(repo, fullPath(repo, path));
@@ -2766,7 +3374,7 @@ async function claimSuggested(repo, path, who, button, move = null, waitDays = 7
     const taken = String(now.assignee ?? "").trim();
     const eligible = suggestTasks([returnFromWaiting({ path, props: now }, waitDays)]).length > 0;
     const extra = move ? [[move.prop, `[[${move.name}]]`]] : [];
-    const next = eligible ? claimTask(text, who, [...extra, ...clearWaitingDate(now), ...assignmentEdits(who)]) : null;
+    const next = eligible ? await withWorkSprint(repo, path, claimTask(text, who, [...extra, ...clearWaitingDate(now), ...assignmentEdits(who)])) : null;
     // What was just read or written is known, so the list needn't read the task again.
     const known = baseCache("baseProps", repo);
     if (!next) {
@@ -2818,7 +3426,7 @@ async function changeTask(repo, path, key, value, picker, { said = "", also = ()
     const now = noteProps(text);
     const known = baseCache("baseProps", repo);
     const changed = allow && !allow(now);
-    const next = !changed && setProps(text, [[key, value], ...also(now)]);
+    const next = !changed && await withWorkSprint(repo, path, setProps(text, [[key, value], ...also(now)]));
     if (!next || next === toLf(text)) {
       known[sha] = now;
       treeChanged(repo, path, sha);
@@ -2848,8 +3456,8 @@ function decorate(root, repo, fromPath) {
   for (const a of root.querySelectorAll('a[href^="http"]')) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
   fillLinks(root, repo, fromPath);
   fillImages(root, repo, fromPath);
+  fillMedia(root, repo);
   fillDiagrams(root);
-  fillFolds(root, fromPath);
   fillMentions(root, repo);
 }
 
@@ -2866,10 +3474,17 @@ function fillLinks(root, repo, fromPath) {
   }
 }
 
-// ---- folding a list's subpoints ----
+// ---- folding headings, blocks and list subpoints ----
 
-/** The folded list items of the open note, by `listItemKey`: kept while it's open, so a redraw keeps them; never saved. */
-const foldsOf = (f) => (f.folds ||= new Set());
+/** Fold state stays on this device, scoped to a repo and note. */
+function foldsOf(repo, path) {
+  const saved = store.get(`folds:${repo.id}:${path}`, []);
+  return new Set(Array.isArray(saved) ? saved.filter((x) => typeof x === "string") : []);
+}
+
+function saveFolds(repo, path, folds) {
+  store.set(`folds:${repo.id}:${path}`, [...folds]);
+}
 
 /** A list item's own text (without its subpoints) and the page it's from: what a fold is remembered by, so typing above it doesn't move it. */
 function listItemKey(li, fromPath) {
@@ -2883,12 +3498,81 @@ function listItemKey(li, fromPath) {
  * the view: the note's text stays as it is. A bullet's arrow takes the bullet's place; a numbered or task
  * item's sits at the start of its line.
  */
-function fillFolds(root, fromPath) {
-  const f = app.file;
+function fillFolds(root, repo, fromPath) {
+  const folds = foldsOf(repo, fromPath);
+  const headings = [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")];
+  const headingCounts = new Map();
+  const headingRows = headings.map((heading) => {
+    const level = Number(heading.tagName.slice(1));
+    const text = heading.dataset.heading || heading.textContent.trim();
+    const name = `${level}:${text}`;
+    const occurrence = headingCounts.get(name) || 0;
+    headingCounts.set(name, occurrence + 1);
+    const hidden = [];
+    for (let node = heading.nextElementSibling; node && !( /^H[1-6]$/.test(node.tagName) && Number(node.tagName.slice(1)) <= level); node = node.nextElementSibling) hidden.push(node);
+    return { heading, level, text, key: `heading:${name}:${occurrence}`, hidden };
+  });
+  const blockSelector = ".note-section, .board-block, .task-board, .top-tasks-block, .newtasks, .attention-block, .attention, .inbox-overview-block, .ai-time-block, .ai-time-chart, .occupied-block, .occupied, .assets, .local-only-block, .page-list-block, .page-list, .base-block, .app-block, .subtasks, .sprint-box, .note-rating, .mermaid-diagram, .callout, pre, .base-view";
+  const blocks = [...root.querySelectorAll(blockSelector)].filter((el) => !el.parentElement.closest(blockSelector));
+  const blockCounts = new Map();
+  const blockRows = blocks.map((block) => {
+    const type = [...block.classList].sort().join(".") || block.tagName.toLowerCase();
+    const occurrence = blockCounts.get(type) || 0;
+    blockCounts.set(type, occurrence + 1);
+    return { block, key: `block:${type}:${occurrence}` };
+  });
+  const buttonFor = (key, label, count, apply) => {
+    const badge = h("span", { class: "fold-count", "aria-hidden": "true" });
+    const button = h("button", { type: "button", class: "fold fold-part" }, icon("chevron"), badge);
+    const show = (folded) => {
+      button.setAttribute("aria-expanded", String(!folded));
+      button.setAttribute("aria-label", folded ? `Show ${label} (${count} ${count === 1 ? "item" : "items"} hidden)` : `Fold ${label} (${count} ${count === 1 ? "item" : "items"})`);
+      button.title = button.getAttribute("aria-label");
+      badge.textContent = folded ? `${count} hidden` : "";
+      apply(folded);
+    };
+    button.showFoldState = show;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      const folded = !folds.has(key);
+      if (folded) folds.add(key); else folds.delete(key);
+      saveFolds(repo, fromPath, folds);
+      show(folded);
+      refreshHidden();
+    });
+    show(folds.has(key));
+    return button;
+  };
+  for (const row of headingRows) {
+    row.heading.classList.add("has-fold");
+    row.heading.prepend(buttonFor(row.key, `section ${row.text}`, row.hidden.length, (folded) => row.heading.classList.toggle("folded", folded)));
+  }
+  for (const row of blockRows) {
+    if (row.block.tagName === "DETAILS" && !folds.has(row.key) && !folds.has(`open:${row.key}`) && !row.block.open) folds.add(row.key);
+    const count = [...row.block.children].length;
+    row.block.classList.add("has-fold");
+    const button = buttonFor(row.key, "block", count, (folded) => {
+      row.block.classList.toggle("folded", folded);
+      if (row.block.tagName === "DETAILS") row.block.open = !folded;
+    });
+    if (row.block.tagName === "DETAILS" && row.block.querySelector(":scope > summary")) row.block.querySelector(":scope > summary").after(button);
+    else row.block.prepend(button);
+    if (row.block.tagName === "DETAILS") {
+      button.showFoldState(folds.has(row.key));
+      row.block.addEventListener("toggle", () => {
+        const folded = !row.block.open;
+        if (folded) { folds.add(row.key); folds.delete(`open:${row.key}`); }
+        else { folds.delete(row.key); folds.add(`open:${row.key}`); }
+        row.block.classList.toggle("folded", folded);
+        saveFolds(repo, fromPath, folds);
+        button.showFoldState(folded);
+        refreshHidden();
+      });
+    }
+  }
   for (const li of root.querySelectorAll("li")) {
     if (![...li.children].some((c) => c.tagName === "UL" || c.tagName === "OL") || li.querySelector(":scope > .fold, :scope > p > .fold")) continue;
     const key = listItemKey(li, fromPath);
-    const folds = f ? foldsOf(f) : new Set();
     const button = h("button", { type: "button", class: "fold" }, icon("chevron"));
     const show = (folded) => {
       li.classList.toggle("folded", folded);
@@ -2900,6 +3584,7 @@ function fillFolds(root, fromPath) {
       e.preventDefault();
       const folded = !li.classList.contains("folded");
       if (folded) folds.add(key); else folds.delete(key);
+      saveFolds(repo, fromPath, folds);
       show(folded);
     });
     li.classList.add("has-fold");
@@ -2911,6 +3596,11 @@ function fillFolds(root, fromPath) {
     if (box?.nextSibling?.nodeType === Node.TEXT_NODE) box.nextSibling.textContent = box.nextSibling.textContent.replace(/^\s+/, "");
     if (box) box.after(button); else line.prepend(button);
   }
+  function refreshHidden() {
+    root.querySelectorAll(".heading-fold-hidden").forEach((el) => el.classList.remove("heading-fold-hidden"));
+    for (const row of headingRows) if (folds.has(row.key)) row.hidden.forEach((el) => el.classList.add("heading-fold-hidden"));
+  }
+  refreshHidden();
 }
 
 // ---- Mermaid diagrams: ```mermaid blocks ----
@@ -2963,7 +3653,7 @@ function fillDiagrams(root) {
 }
 
 /** The front matter as a Properties box; `skip` (lower-case keys) leaves out what a task's form already shows. */
-function propertiesBox(raw, env, skip = null) {
+function propertiesBox(raw, env, skip = null, repo = null) {
   let data;
   try { data = yamlLoad(raw); } catch { return h("pre", { class: "props-raw" }, raw); }
   if (!data || typeof data !== "object" || Array.isArray(data)) return h("pre", { class: "props-raw" }, raw);
@@ -2971,6 +3661,11 @@ function propertiesBox(raw, env, skip = null) {
   const entries = Object.entries(data).filter(([key]) => !skip?.has(key.toLowerCase()));
   if (!entries.length) return "";
   const cells = entries.flatMap(([key, value]) => {
+    // Tags are chips that open the Find page with that tag.
+    if (repo && ["tags", "tag"].includes(key.toLowerCase())) {
+      const tags = noteTags({ tags: value });
+      if (tags.length) return [h("div", { class: "prop-key" }, key), h("div", { class: "prop-vals" }, tags.map((t) => tagChip(repo, t)))];
+    }
     const vals = h("div", { class: "prop-vals" });
     vals.innerHTML = sanitize((Array.isArray(value) ? value : [value]).filter((v) => v !== "" && v != null)
       .map((v) => `<span class="prop-val">${md.renderInline(show(v), env)}</span>`).join(""));
@@ -2986,7 +3681,8 @@ const blobUrls = new Map();
 function blobUrl(repo, sha, path = "") {
   const key = `${repo.id}:${sha}`;
   // GitHub sends the bytes untyped; browsers guess PNG or JPEG, but draw an SVG (or show a PDF) only when it says it is one.
-  const type = /\.svg$/i.test(path) ? "image/svg+xml" : /\.pdf$/i.test(path) ? "application/pdf" : "";
+  // Audio and video need their type too, or some browsers won't play them.
+  const type = /\.svg$/i.test(path) ? "image/svg+xml" : /\.pdf$/i.test(path) ? "application/pdf" : mediaType(path);
   const typed = (b) => (type ? new Blob([b], { type }) : b);
   if (!blobUrls.has(key)) {
     blobUrls.set(key, gh.readBlob(repo, sha).then((b) => URL.createObjectURL(typed(b)), (e) => { blobUrls.delete(key); throw e; }));
@@ -3016,9 +3712,98 @@ function fillImages(root, repo, fromPath) {
     try { rel = decodeURIComponent(src); } catch { rel = src; }
     const dir = fromPath.slice(0, fromPath.lastIndexOf("/") + 1);
     const path = tree.index.has(dir + rel) ? tree.index.resolve(dir + rel) : tree.index.resolve(rel, fromPath);
+    // ![](Attachments/lesson.mp3): a player, as for ![[lesson.mp3]].
+    if (isMediaPath(rel)) { img.replaceWith(mediaPlayer(repo, path, mediaKind(rel), img.alt || rel)); continue; }
     img.removeAttribute("src");
     show(img, path, img.parentElement);
   }
+}
+
+// ---- audio and video: ![[lesson.mp3]] and ![[clip.mp4]] ----
+
+const SPEEDS = [0.5, 0.75, 0.9, 1, 1.25, 1.5, 2];
+const SKIP_SECONDS = 5;
+
+/** Puts a player where each audio or video embed is. */
+function fillMedia(root, repo) {
+  for (const el of root.querySelectorAll(".embed-media")) {
+    if (el.firstChild) continue;
+    el.append(mediaPlayer(repo, el.dataset.path, el.dataset.kind, el.dataset.alt));
+  }
+}
+
+/**
+ * A small player for an audio or video file in the vault: the browser's own controls (play, pause, the time bar,
+ * the volume), and what helps when learning from a recording: 5 seconds back or on, the speed (remembered on this
+ * device) and Repeat. The file is fetched with the token, like an image, when the player comes into view. If the
+ * browser can't play it (a codec it lacks), a line says so and Download stays.
+ */
+function mediaPlayer(repo, path, kind, label) {
+  label ||= baseName(path || "");
+  const sha = path && app.trees.get(repo.id)?.files.get(path);
+  const box = h("span", { class: `player player-${kind}`, role: "group", "aria-label": `${kind === "video" ? "Video" : "Audio"}: ${label}` });
+  if (!sha) {
+    box.classList.add("missing");
+    box.append(`Missing ${kind}: ${label}`);
+    return box;
+  }
+  const media = h(kind, { controls: true, preload: "metadata", playsinline: kind === "video", title: label });
+  const note = h("span", { class: "player-note", role: "status" });
+  const setRate = (rate) => { media.defaultPlaybackRate = rate; media.playbackRate = rate; };
+  const speed = Number(store.get("mediaSpeed", 1));
+  const speedPick = h("select", { class: "player-speed", title: "Speed", "aria-label": "Speed" },
+    SPEEDS.map((s) => h("option", { value: String(s), selected: s === speed }, `${s}×`)));
+  speedPick.addEventListener("change", () => {
+    const rate = Number(speedPick.value) || 1;
+    setRate(rate);
+    store.set("mediaSpeed", rate);
+  });
+  media.addEventListener("loadedmetadata", () => setRate(Number(speedPick.value) || 1));
+  media.addEventListener("error", () => {
+    if (!media.getAttribute("src")) return;
+    note.textContent = "This browser can't play this file. Download it to play it in another app.";
+  });
+  // One recording at a time: starting one pauses the others on the page.
+  media.addEventListener("play", () => {
+    for (const other of document.querySelectorAll(".player audio, .player video")) if (other !== media) other.pause();
+  });
+  const skip = (by) => {
+    if (!Number.isFinite(media.duration)) return;
+    media.currentTime = Math.min(Math.max(0, media.currentTime + by), media.duration);
+  };
+  const button = (text, title, onclick, extra = {}) =>
+    h("button", { type: "button", class: "btn small player-btn", title, "aria-label": title, onclick, ...extra }, text);
+  const repeat = button("Repeat", "Repeat: play it again and again", () => {
+    media.loop = !media.loop;
+    repeat.setAttribute("aria-pressed", String(media.loop));
+    repeat.classList.toggle("on", media.loop);
+  }, { "aria-pressed": "false" });
+  const download = h("a", { class: "btn small player-btn", download: baseName(path), "aria-disabled": "true",
+    title: `Download ${label}`, "aria-label": `Download ${label}` }, icon("download"));
+  const tools = h("span", { class: "player-tools" },
+    button(`−${SKIP_SECONDS} s`, `Back ${SKIP_SECONDS} seconds`, () => skip(-SKIP_SECONDS)),
+    button(`+${SKIP_SECONDS} s`, `On ${SKIP_SECONDS} seconds`, () => skip(SKIP_SECONDS)),
+    speedPick, repeat, download, h("span", { class: "player-name" }, label));
+  box.append(media, tools, note);
+  let loading = false;
+  const load = () => {
+    if (loading) return;
+    loading = true;
+    blobUrl(repo, sha, path).then((url) => {
+      media.src = url;
+      download.href = url;
+      download.removeAttribute("aria-disabled");
+    }, (e) => { note.textContent = `Couldn't load ${label}: ${e.message}`; });
+  };
+  if ("IntersectionObserver" in window) {
+    const watch = new IntersectionObserver((seen) => {
+      if (seen.some((entry) => entry.isIntersecting)) { watch.disconnect(); load(); }
+    }, { rootMargin: "300px" });
+    watch.observe(box);
+    // A keyboard user can reach it before it scrolls into view.
+    box.addEventListener("focusin", () => { watch.disconnect(); load(); }, { once: true });
+  } else load();
+  return box;
 }
 
 // ---- embedded pages: ![[Page]] and ![[Page#Heading]] ----
@@ -3165,13 +3950,14 @@ async function taskStates(repo, tree, paths) {
 }
 
 /** The answer written on each task (`taskAnswer`), from its whole text: cached by blob sha, like `taskStates`. */
-async function taskAnswers(repo, tree, paths) {
-  const cache = baseCache("taskAnswer", repo);
+async function taskAnswers(repo, tree, paths, identity) {
+  const cacheName = `taskAnswer2:${identity.login}:${identity.agent}`;
+  const cache = baseCache(cacheName, repo);
   const missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
   if (missing.length) {
-    for (const [p, text] of await readNotes(repo, tree, missing)) cache[tree.files.get(p)] = taskAnswer(text);
+    for (const [p, text] of await readNotes(repo, tree, missing)) cache[tree.files.get(p)] = taskAnswer(text, identity);
     const live = new Set(tree.files.values());
-    keepBaseCache("taskAnswer", repo, (sha) => live.has(sha));
+    keepBaseCache(cacheName, repo, (sha) => live.has(sha));
   }
   return new Map(paths.map((p) => [p, cache[tree.files.get(p)] ?? ""]));
 }
@@ -3552,14 +4338,131 @@ function updateLinkWarning() {
   const el = f.dom.linkWarn;
   if (f.kind !== "md" || (!f.dirty && app.mode !== "edit")) { el.hidden = true; return; }
   const tree = app.trees.get(f.repo.id);
-  const missing = [...new Set(findWikilinks(f.text).filter((l) => l.target && !tree.index.resolve(l.target, f.path)).map((l) => l.target))];
-  el.hidden = !missing.length;
-  if (missing.length) {
+  const local = localOnlyLinks(f.text, f.path, (t, from) => tree.index.resolve(t, from));
+  const missing = [...new Set(findWikilinks(f.text).filter((l) => l.target && !tree.index.resolve(l.target, f.path)
+    && !local.some((o) => o.raw === l.raw)).map((l) => l.target))];
+  el.hidden = !missing.length && !local.length;
+  if (missing.length || local.length) {
     fill(el, icon("warning"), h("span", { class: "text" },
-      `${missing.length === 1 ? "This link leads" : "These links lead"} to no page: `,
-      ...missing.flatMap((t, i) => [i ? ", " : "", h("b", {}, `[[${t}]]`)]),
-      f.repo.vault ? ". This repo's vault rules say every link must lead to a page." : "."));
+      missing.length ? [`${missing.length === 1 ? "This link leads" : "These links lead"} to no page: `,
+        ...missing.flatMap((t, i) => [i ? ", " : "", h("b", {}, `[[${t}]]`)]),
+        f.repo.vault ? ". This repo's vault rules say every link must lead to a page." : ". "] : [],
+      local.length ? [`${local.length === 1 ? "This link leads" : "These links lead"} into ${LOCAL_ONLY}, which stays on one device: `,
+        ...local.flatMap((l, i) => [i ? ", " : "", h("b", {}, l.raw), ` (line ${l.line} → ${l.target})`]),
+        ". Others get a link to nothing: link to a shared note instead, or move the note out of the folder."] : []));
   }
+}
+
+// ================================================================
+// Tags and star ratings, and the Find page
+// ================================================================
+
+/** A tag as a chip that opens the Find page with it. */
+const tagChip = (repo, tag, extra = null) => h("a", { class: "tag-chip", href: findHref(repo.id, { tags: [tag] }), title: `Find the notes tagged ${tag}` },
+  icon("tag"), tag, extra);
+
+/** Stars to look at (not to click): `n` of 5 filled; "Not rated" when there's no rating. */
+function starsShown(n) {
+  if (n == null) return h("span", { class: "stars-shown muted" }, "Not rated");
+  return h("span", { class: "stars-shown", role: "img", "aria-label": `${n} of ${RATING_MAX} stars`, title: `${n} of ${RATING_MAX} stars` },
+    Array.from({ length: RATING_MAX }, (_, i) => icon("star", i < n ? "on" : "")));
+}
+
+/**
+ * A note's stars (its `rating` property, 0 to 5), where its ```rating block is, in Read mode. A star sets the rating; the same one
+ * again takes it out, as does 0 when it's 0. Like ticking a checkbox, it changes the note, and Save keeps it.
+ * A read-only vault shows the stars without changing them. The arrow keys move between them.
+ */
+function ratingRow(f) {
+  const rating = noteRating(noteProps(f.text));
+  const writable = canWrite(f.repo);
+  const set = (n) => {
+    if (!writable || app.file !== f) return;
+    const next = withRating(f.text, n === rating ? null : n);
+    if (next === f.text) return;
+    f.text = next;
+    if (f.editor) setEditorText(f.editor, f.text);
+    updateDirty();
+    const scroll = $("#main").scrollTop;
+    renderPreview();
+    $("#main").scrollTop = scroll;
+    f.dom?.preview.querySelector(`.note-rating [data-stars="${n}"]`)?.focus();
+  };
+  const label = rating == null ? "Not rated" : `${rating} of ${RATING_MAX} stars`;
+  const choices = Array.from({ length: RATING_MAX + 1 }, (_, n) => h("button", {
+    type: "button", class: n === 0 ? "star-zero" : `star${rating != null && n <= rating ? " on" : ""}`, role: "radio",
+    "data-stars": String(n), "aria-checked": String(n === rating), disabled: !writable,
+    "aria-label": n === 0 ? "No stars" : `${n} ${n === 1 ? "star" : "stars"}`,
+    title: !writable ? label : n === rating ? "Take the rating out" : n === 0 ? "No stars" : `${n} of ${RATING_MAX} stars`,
+    onclick: () => set(n),
+  }, n === 0 ? "0" : icon("star")));
+  const row = h("div", { class: "note-rating", role: "radiogroup", "aria-label": `Rating: ${label}` },
+    choices, h("span", { class: "rating-text muted" }, label));
+  row.addEventListener("keydown", (e) => {
+    const i = choices.indexOf(document.activeElement);
+    const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (i < 0 || !step) return;
+    e.preventDefault();
+    choices[Math.max(0, Math.min(RATING_MAX, i + step))].focus();
+  });
+  return row;
+}
+
+/**
+ * The Find page: every tag in the vault (pick one or more: notes with all of them) and a minimum of stars (or not
+ * rated), with the notes that pass, the best rated first. The filter is in the address (`findHref`), so it can be
+ * linked, and Back undoes a click.
+ */
+function showFind(repo, params, nav) {
+  const filter = findParams(params);
+  app.pageTitle = "Find";
+  renderHeader();
+  const entry = notesWithProps(repo, "notes", (p) => /\.md$/i.test(p));
+  const draw = (notes) => {
+    if (nav !== app.nav) return;
+    if (!notes) return showProblem("Couldn't read the notes", "Their properties couldn't be read. Reload, and try again.");
+    const go = (next) => { location.hash = findHref(repo.id, { ...filter, ...next }); };
+    const picked = new Set(filter.tags.map(tagKey));
+    const counts = tagCounts(notes);
+    // A tag from a link that no note has (any more) still shows, picked, so it can be taken off.
+    for (const t of filter.tags) if (!counts.some((c) => tagKey(c.tag) === tagKey(t))) counts.push({ tag: t, count: 0 });
+    const tagButtons = counts.map(({ tag, count }) => {
+      const on = picked.has(tagKey(tag));
+      return h("button", {
+        type: "button", class: `tag-chip${on ? " on" : ""}`, "aria-pressed": String(on),
+        onclick: () => go({ tags: on ? filter.tags.filter((t) => tagKey(t) !== tagKey(tag)) : [...filter.tags, tag] }),
+      }, icon("tag"), tag, h("span", { class: "count" }, String(count)));
+    });
+    const starChoices = [[null, "Any"], [1, "1+"], [2, "2+"], [3, "3+"], [4, "4+"], [5, "5"], ["unrated", "Not rated"]];
+    const starButtons = starChoices.map(([value, label]) => h("button", {
+      type: "button", class: filter.stars === value ? "on" : "", "aria-pressed": String(filter.stars === value),
+      "aria-label": typeof value === "number" ? (value === 5 ? "5 stars" : `At least ${value} ${value === 1 ? "star" : "stars"}`) : label,
+      onclick: () => go({ stars: value }),
+    }, typeof value === "number" ? icon("star") : null, label));
+    const found = findNotes(notes, filter);
+    const filtered = filter.tags.length || filter.stars != null;
+    showMain(h("div", { class: "page find" },
+      h("div", { class: "page-head" }, h("h1", {}, icon("tag"), "Find"), h("span", { class: "muted" }, repo.label)),
+      h("section", { class: "find-filter" },
+        h("h2", {}, "Tags"),
+        counts.length
+          ? h("div", { class: "find-tags", role: "group", "aria-label": "Tags: pick one or more" }, tagButtons)
+          : h("p", { class: "muted" }, "No note has tags yet. Give a note a tags property, like tags: [vegan, quick]."),
+        h("h2", {}, "Stars"),
+        h("div", { class: "seg find-stars", role: "group", "aria-label": "Stars" }, starButtons)),
+      h("p", { class: "find-count", role: "status" }, `${found.length} ${found.length === 1 ? "note" : "notes"}`,
+        filtered ? [" · ", h("a", { href: findHref(repo.id) }, "Show all")] : null),
+      found.length
+        ? h("ul", { class: "find-results" }, found.map((n) => h("li", {},
+          h("a", { class: "find-name", href: hrefFor(repo, n.path) }, icon("file"), shownName(n.path)),
+          dirName(n.path) ? h("span", { class: "find-folder muted" }, dirName(n.path)) : null,
+          starsShown(n.rating),
+          n.tags.length ? h("span", { class: "find-note-tags" }, n.tags.map((t) => tagChip(repo, t))) : null)))
+        : h("p", { class: "muted" }, "No note matches. Take a tag off, or pick fewer stars.")));
+  };
+  if (entry.notes) return draw(entry.notes);
+  showMain(skeleton());
+  (entry.load ?? Promise.resolve()).then(() => draw(entry.notes));
 }
 
 // ================================================================
@@ -3663,10 +4566,10 @@ async function save() {
   if (!(f?.dirty || uploadable(f)) || app.saving || viewOnly(f.kind)) return;
   if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
   const before = f.text;
-  const text = toLf(before);
   app.saving = true;
   renderHeader();
   try {
+    const text = f.kind === "md" ? await withWorkSprint(f.repo, f.path, toLf(before)) : toLf(before);
     const res = await gh.writeText(f.repo, fullPath(f.repo, f.path), text, f.sha, `Edit ${f.path} from ${APP_NAME}`);
     wroteCommit(f.repo, res);
     if (app.file !== f) return;
@@ -4289,13 +5192,7 @@ function showWelcome(joining = null) {
     redirect(hrefFor(r));
   };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
-  showMain(h("div", { class: "welcome" },
-    h("img", { class: "logo", src: "icons/icon.svg", alt: "" }),
-    h("h1", {}, APP_NAME),
-    joining
-      ? h("p", { class: "lead" }, "You're invited to the notes in ", h("b", {}, joining.label), ` (${joining.owner}/${joining.repo}). They live on GitHub, and this page reads them from there.`)
-      : h("p", { class: "lead" }, "Your Markdown and CSV notes, kept in your own GitHub repo and opened on any device. Every save is a commit, so nothing is ever lost."),
-    h("div", { class: "card" },
+  const connectCard = h("div", { class: "card", id: "welcome-github", hidden: !joining },
       h("h2", {}, icon("key"), "Connect this device"),
       h("p", {}, joining
         ? "You need a GitHub account and a token that lets this page open the shared notes. You make the token once per device."
@@ -4303,14 +5200,53 @@ function showWelcome(joining = null) {
       joining ? guestSteps(joining) : tokenSteps(),
       h("div", { class: "inline-form" }, input, h("button", { class: "btn primary", onclick: go }, "Connect")),
       out,
-      h("p", { class: "fine" }, TOKEN_NOTE)),
-    joining ? null : h("div", { class: "card" },
-      h("h2", {}, icon("device"), "Or keep notes only on this device"),
-      h("p", {}, "No GitHub needed: the notes stay in a folder on this device (Chrome and Edge on a computer, Brave once it's turned on) or in this browser. They're not on your other devices, and you can connect GitHub later."),
-      h("button", { class: "btn", onclick: async () => {
-        const r = await addLocalVault();
-        if (r) redirect(hrefFor(r));
-      } }, icon("plus"), "Add a vault on this device"))));
+      h("p", { class: "fine" }, TOKEN_NOTE));
+  if (joining) {
+    return showMain(h("div", { class: "welcome" },
+      h("img", { class: "logo", src: "icons/icon.svg", alt: "" }),
+      h("h1", {}, APP_NAME),
+      h("p", { class: "lead" }, "You're invited to the notes in ", h("b", {}, joining.label), ` (${joining.owner}/${joining.repo}). They live on GitHub, and this page reads them from there.`),
+      connectCard));
+  }
+  // No invite: where the notes live is the first choice, and both ways are equal. GitHub's steps show only once picked.
+  const folders = canPickFolder();
+  const githubBtn = h("button", { class: "btn primary", type: "button", "data-choice": "github", "aria-expanded": "false", "aria-controls": "welcome-github", onclick: () => {
+    connectCard.hidden = false;
+    githubBtn.setAttribute("aria-expanded", "true");
+    githubBtn.classList.add("on");
+    connectCard.scrollIntoView({ block: "start", behavior: "smooth" });
+    input.focus({ preventScroll: true });
+  } }, icon("key"), "Connect GitHub");
+  showMain(h("div", { class: "welcome wide" },
+    h("img", { class: "logo", src: "icons/icon.svg", alt: "" }),
+    h("h1", {}, APP_NAME),
+    h("p", { class: "lead" }, "Your notes in plain Markdown, with links, tasks and a board. Where should they live?"),
+    h("div", { class: "welcome-choices" },
+      h("section", { class: "card choice" },
+        h("h2", {}, icon("device"), "On this device"),
+        h("p", {}, "No account and no token: start right away. Good for your own notes on one computer or phone."),
+        h("ul", { class: "choice-facts" },
+          folders
+            ? h("li", {}, "Kept in a folder you pick, as real files, or in this browser.")
+            : h("li", {}, "Kept in this browser. It's lost if the browser's data is cleared, so use ", h("b", {}, "Download a copy"), " now and then."),
+          h("li", {}, "Not on your other devices. You can connect GitHub later.")),
+        h("div", { class: "choice-actions" },
+          h("button", { class: "btn primary", type: "button", "data-choice": "device", onclick: async () => {
+            const r = await addLocalVault();
+            if (r) redirect(hrefFor(r));
+          } }, icon("plus"), "Start on this device"),
+          h("button", { class: "btn ghost small", type: "button", "data-choice": "restore", onclick: async () => {
+            const r = await addLocalVault({ startWith: "copy" });
+            if (r) redirect(hrefFor(r));
+          } }, icon("upload"), "Restore a copy you downloaded"))),
+      h("section", { class: "card choice" },
+        h("h2", {}, icon("folder"), "On GitHub"),
+        h("p", {}, "Your notes in your own GitHub repo (a private one is fine): on every device, shared with others if you like, and every save is a commit."),
+        h("ul", { class: "choice-facts" },
+          h("li", {}, "Needs a free GitHub account and a repo for the notes."),
+          h("li", {}, "You make a token once on each device: the steps are next.")),
+        githubBtn)),
+    connectCard));
 }
 
 // ================================================================
@@ -4386,6 +5322,12 @@ function renderLocalNote() {
     h("button", { class: "btn small", onclick: async () => { await upload(); reloadFromGitHub(); } }, icon("reload"), "Try again"));
   }
   const browser = r.local === "browser";
+  if (DOWNLOAD) {
+    return fill(el, h("span", {}, icon("device"), h("span", {}, h("b", {}, "Trying it out:"),
+      " these are example notes. Your changes stay in this browser and never go to GitHub. To keep your own notes, ",
+      h("a", { href: SETUP_URL, target: "_blank", rel: "noopener noreferrer" }, "set it up with GitHub"), ".")),
+    browser ? h("button", { class: "btn small", onclick: () => downloadCopy(r) }, icon("download"), "Download a copy") : null);
+  }
   fill(el, h("span", {}, icon("device"), h("span", {}, h("b", {}, "Only on this device:"), " not on GitHub, not on your other devices.",
     browser ? " Kept in this browser, so it's lost if the browser's data is cleared." : "")),
   browser ? h("button", { class: "btn small", onclick: () => downloadCopy(r) }, icon("download"), "Download a copy") : null);
@@ -4513,7 +5455,8 @@ function showLocalProblem(repo, e) {
  * opened as it is). Where the browser can't open folders (Firefox, Safari, phones) only a new vault kept in the
  * browser is offered, and the dialog says why. Resolves to the new repo, or null.
  */
-async function addLocalVault() {
+/** The dialog for a new vault on this device; `startWith` picks what it starts with ("empty", "example" or "copy"). */
+async function addLocalVault({ startWith = "empty" } = {}) {
   const folderOk = canPickFolder();
   let location = null; // where a new vault's folder is made
   let opened = null; // the folder opened as a vault
@@ -4534,8 +5477,34 @@ async function addLocalVault() {
     choice("local-keep", "folder", "In a folder on this device", "Real .md files your agent and other tools can read and change.", true),
     choice("local-keep", "browser", "In this browser", "No folder: lost if the browser's data is cleared, so download a copy now and then."));
   const start = h("div", { class: "choices" },
-    choice("local-start", "empty", "Empty", "One note to start from.", true),
-    choice("local-start", "example", "An example vault", "Try a set of notes you can edit and keep. Needs the connection this once."));
+    choice("local-start", "empty", "Empty", "One note to start from.", startWith === "empty"),
+    choice("local-start", "example", "An example vault", "Try a set of notes you can edit and keep. Needs the connection this once.", startWith === "example"),
+    choice("local-start", "copy", "A copy you downloaded", "A .zip from Download a copy, restored as a new vault. Nothing in it is sent anywhere.", startWith === "copy"));
+  // A copy to restore: read and checked as soon as it's picked, so the dialog can say what it holds before anything is written.
+  let copy = null;
+  const copyInput = h("input", { type: "file", accept: ".zip,application/zip", hidden: true, "aria-label": "Choose the copy" });
+  const copyText = h("span", { class: "picked" });
+  const copyHint = h("small", { class: "hint" });
+  const pickCopy = h("button", { class: "btn small", type: "button", onclick: () => copyInput.click() }, icon("upload"), "Choose the .zip");
+  copyInput.addEventListener("change", async () => {
+    const file = copyInput.files[0];
+    copyInput.value = "";
+    if (!file) return;
+    copy = null;
+    fill(copyText, h("span", { class: "muted" }, `Reading ${file.name}…`));
+    try {
+      if (file.size > ZIP_LIMITS.archive) throw new Error(`${file.name} is ${formatSize(file.size)}: copies up to ${formatSize(ZIP_LIMITS.archive)} can be restored.`);
+      const files = await readZip(new Uint8Array(await file.arrayBuffer()));
+      if (!files.length) throw new Error(`${file.name} has no files in it.`);
+      copy = { fileName: file.name, files, settings: restoredSettings(files), size: files.reduce((n, f) => n + f.bytes.length, 0) };
+      if (!named) name.value = nameFromZip(file.name);
+    } catch (e) {
+      fill(copyText, h("span", { class: "bad" }, e.message));
+      return void sync(false);
+    }
+    sync();
+  });
+  const copyField = h("div", { class: "field" }, h("span", {}, "The copy"), h("div", { class: "pick-line" }, pickCopy, copyInput, copyText), copyHint);
   const examplePicker = h("select", { class: "input", "aria-label": "Example vault" },
     EXAMPLE_VAULTS.map((example) => h("option", { value: example.key }, example.label)));
   const selectedExample = () => EXAMPLE_VAULTS.find((example) => example.key === examplePicker.value);
@@ -4555,12 +5524,12 @@ async function addLocalVault() {
   const openedField = h("div", { class: "field" }, h("span", {}, "Folder"), h("div", { class: "pick-line" }, pickOpened, openedText),
     h("small", { class: "hint" }, "Nothing is added to it. An empty folder starts with no notes."));
   const keepField = h("div", { class: "field" }, h("span", {}, "Where it's kept"), keep);
-  const startField = h("div", { class: "field" }, h("span", {}, "Start with"), start, examplePicker);
+  const startField = h("div", { class: "field" }, h("span", {}, "Start with"), start, examplePicker, copyField);
   const fine = h("p", { class: "fine" }, folderOk
     ? "The browser shows the app only the folder's name, not its whole path on the disk."
     : noFolderText("a new vault is kept in the browser. It's lost if the browser's data is cleared, so download a copy now and then (Settings, Download a copy)."));
   const problem = h("p", { class: "fine bad" });
-  function sync() {
+  function sync(showCopy = true) {
     const opening = folderOk && value(mode) === "open";
     const inFolder = folderOk && !opening && value(keep) === "folder";
     keepField.hidden = !folderOk || opening;
@@ -4568,7 +5537,15 @@ async function addLocalVault() {
     openedField.hidden = !opening;
     startField.hidden = opening;
     examplePicker.hidden = value(start) !== "example";
-    if (!opening && !named) name.value = examplePicker.hidden ? "My notes" : selectedExample().name;
+    copyField.hidden = value(start) !== "copy";
+    if (!opening && !named) name.value = !examplePicker.hidden ? selectedExample().name : !copyField.hidden && copy ? nameFromZip(copy.fileName) : "My notes";
+    if (showCopy) {
+      const into = inFolder ? (location ? `a new folder, ${cleanName(name.value) || "My notes"}, inside ${location.name}` : "a new folder, inside the location you pick") : "this browser";
+      fill(copyText, copy ? h("span", {}, icon("file"), " ", h("b", {}, copy.fileName), `: ${copy.files.length} ${copy.files.length === 1 ? "file" : "files"}, ${formatSize(copy.size)}`)
+        : h("span", { class: "muted" }, "No copy picked yet"));
+      copyHint.textContent = (copy ? `It becomes a new vault, ${name.value.trim() || "Restored notes"}, in ${into}. No other vault or file is changed.` : "Only zips made by Download a copy are read.")
+        + (folderOk ? " On a computer you can also unzip it and choose Open a folder as a vault." : "");
+    }
     fill(locationText, picked(location, "No location picked yet"));
     fill(openedText, picked(opened, "No folder picked yet"));
     fill(where, location ? `The vault is made as a new folder, ${cleanName(name.value) || "My notes"}, inside ${location.name}.` : "The vault is made as a new folder with its name, inside the location you pick.");
@@ -4583,6 +5560,8 @@ async function addLocalVault() {
   return modal({
     title: "Add a vault on this device",
     text: "Its notes stay only on this device: not on GitHub, not on your other devices. Save keeps them here, and nothing is sent anywhere.",
+    // Opened to restore a copy: its chooser is at the dialog's end, so it's brought into view.
+    onOpen: () => { if (startWith === "copy") pickCopy.focus(); },
     body: [folderOk ? h("div", { class: "field" }, h("span", {}, "What"), mode) : null,
       h("label", { class: "field" }, h("span", {}, "Name"), name), keepField, locationField, openedField, startField, fine, problem],
     buttons: [
@@ -4599,12 +5578,17 @@ async function addLocalVault() {
           return false;
         }
         let starter;
-        if (example) {
+        if (!opening && value(start) === "copy") {
+          if (!copy) { problem.textContent = "Choose the .zip to restore first."; return false; }
+          starter = { files: copy.files, settings: copy.settings };
+        } else if (example) {
           problem.textContent = "Getting the example notes…";
           try { starter = await fetchExample(example); }
           catch (e) { problem.textContent = e.message; return false; }
         }
+        const restoring = !opening && value(start) === "copy";
         let handle = null;
+        let madeFolder = false;
         if (opening) {
           if (!opened) { problem.textContent = "Pick the vault's folder first."; return false; }
           handle = opened;
@@ -4620,13 +5604,15 @@ async function addLocalVault() {
                 }
               }
             }
+            madeFolder = !there;
             handle = there || await place.getDirectoryHandle(folderName, { create: true });
           } catch (e) {
             problem.textContent = `The folder couldn't be made in ${location.name}: ${e?.message || e}`;
             return false;
           }
         }
-        problem.textContent = "Setting it up…";
+        problem.textContent = restoring ? `Restoring ${starter.files.length} files…` : "Setting it up…";
+        let made = null;
         try {
           const seed = opening ? [] : starter?.files ?? emptyVault(label, kind);
           let id = `local-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "vault"}`;
@@ -4635,13 +5621,27 @@ async function addLocalVault() {
             id, local: kind, owner: "", repo: "", branch: "", folder: "",
             home: "Home.md", inbox: "", inboxes: "", notes: "", template: "", vault: false, ...starter?.settings, label,
           };
+          made = r;
           const seeded = await local.create(r, { handle, seed });
+          // A copy goes only into an empty place: never mixed with files already there.
+          if (restoring && !seeded) {
+            made = null; // the files there aren't the restore's: they stay as they are
+            throw new Error("There are notes there already, so the copy wasn't restored. Pick another name or place.");
+          }
           if (opening || !seeded) Object.assign(r, { home: "", inbox: "", inboxes: "", notes: "", template: "", vault: false });
           app.repos.push(r);
           store.set("repos", app.repos);
           renderRepoPicker();
           return r;
         } catch (e) {
+          // Nothing half-made stays: a restore that failed leaves no vault, and no files it wrote.
+          if (restoring && made && !app.repos.includes(made)) {
+            if (made.local === "browser") await local.remove(made).catch(() => {});
+            else {
+              await local.remove(made).catch(() => {});
+              if (madeFolder) await place.removeEntry(folderName, { recursive: true }).catch(() => {});
+            }
+          }
           problem.textContent = e.message;
           return false;
         }
@@ -4981,11 +5981,23 @@ function showSettings(adding = false, tokenOwner = "") {
       showSettings();
     } }, icon("trash"), "Discard all drafts") : null);
 
+  // The download can't reach GitHub: no tokens, no GitHub repos, no app versions to switch between.
+  if (DOWNLOAD) {
+    for (const el of [...repos.querySelectorAll(".card-actions > .btn")].filter((b) => ["Add a repo", "Look for vaults"].includes(b.textContent))) el.remove();
+    repos.querySelector("p.fine")?.remove();
+    repos.querySelector("h2 + p").textContent = "The vaults in this browser. Switch between them at the top of the file list.";
+    device.querySelector(".version-pick")?.closest(".field")?.remove();
+  }
+  const downloadCard = DOWNLOAD ? h("section", { class: "card" },
+    h("h2", {}, icon("key"), "GitHub"),
+    h("p", {}, "This is the download to try it out: it works with no account, no token and no internet, and never talks to GitHub. Notes kept here stay in this browser."),
+    h("p", {}, "To keep your notes on GitHub and use them on every device, ", h("a", { href: SETUP_URL, target: "_blank", rel: "noopener noreferrer" }, "set it up with GitHub"),
+      ". For a team, an organization or a developer, we recommend that.")) : null;
   showMain(h("div", { class: "page" },
     h("div", { class: "page-head" },
       h("button", { class: "icon-btn", title: "Back to the notes", "aria-label": "Back to the notes", onclick: goBack }, icon("back")),
       h("h1", {}, "Settings")),
-    github, ownersCard, repos, device,
+    DOWNLOAD ? downloadCard : [github, ownersCard], repos, device,
     h("section", { class: "card" },
       h("h2", {}, "Support Commonplace.md"),
       h("a", { class: "btn", href: "https://ko-fi.com/jansnieg", target: "_blank", rel: "noopener noreferrer" }, "Support on Ko-fi"))));
@@ -4997,11 +6009,183 @@ function showSettings(adding = false, tokenOwner = "") {
 // Start
 // ================================================================
 
+/** Puts text on the clipboard, with the older way as a fallback; false when neither works. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = h("textarea", { style: "position: fixed; opacity: 0; pointer-events: none" });
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { /* nothing more to try */ }
+    area.remove();
+    return ok;
+  }
+}
+
+/** The open file's addresses: in the app, on GitHub (null for a vault on this device) and its path in the repo or folder. */
+function fileAddresses(f) {
+  const { repo, path } = f;
+  const inRepo = fullPath(repo, path);
+  return {
+    app: `${location.origin}${location.pathname}${hrefFor(repo, path)}`,
+    github: isLocal(repo) ? null : githubFileUrl(repo, inRepo),
+    path: inRepo,
+  };
+}
+
+/**
+ * The open page's title menu (a right-click on the title at the top, a long press on a touch screen, or the menu key):
+ * Copy link (the app's address for this page), Copy GitHub link (for a GitHub vault) and Copy file path.
+ */
+function titleMenu(x, y) {
+  const f = app.file;
+  if (!f) return;
+  $("#title-menu")?.remove();
+  const at = fileAddresses(f);
+  const close = () => {
+    menu.remove();
+    removeEventListener("pointerdown", outside, true);
+    removeEventListener("keydown", onKey, true);
+    removeEventListener("scroll", close, true);
+    removeEventListener("blur", close);
+  };
+  const outside = (e) => { if (!menu.contains(e.target)) close(); };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); close(); $("#title").focus(); }
+    const items = [...menu.querySelectorAll("button")];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+    }
+  };
+  const item = (glyph, label, text, done, hint) => h("button", { role: "menuitem", title: hint, onclick: async () => {
+    close();
+    if (await copyText(text)) toast(done, "ok");
+    else toast("The browser didn't allow copying. Select it here instead: " + text, "error");
+  } }, icon(glyph), label);
+  const menu = h("div", { id: "title-menu", class: "menu title-menu", role: "menu", "aria-label": `Copy for ${shownName(f.path)}` },
+    item("link", "Copy link", at.app, "Copied the link",
+      isLocal(f.repo) ? "Opens this page in the app, in this browser only: the vault is on this device" : "Opens this page in the app, for anyone with this vault"),
+    at.github ? item("external", "Copy GitHub link", at.github, "Copied the GitHub link", "The file on GitHub: opens in any browser, for anyone who can see the repo") : null,
+    item("file", "Copy file path", at.path, "Copied the file path", at.path));
+  document.body.append(menu);
+  const w = menu.offsetWidth, hgt = menu.offsetHeight;
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, innerHeight - hgt - 8))}px`;
+  menu.querySelector("button").focus();
+  addEventListener("pointerdown", outside, true);
+  addEventListener("keydown", onKey, true);
+  addEventListener("scroll", close, true);
+  addEventListener("blur", close);
+}
+
+/** The title at the top opens its menu on a right-click, the menu key or Shift+F10, and a long press on a touch screen. */
+function titleMenuEvents() {
+  const title = $("#title");
+  title.tabIndex = 0;
+  title.setAttribute("aria-haspopup", "menu");
+  const openAt = (e) => {
+    const r = title.getBoundingClientRect();
+    const fromKeys = !e.clientX && !e.clientY;
+    titleMenu(fromKeys ? r.left + 12 : e.clientX, fromKeys ? r.bottom + 4 : e.clientY);
+  };
+  title.addEventListener("contextmenu", (e) => {
+    if (!app.file) return;
+    e.preventDefault();
+    openAt(e);
+  });
+  // From the keyboard on the focused title: the menu key, Shift+F10 or Enter.
+  title.addEventListener("keydown", (e) => {
+    if (!app.file || !(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") || e.key === "Enter")) return;
+    e.preventDefault();
+    openAt({ clientX: 0, clientY: 0 });
+  });
+  // Long press: phones that don't send a contextmenu event of their own (iOS Safari).
+  let timer = null;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  title.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || !app.file) return;
+    cancel();
+    timer = setTimeout(() => { timer = null; titleMenu(e.clientX, e.clientY); }, 550);
+  });
+  for (const type of ["pointerup", "pointercancel", "pointerleave", "pointermove"]) {
+    title.addEventListener(type, (e) => { if (type !== "pointermove" || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) cancel(); });
+  }
+}
+
+/** The files sidebar's usual width and the narrowest it goes, in pixels (the widest is half the window, up to 600). */
+const SIDE_WIDTH = { usual: 280, min: 200 };
+
+/**
+ * The files sidebar on a computer: its width, changed by dragging its right edge (or the arrow keys on it, Home for
+ * the usual width; a double-click resets it), and whether it's hidden, both kept on this device. On a phone the
+ * files open over the note as before, and neither applies.
+ */
+function sideLayout() {
+  // Made here, not in index.html, so a page the service worker kept from an older version still works.
+  const handle = h("div", { id: "side-resize", role: "separator", "aria-orientation": "vertical", "aria-label": "Width of the files",
+    tabindex: "0", title: "Drag to change the width; double-click for the usual width" });
+  $("#side").append(handle);
+  const widest = () => Math.max(SIDE_WIDTH.min, Math.min(600, Math.round(innerWidth / 2)));
+  let width = Number(store.get("sideWidth", SIDE_WIDTH.usual)) || SIDE_WIDTH.usual;
+  const apply = (w, save = false) => {
+    width = Math.round(Math.min(widest(), Math.max(SIDE_WIDTH.min, w)));
+    document.documentElement.style.setProperty("--side-w", `${width}px`);
+    handle.setAttribute("aria-valuemin", String(SIDE_WIDTH.min));
+    handle.setAttribute("aria-valuemax", String(widest()));
+    handle.setAttribute("aria-valuenow", String(width));
+    if (save) {
+      store.set("sideWidth", width);
+      if (app.file?.kind === "md") fitWide(app.file);
+    }
+  };
+  apply(width);
+  if (store.get("sideClosed", false) && !isPhone()) document.body.classList.add("side-closed");
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const left = $("#side").getBoundingClientRect().left;
+    handle.setPointerCapture(e.pointerId);
+    document.body.classList.add("side-resizing");
+    const move = (ev) => apply(ev.clientX - left);
+    const end = (ev) => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      document.body.classList.remove("side-resizing");
+      apply(ev.type === "pointerup" ? ev.clientX - left : width, true);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  });
+  handle.addEventListener("dblclick", () => apply(SIDE_WIDTH.usual, true));
+  handle.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 48 : 16;
+    const to = { ArrowLeft: width - step, ArrowRight: width + step, Home: SIDE_WIDTH.usual }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    apply(to, true);
+  });
+  // A smaller window keeps the sidebar within half of it; the width asked for comes back when there's room.
+  addEventListener("resize", debounce(() => apply(Number(store.get("sideWidth", SIDE_WIDTH.usual)) || SIDE_WIDTH.usual), 100));
+}
+
 function start() {
   fillIcons(document.body);
   renderWho();
   renderRepoPicker();
-  $("#menu-btn").addEventListener("click", () => document.body.classList.toggle(isPhone() ? "side-open" : "side-closed"));
+  sideLayout();
+  titleMenuEvents();
+  $("#menu-btn").addEventListener("click", () => {
+    document.body.classList.toggle(isPhone() ? "side-open" : "side-closed");
+    if (!isPhone()) store.set("sideClosed", document.body.classList.contains("side-closed"));
+  });
   $("#scrim").addEventListener("click", () => document.body.classList.remove("side-open"));
   $("#side-close").addEventListener("click", () => document.body.classList.remove("side-open"));
   $("#repo-select").addEventListener("change", (e) => {
@@ -5019,14 +6203,28 @@ function start() {
     if (i >= 0) setMode(i ? "edit" : "read");
   });
   $("#save-btn").addEventListener("click", save);
+  $("#insert-btn").addEventListener("click", () => { if (app.file) openInsertMenu(app.file); });
+  const imageInput = $("#image-input");
+  imageInput.accept = `${IMAGE_ACCEPT},${MEDIA_ACCEPT}`;
+  $("#image-btn").addEventListener("click", () => imageInput.click());
+  imageInput.addEventListener("change", () => {
+    const file = imageInput.files[0];
+    imageInput.value = "";
+    if (file && app.file) addImage(app.file, file);
+  });
   const more = $("#more");
   const closeMenu = () => more.removeAttribute("open");
   document.addEventListener("click", (e) => { if (!more.contains(e.target)) closeMenu(); });
   $("#new-btn").addEventListener("click", () => { closeMenu(); newNote(); });
+  const versionTag = $("#version-tag");
+  versionTag.textContent = DOWNLOAD ? "download" : DEV_BUILD ? "dev" : "main";
+  versionTag.classList.toggle("dev", DEV_BUILD);
+  versionTag.title = DEV_BUILD ? "The version in development" : "The released version";
   const versionBtn = $("#version-btn");
   fill(versionBtn, icon(DEV_BUILD ? "back" : "code"), DEV_BUILD ? "Use the released version" : "Try the dev version");
   versionBtn.title = DEV_BUILD ? "The released version: reviewed and steady" : "The newest work, before it's released: things may break";
   versionBtn.addEventListener("click", () => { closeMenu(); switchVersion(!DEV_BUILD); });
+  versionBtn.hidden = DOWNLOAD;
   $("#export-pdf-btn").addEventListener("click", async () => {
     closeMenu();
     const f = app.file;
@@ -5046,6 +6244,7 @@ function start() {
   });
   addEventListener("afterprint", clearPrintView);
   $("#side-new").addEventListener("click", () => { closeSideOnPhone(); newNote(); });
+  $("#side-find").addEventListener("click", () => { closeSideOnPhone(); location.hash = findHref(app.repo?.id); });
   $("#reload-btn").addEventListener("click", reloadFromGitHub);
   $("#nudge-reload").addEventListener("click", reloadFromGitHub);
   $("#settings-btn").addEventListener("click", () => { closeMenu(); location.hash = "#/settings"; });
@@ -5064,6 +6263,7 @@ function start() {
       e.preventDefault();
       if (isPhone()) document.body.classList.add("side-open");
       document.body.classList.remove("side-closed");
+      if (!isPhone()) store.set("sideClosed", false);
       $("#filter").focus();
       $("#filter").select();
     } else if (e.key === "Escape" && document.body.classList.contains("side-open")) {
@@ -5083,11 +6283,30 @@ function start() {
   if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
     navigator.serviceWorker.register("sw.js").catch(() => { /* the app works without it */ });
   }
-  if (app.token) {
+  if (app.token && !DOWNLOAD) {
     refreshUser();
     lookForVaults();
   }
-  route();
+  if (DOWNLOAD) document.body.classList.add("download");
+  if (DOWNLOAD && !app.repos.some(isLocal)) addPackedExample().finally(route);
+  else route();
+}
+
+/** The download's first start: the packed example notes become a vault in this browser. */
+async function addPackedExample() {
+  try {
+    const starter = await fetchExample(EXAMPLE_VAULTS[0]);
+    const r = {
+      id: "local-example-notes", local: "browser", owner: "", repo: "", branch: "", folder: "",
+      home: "Home.md", inbox: "", inboxes: "", notes: "", template: "", vault: false, ...starter.settings, label: "Example notes",
+    };
+    await local.create(r, { handle: null, seed: starter.files });
+    app.repos.push(r);
+    store.set("repos", app.repos);
+    renderRepoPicker();
+  } catch (e) {
+    toast(`The example notes couldn't be opened here: ${e.message}`, "error");
+  }
 }
 
 start();

@@ -4,18 +4,28 @@
 
 ## The example vault
 
+### Two example folders
+
+The repo has two, for two different jobs. Both show up in the app's list of example vaults.
+
+| Folder | What it is | Pick it when |
+| --- | --- | --- |
+| [`example-vault/`](../example-vault/Home.md) | The **Feature guide**: one small vault where each file shows something the app can do. It also has the rules and skills for AI agents. | You want to see every feature, or copy the agent rules into your own notes repo |
+| [`examples/`](../examples/) | Four **starter vaults**, one for each kind of use: a solo project, a small team, a large team and personal notes. Each is a real-looking sample project to start from. | You want a vault that already looks like your own work, to edit and keep |
+
 ### Pick a starter vault
 
-Open Commonplace.md and choose **Add a vault on this device**. Under **Start with**, pick **An example vault** and choose the one closest to what you do. The app copies its notes into your new local vault. You can try, edit and keep it without a GitHub account.
+Open Commonplace.md and choose **On this device** › **Start on this device** (or **Settings › Notes repos › Add a vault on this device**). Under **Start with**, pick **An example vault** and choose the one closest to what you do. The app copies its notes into your new local vault. You can try, edit and keep it without a GitHub account.
 
 | If you want to… | Choose |
 | --- | --- |
+| See every feature in one place, with the AI agent rules | [Feature guide · Commonplace.md](../example-vault/Home.md) (`example-vault/`) |
 | Plan and build an app by yourself, with an optional AI agent | [Solo project · Trail Timer](../examples/solo-project/Home.md) |
 | Hand work between a few people with their own inboxes | [Small team · Pocket Garden](../examples/small-team/Home.md) |
 | Plan a demo across roles, epics and sprints | [Large team · Signal Station](../examples/large-team/Home.md) |
 | Keep recipes, a meal plan and a pantry list | [Personal notes · Kitchen Notebook](../examples/personal-notes/Home.md) |
 
-Use **Download a copy** for a ZIP of your local vault. You can also copy the contents of any starter folder, including its hidden `.commonplace.json`, to the root of a new GitHub repo. Keep the folder structure and change the sample names and dates to suit your project.
+Use **Download a copy** for a ZIP of your local vault. You can also copy the contents of any starter folder, including its hidden `.commonplace.json` (and, in the small team's, the `.gitignore` that keeps `_local_only/` drafts out of the repo; [team layout](collaboration.md#lay-out-a-team-vault)), to the root of a new GitHub repo. Keep the folder structure and change the sample names and dates to suit your project.
 
 ### Explore the features
 
@@ -55,7 +65,9 @@ example-vault/
 │   └── word_count.py            a Python script, opened as text with colours
 └── Attachments/
     ├── commonplace.svg          an image, embedded with ![[commonplace.svg|160]]
-    └── An example PDF.pdf       a PDF, shown in the page, with Open in a new tab and Download
+    ├── An example PDF.pdf       a PDF, shown in the page, with Open in a new tab and Download
+    ├── A short chime.mp3        audio, embedded with ![[A short chime.mp3]]: a small player
+    └── A test pattern.mp4       video, in the same player
 ```
 
 Every page but `Home.md` has a `parent` property that links to the page above it.

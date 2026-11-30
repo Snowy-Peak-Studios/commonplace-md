@@ -26,19 +26,31 @@ flowchart LR
 | 🟨 **In a repo of its own** ([steps](#1-open-the-app)) | Private notes, even for a public project. | One more repo to make. |
 
 > [!NOTE]
-> **No GitHub account?** A [local vault](#a-local-vault) doesn't need one; the other ways do. **Your own copy of the app?** Not needed: you can [host one](#1-open-the-app), but it won't update by itself.
+> **No GitHub account?** A [local vault](#a-local-vault) doesn't need one, nor does [the download](#try-it-from-a-download); the other ways do. **Your own copy of the app?** Not needed: you can [host one](#1-open-the-app), but it won't update by itself.
+
+### Try it from a download
+
+To try it out, or for casual use on one computer, you don't need GitHub at all:
+
+1. Download `commonplace-md-<version>.zip` from [the latest release](https://github.com/Snowy-Peak-Studios/commonplace-md/releases/latest).
+2. Unzip it, and open `index.html` from the `commonplace-md` folder in Chrome or Edge (double-click it, or drag it into the browser).
+3. It opens the example notes as a vault in that browser. Change anything: **Save** keeps it in the browser on that device, and nothing goes to GitHub or anywhere else (the download's page allows no network at all). **Download a copy** saves your notes as a zip.
+
+What the download leaves out: GitHub (tokens, repos, invite links, history), switching app versions, and installing it as an app. Each release has its own zip, made by the Download workflow, so it's never older than the site. A newer download opens the notes you already have in that browser: Chrome and Edge keep one storage for every page opened from the disk.
+
+For a team, an organization or a developer, we recommend the full [setup with GitHub](#set-it-up-with-github).
 
 ### A local vault
 
 Notes only on this device: not on GitHub, not on your other devices. No account and no token.
 
-1. Open the app. On the first page press **Add a vault on this device** (or later: **Settings › Notes repos › Add a vault on this device**).
+1. Open the app. The first page asks where your notes should live: under **On this device**, press **Start on this device** (or later: **Settings › Notes repos › Add a vault on this device**). No account or token is asked for.
 2. Pick one (Chrome and Edge on a computer; in Brave, first turn on `brave://flags/#file-system-access-api` and restart it, since Brave keeps opening folders off):
-   - **Create a new vault**: a name, a location you pick (**Pick a location**), and what it starts with (empty, or one of the [example vaults](example-vaults.md#pick-a-starter-vault)). The app makes a new folder with the vault's name inside that location.
+   - **Create a new vault**: a name, a location you pick (**Pick a location**), and what it starts with (empty, one of the [example vaults](example-vaults.md#pick-a-starter-vault), or a copy you downloaded). The app makes a new folder with the vault's name inside that location.
    - **Open a folder as a vault**: pick any folder of Markdown notes (**Pick the folder**), like another app's vault or a repo's clone. It opens as it is, with nothing added.
 3. Either way the notes are real `.md` files, so your agent and other Markdown editors can read and change them, and **Reload** shows their changes. Each time the browser is opened again, it asks once before it lets the app into the folder. The browser shows the app only the folder's name, not its whole path.
 
-A new vault can also be kept **in this browser** instead of a folder (and always is in Firefox, Safari, on phones, and in Brave until it's turned on, which can't open a folder): the notes are kept in the browser's storage. They're lost if the browser's data is cleared, so press **Download a copy** now and then (a zip of every note).
+A new vault can also be kept **in this browser** instead of a folder (and always is in Firefox, Safari, on phones, and in Brave until it's turned on, which can't open a folder): the notes are kept in the browser's storage. They're lost if the browser's data is cleared, so press **Download a copy** now and then (a zip of every note). To use such a copy again, on another device or after the browser's data was cleared, choose **Start with › A copy you downloaded** in the same dialog (or **Restore a copy you downloaded** on the first page): it becomes a new vault, and nothing else is changed. A copy is a backup you make by hand, not syncing; for the same notes on every device, use [GitHub](#set-it-up-with-github). Installing the app is not a backup.
 
 **Save** saves on the device; nothing is sent anywhere. A local vault always says so, in the list of vaults (*on this device*) and in a line above the note.
 
@@ -104,7 +116,7 @@ at https://snowy-peak-studios.github.io/commonplace-md/ (code: https://github.co
 
 Either:
 
-- **A. Use the hosted app:** <https://snowy-peak-studios.github.io/commonplace-md/>. It's this repo's `main` branch, served by GitHub Pages: the latest release. Work in progress is on the `dev` branch, served beside it at <https://snowy-peak-studios.github.io/commonplace-md/dev/>, and reaches `main` at the next release. **Settings › This device › App version** picks which one your device opens: *Released* or *In development* (the newest work, which may break). The **⋯** menu at the top right has the same switch: **Try the dev version**, and there **Use the released version**. The choice is kept, so the usual address and the installed app open the one you picked; both use the same token and settings.
+- **A. Use the hosted app:** <https://snowy-peak-studios.github.io/commonplace-md/>. It's this repo's `main` branch, served by GitHub Pages: the latest release. Work in progress is on the `dev` branch, served beside it at <https://snowy-peak-studios.github.io/commonplace-md/dev/>, and reaches `main` at the next release. **Settings › This device › App version** picks which one your device opens: *Released* or *In development* (the newest work, which may break). The **⋯** menu at the top right has the same switch: **Try the dev version**, and there **Use the released version**. A small tag beside the Settings button at the foot of the file list says which one is open: `main` or `dev`. The choice is kept, so the usual address and the installed app open the one you picked; both use the same token and settings.
 - **B. Host your own copy:**
   1. Fork [github.com/Snowy-Peak-Studios/commonplace-md](https://github.com/Snowy-Peak-Studios/commonplace-md) (keep the name `commonplace-md`, or change the address below to match).
   2. In your fork: **Settings › Pages › Build and deployment**: Source *Deploy from a branch*, branch `main`, folder `/ (root)`. Save.
@@ -157,7 +169,7 @@ Make one token per device, so you can revoke one without the others.
 
 #### 4. Connect and add the repo
 
-1. Open the app, paste the token and press **Connect**.
+1. Open the app. On the first page, under **On GitHub**, press **Connect GitHub**; paste the token and press **Connect**. (An invite link goes straight to this step.)
 2. The app takes you to **Settings › Notes repos** with a new repo to fill in. **Owner** and **Repo** are enough to start; for the example vault, also set:
    - **Start page:** `Home.md`
    - **Inbox page:** `Notes/Inbox.md`
@@ -181,4 +193,4 @@ Commonplace.md can be installed like any other app: it gets its own window and i
 - **On Android** (Chrome): the menu (⋮) › **Install app** or **Add to home screen**.
 - **On iPhone and iPad** (Safari): the **Share** button › **Add to Home Screen**.
 
-The installed app is the same page, and it updates by itself when the app does. On a computer and on Android it shares the browser's storage, so your token and repos are already there. On iPhone and iPad it has storage of its own: connect the token and add your repos once more inside it. It supports the same local vaults and offline copies as the browser; a connected vault uploads pending saves when it is online. To remove it, uninstall it like any other app.
+The installed app is the same page, and it updates by itself when the app does. On a computer and on Android it shares the browser's storage, so your token, repos and local vaults are already there. On iPhone and iPad it has storage of its own: connect the token and add your repos once more inside it, and start a local vault inside it (a vault kept in Safari stays in Safari). Installing is never needed, and it isn't a backup: for a vault kept in the browser, use **Download a copy**. It supports the same local vaults and offline copies as the browser; a connected vault uploads pending saves when it is online. To remove it, uninstall it like any other app.

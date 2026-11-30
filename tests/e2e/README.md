@@ -84,3 +84,19 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Version switch check
 
 `node version-switch.mjs <screenshots-folder>` serves this clone at both `/` and `/dev/` on a port of its own (`PORT`, default 8799), as GitHub Pages serves `main` and `dev`. On the released version the **⋯** menu's **Try the dev version** must open `dev/` at the same note and remember the choice; there **Use the released version** must come back. Desktop/phone light/dark screenshots of the menu; no token, page errors or network calls.
+
+## Restore and download checks
+
+`node restore.mjs <screenshots-folder>` makes a fictional local vault (Markdown, an empty file, a picture, Unicode names, a `.commonplace.json`), saves it as **Download a copy** does, and restores the zip through **Add a vault on this device**: into this browser and into a folder (the browser's own private file system stands in for one picked on the disk). It checks the preview before writing, the settings, edit, save and reload, every file's bytes, a folder that already has notes being refused, bad zips (a path outside the vault, not a zip) refused with nothing registered, and the first page's **Restore a copy you downloaded** at phone width. No token or remote calls.
+
+`node download.mjs [unzipped folder] [screenshots-folder]` opens the download to try it out from the disk (`file://`) in Chrome and Edge, after `node tools/download/build.mjs` in the repo's root: the example notes, the *Trying it out* line, diagrams, pictures, an edit kept after a reload, Settings with no token, phone width, no network and no page errors.
+
+`node tags-stars.mjs <screenshots-folder>` makes a local browser vault with fictional notes, some tagged and rated. It sets, clears and zeroes a note's stars (each saving only the `rating` line), checks the keyboard and a tap on a phone, opens Find from a tag chip and from the file list, and filters by tags and stars (in the address; Back undoes a click), at desktop and phone width in light and dark. No token or remote calls.
+
+## Automatic sprint assignment
+
+`node work-sprint.mjs <screenshot directory>` uses a local browser vault with no token or remote requests. It checks Claim, starting future work, active-task field edits and editor Save, completed history, and the planning warning for missing historical sprint assignments. It captures desktop/phone light/dark layouts. Start a local server and set `BASE` if its port differs from the script default (8781).
+
+## Complete an inbox review
+
+`node review-done.mjs <screenshot directory>` intercepts every GitHub request with fictional fixtures and needs no token. It checks confirmation/cancel, keyboard completion, exact one-save status changes, preserved task fields, custom status properties, stale revisions/reviewers/states, write conflicts and read-only rows. Desktop/phone light/dark screenshots are saved. `BASE` defaults to port 8781.

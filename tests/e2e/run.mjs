@@ -2,7 +2,7 @@
 // Every PUT to GitHub is intercepted and answered here, so nothing is written.
 // See tests/e2e/README.md for how to run it.
 import puppeteer from "puppeteer-core";
-import { fillTemplate, isoDate, sprints, sprintChoices, sprintSuggestions, suggestTasks, LinkIndex } from "../../src/vault.js";
+import { fillTemplate, isoDate, sprints, sprintChoices, sprintSuggestions, sprintCapacity, suggestTasks, LinkIndex } from "../../src/vault.js";
 import { parseCsv } from "../../src/csv.js";
 import { blobSha } from "../../src/github.js";
 import { parseBase, candidatePaths, runView, noteProps } from "../../src/bases.js";
@@ -45,8 +45,10 @@ let fakeLogin = null; // answer "who is signed in?" with this login, to be the e
 
 const CSV_PATH = "Data/Test table.csv";
 const CSV_TEXT = 'Name,Price,Note\nApples,3,\nPears,5,"the best, by far"\n';
-const MP3_PATH = "Data/Test song.mp3"; // a file the app can't show: offered as a download
+const MP3_PATH = "Data/Test song.mp3"; // audio with no sound in it: a player that says it can't play it, and Download
 const MP3_BYTES = Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+const ZIP_PATH = "Data/Test archive.zip"; // a file the app can't show: offered as a download
+const ZIP_BYTES = Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]);
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
 const json = (status, body) => ({ status, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(body) });
 
@@ -112,11 +114,12 @@ page.on("request", async (req) => {
   if (readOnlyRepo && req.method() === "GET" && url === REPO_API) {
     return req.respond(json(200, { full_name: `${OWNER}/${REPO}`, permissions: { pull: true, push: false, admin: false } }));
   }
-  // A CSV file and an MP3 added to the example vault's tree, served from here.
+  // A CSV file, an MP3 and a ZIP added to the example vault's tree, served from here.
   if (url.startsWith(`${REPO_API}/git/trees/`)) {
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" } });
     const data = await res.json();
-    data.tree.push({ path: PRE + CSV_PATH, type: "blob", sha: "csvsha" }, { path: PRE + MP3_PATH, type: "blob", sha: "mp3sha" });
+    data.tree.push({ path: PRE + CSV_PATH, type: "blob", sha: "csvsha" }, { path: PRE + MP3_PATH, type: "blob", sha: "mp3sha" },
+      { path: PRE + ZIP_PATH, type: "blob", sha: "zipsha" });
     return req.respond(json(200, data));
   }
   // The copy on the device asks for the test table by its sha too.
@@ -127,6 +130,9 @@ page.on("request", async (req) => {
   }
   if (url.startsWith(`${REPO_API}/git/blobs/mp3sha`)) {
     return req.respond({ status: 200, contentType: "application/octet-stream", headers: { "Access-Control-Allow-Origin": "*" }, body: MP3_BYTES });
+  }
+  if (url.startsWith(`${REPO_API}/git/blobs/zipsha`)) {
+    return req.respond({ status: 200, contentType: "application/octet-stream", headers: { "Access-Control-Allow-Origin": "*" }, body: ZIP_BYTES });
   }
   if (boardState && req.method() === "GET" && url.split("?")[0] === contentsUrl(boardState.path)) {
     return req.respond(json(200, { sha: boardState.sha, size: boardState.text.length, content: b64(boardState.text) }));
@@ -151,7 +157,8 @@ page.on("request", async (req) => {
 
 const shot = (name) => page.screenshot({ path: `${OUT}/${name}.png` });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const check = (ok, what) => log(`${ok ? "PASS" : "FAIL"}  ${what}`);
+let failures = 0;
+const check = (ok, what) => { if (!ok) failures++; log(`${ok ? "PASS" : "FAIL"}  ${what}`); };
 /** Polls `fn` in a page until it's true or `ms` pass. */
 const until = async (fn, ms = 10000, on = page) => {
   for (const end = Date.now() + ms; Date.now() < end; await wait(150)) {
@@ -196,7 +203,7 @@ check(await backHidden(), "no Back button on the first page (the invite link was
 const realTree = await ghGet(`/repos/${OWNER}/${REPO}/git/trees/${encodeURIComponent(BRANCH)}?recursive=1`);
 const realFiles = realTree.tree.filter((e) => e.type === "blob" && e.path.startsWith(PRE) && !e.path.slice(PRE.length).split("/").some((s) => s.startsWith(".")));
 const treeCount = await page.$$eval("#tree a.file", (a) => a.length);
-check(treeCount === realFiles.length + 2, `tree lists the example vault: ${treeCount} files (${realFiles.length} on GitHub, plus the test CSV and MP3)`);
+check(treeCount === realFiles.length + 3, `tree lists the example vault: ${treeCount} files (${realFiles.length} on GitHub, plus the test CSV, MP3 and ZIP)`);
 check(!(await page.$("#tree [data-path^='.']")), "no dot-files in the tree");
 await page.waitForFunction(() => document.querySelector(".embed-page .embed-body")?.innerText.trim().length > 20, { timeout: 10000 }).catch(() => {});
 check(await page.$eval(".embed-page .embed-body", (b) => b.innerText.trim().length > 20).catch(() => false), "![[Task Board#Current goals]] shows that section inside Home");
@@ -356,6 +363,10 @@ await page.waitForFunction((n) => document.querySelector("#toast.show")?.textCon
 const claim = puts.length > putsBefore ? puts.at(-1) : null;
 check(claim?.url === contentsUrl(`Tasks/${firstTitle}.md`), "Claim saves the task: " + claim?.url);
 check(/^status: In Progress$/m.test(claim?.text ?? "") && /^assignee: Your name$/m.test(claim?.text ?? ""), "its status is In Progress and its assignee the inbox's owner");
+if (inboxSprints.some((s) => s.when === "now")) {
+  const current = inboxSprints.find((s) => s.when === "now");
+  check(noteProps(claim?.text ?? "").sprint === `[[${current.name}]]`, "Claim saves the current sprint with status and assignee");
+}
 check(claim?.body.message?.startsWith(`${firstId}: claimed by Your name`), "the commit says who claimed it: " + claim?.body.message);
 await page.waitForFunction((t) => [...document.querySelectorAll(".suggest-list li")].some((li) => li.querySelector(".chip.claimed") && li.textContent.includes(t)), { timeout: 10000 }, firstTitle).catch(() => {});
 const rows1 = await boxRows();
@@ -638,9 +649,10 @@ await page.keyboard.press("End");
 await page.keyboard.type("Ask @");
 const commentOption = commentEditor + " .cm-tooltip-autocomplete li";
 await page.waitForSelector(commentOption, { timeout: 8000 });
-check(await page.$eval(commentOption, (option) => option.textContent.includes("@your-github-login")),
+check(await page.$$eval(commentOption, (options) => options.some((option) => option.textContent.includes("@your-github-login"))),
   "typing @ in a comment offers people from the vault");
-await page.click(commentOption);
+const commentPerson = await page.$$eval(commentOption, options => options.find(o => o.textContent.includes("@your-github-login"))?.id);
+await page.click(`${commentOption}[id="${commentPerson}"]`);
 check(await commentText() === replyDraft + "Ask @your-github-login", "choosing a person completes the mention in the comment");
 await page.click('.note-section[data-section="work-history"] > summary');
 check(await page.$eval('.note-section[data-section="work-history"]', (history) => history.open), "Work History opens to show its entries");
@@ -661,7 +673,7 @@ check(p1?.body.sha === real.sha, "save used the file's current sha");
 
 // 5a. Editing: paste binary image data at the cursor and commit only the attachment.
 await page.evaluate(() => document.querySelectorAll("#mode button")[1].click());
-await page.waitForSelector(".image-tools button");
+await page.waitForSelector("#edit-tools:not([hidden]) #image-btn");
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgQIAK+Y6GQAAAABJRU5ErkJggg==";
 const putsBeforeImage = puts.length;
 const pasteImage = () => page.$eval(".editor-pane .cm-editor", async (node, png) => {
@@ -748,9 +760,9 @@ await page.evaluate(async () => {
 await page.keyboard.type("Ask @your");
 await page.waitForSelector(".cm-tooltip-autocomplete li", { timeout: 8000 }).catch(() => {});
 const picker = await page.$$eval(".cm-tooltip-autocomplete li", (li) => li.map((x) => x.textContent)).catch(() => []);
-// CodeMirror ignores Enter for a moment after the list opens, so a quick key press doesn't pick by mistake.
-await wait(300);
-await page.keyboard.press("Enter");
+// Agent names are valid suggestions too; select the person this check intends to insert.
+const personOption = await page.$$eval(".cm-tooltip-autocomplete li", options => options.find(o => o.textContent.includes("@your-github-login"))?.id);
+await page.click(`.cm-tooltip-autocomplete li[id="${personOption}"]`);
 await wait(200);
 const picked = await page.evaluate(async () => {
   const { EditorView } = await import(new URL("vendor/vendor.js", location.href).href);
@@ -908,11 +920,28 @@ const pdf = await page.evaluate(() => ({
 check(pdf?.download === "An example PDF.pdf" && pdf.open, "a PDF has Download and Open in a new tab: " + JSON.stringify(pdf));
 check(pdf && (pdf.viewer ? pdf.frame?.startsWith("blob:") : pdf.frame === null), "and shows in the page where the browser has a PDF viewer: " + JSON.stringify(pdf));
 await shot("5c-pdf");
-await page.goto(at(MP3_PATH), { waitUntil: "networkidle0" });
+await page.goto(at(ZIP_PATH), { waitUntil: "networkidle0" });
 await until(() => !!document.querySelector(".empty .file-actions a[download]")?.href.startsWith("blob:"));
-const mp3 = await page.$eval(".empty .file-actions a[download]", (a) => a.getAttribute("download")).catch(() => null);
-check(mp3 === "Test song.mp3", "a file the app can't show offers a Download: " + mp3);
+const zip = await page.$eval(".empty .file-actions a[download]", (a) => a.getAttribute("download")).catch(() => null);
+check(zip === "Test archive.zip", "a file the app can't show offers a Download: " + zip);
 check(await page.$eval("#save-btn", (b) => b.hidden), "and has no Save button");
+// Audio opens in a small player. This MP3 has no sound in it, so the player says so and keeps Download.
+await page.goto(at(MP3_PATH), { waitUntil: "networkidle0" });
+await until(() => !!document.querySelector(".media-wrap .player-note")?.textContent);
+const player = await page.evaluate(() => {
+  const box = document.querySelector(".media-wrap .player");
+  return box && {
+    audio: !!box.querySelector("audio[controls]")?.src.startsWith("blob:"),
+    tools: [...box.querySelectorAll(".player-tools button")].map((b) => b.getAttribute("aria-label")),
+    speed: !!box.querySelector("select.player-speed"),
+    download: box.querySelector("a[download]")?.getAttribute("download"),
+    note: box.querySelector(".player-note").textContent,
+  };
+});
+check(player?.audio && player.speed && player.tools.join() === "Back 5 seconds,On 5 seconds,Repeat: play it again and again",
+  "an MP3 opens in a player with 5 seconds back and on, the speed and Repeat: " + JSON.stringify(player));
+check(player?.download === "Test song.mp3" && /can't play/.test(player.note), "one the browser can't play says so and keeps Download: " + JSON.stringify(player));
+await shot("5d-audio");
 
 // 9b. Base views: the Task Board's table, checked against the real notes and the real Bases/Tasks.base.
 const gql = async (query) => (await (await fetch(`${API}/graphql`, {
@@ -1197,7 +1226,7 @@ const boardSubs = await page.evaluate(() => {
   const box = document.querySelector(".note-body .subtasks");
   return { code: !!document.querySelector(".note-body .app-block"), of: box?.querySelector(".st-of")?.textContent ?? "",
     href: decodeURIComponent(box?.querySelector(".st-of")?.getAttribute("href") ?? ""), count: box?.querySelector(".st-count")?.textContent ?? "",
-    rows: box?.querySelectorAll(".st-list li").length ?? 0, add: !!box?.querySelector("button") };
+    rows: box?.querySelectorAll(".st-list li").length ?? 0, add: [...(box?.querySelectorAll("button") ?? [])].some(button => button.textContent.includes("Add subtask")) };
 });
 check(!boardSubs.code && boardSubs.of === "of T-6Get set up" && boardSubs.href.endsWith("/Tasks/Get set up.md") && boardSubs.count === "2 of 3 done"
   && boardSubs.rows === 3 && !boardSubs.add, "a ```subtasks block with task: shows that task's subtasks on another page, read only: " + JSON.stringify(boardSubs));
@@ -1277,7 +1306,7 @@ const homeSprint = await page.evaluate(() => {
   const box = document.querySelector(".note-body .sprint-box");
   return { code: !!document.querySelector(".note-body .app-block"), of: box?.querySelector(".st-of")?.textContent ?? "",
     href: decodeURIComponent(box?.querySelector(".st-of")?.getAttribute("href") ?? ""), when: box?.querySelector(".sprint-when")?.textContent ?? "",
-    empty: box?.querySelector(".sprint-empty")?.textContent ?? "", start: !!box?.querySelector("button") };
+    empty: box?.querySelector(".sprint-empty")?.textContent ?? "", start: [...(box?.querySelectorAll("button") ?? [])].some(button => button.textContent.includes("Start the next sprint")) };
 });
 check(!homeSprint.code && !homeSprint.start && (nowSprint
   ? homeSprint.of === nowSprint.name && homeSprint.href.endsWith(`/${nowSprint.path}`) && homeSprint.when === "Now"
@@ -1318,9 +1347,17 @@ const startDialog = await page.evaluate(() => ({
   name: document.querySelector("dialog[open] input").value,
   dates: [...document.querySelectorAll('dialog[open] input[type="date"]')].map((d) => d.value),
   move: [...document.querySelectorAll('dialog[open] input[type="checkbox"]')].map((b) => b.checked && b.value),
+  capacity: document.querySelector("dialog[open] .sprint-plan")?.innerText,
 }));
-check(startDialog.name === "Sprint 3" && startDialog.dates[0] >= "2026-11-30" && startDialog.move.join() === "Tasks/Add a reading list.md",
+check(startDialog.name === "Sprint 3" && startDialog.dates[0] >= isoDate() && startDialog.move.join() === "Tasks/Add a reading list.md",
   "it suggests Sprint 3 after Sprint 2, with Sprint 2's unfinished task ticked: " + JSON.stringify(startDialog));
+const expectedCapacity = sprintCapacity(realSprints, await realNotes("Tasks"), { today: isoDate(), resolve: target => `Sprints/${target}.md` });
+check(startDialog.capacity.includes(`About ${Number(expectedCapacity.average.toFixed(1))}`) && startDialog.capacity.includes("Selected: 2 points across 1 task"),
+  "the dialog explains past capacity and shows the selected total: " + startDialog.capacity);
+await page.evaluate(() => document.querySelector('dialog[open] input[type="checkbox"]').click());
+check(await until(() => document.querySelector("dialog[open] .sprint-plan")?.innerText.includes("Selected: 0 points across 0 tasks")),
+  "changing a task checkmark updates the selected total");
+await page.evaluate(() => document.querySelector('dialog[open] input[type="checkbox"]').click());
 await shot("8g-start-sprint");
 const putsBeforeSprint = puts.length;
 await page.evaluate(() => [...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent.trim() === "Start sprint").click());
@@ -1341,12 +1378,53 @@ check(await until(() => {
 }, 40000), "the Task Board shows the sprints' base too");
 await page.evaluate(() => document.querySelectorAll(".base-view")[1].scrollIntoView());
 await shot("8g-board-sprints");
-const currentView = runView(parseBase((await realFile("Bases/Sprints.base")).text), 0, realSprints);
+const allSprintRows = [...realSprints, { path: "Sprints/Sprint 3.md", props: noteProps(sprintTree[0].content) }];
+const currentView = runView(parseBase((await realFile("Bases/Sprints.base")).text), 0, allSprintRows);
 const currentShown = await page.evaluate(() => {
   const v = document.querySelectorAll(".base-view")[1];
   return { tab: v.querySelector('.base-tab[aria-selected="true"]')?.textContent, count: parseInt(v.querySelector(".base-count").textContent, 10) };
 });
 check(currentShown.tab === "Current sprint" && currentShown.count === currentView.count, "its Current sprint view shows the sprint going on today: " + JSON.stringify(currentShown));
+const foldedBoard = await page.evaluate(() => {
+  const heading = [...document.querySelectorAll(".note-body h2")].find((el) => el.textContent.includes("Current goals"));
+  const base = document.querySelectorAll(".note-body .base-view")[1];
+  heading?.querySelector(":scope > .fold-part")?.click();
+  base?.querySelector(":scope > .fold-part")?.click();
+  const savedKey = Object.keys(localStorage).find((key) => key.includes(":folds:") && key.endsWith(":Task Board.md"));
+  return { heading: heading?.classList.contains("folded"), base: base?.classList.contains("folded"), saved: JSON.parse(localStorage.getItem(savedKey) || "[]").length };
+});
+check(foldedBoard.heading && foldedBoard.base && foldedBoard.saved >= 2, "Task Board headings and a filled base fold independently and save per-page state");
+await page.reload({ waitUntil: "networkidle0" });
+check(await until(() => {
+  const heading = [...document.querySelectorAll(".note-body h2")].find((el) => el.textContent.includes("Current goals"));
+  const base = document.querySelectorAll(".note-body .base-view")[1];
+  return heading?.classList.contains("folded") && base?.classList.contains("folded");
+}, 20000), "folds return after reopening the same page");
+await page.evaluate(() => {
+  const heading = [...document.querySelectorAll(".note-body h2")].find((el) => el.textContent.includes("Current goals"));
+  heading?.querySelector(":scope > .fold-part")?.click();
+  document.querySelectorAll(".note-body .base-view")[1]?.querySelector(":scope > .fold-part")?.click();
+});
+await page.focus(".note-body h2 .fold-part");
+await page.keyboard.press("Enter");
+check(await page.$eval('.note-body h2 .fold-part', (button) => button.getAttribute("aria-expanded") === "false"), "fold buttons toggle from the keyboard");
+await page.keyboard.press("Enter");
+const taskBoardBlocks = await page.evaluate(() => {
+  const blocks = [...document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart")];
+  blocks.forEach((block) => block.querySelector(":scope > .fold-part")?.click());
+  return { count: blocks.length, folded: blocks.every((block) => block.classList.contains("folded")), buttons: blocks.filter((block) => !block.querySelector(":scope > .fold-part")).length };
+});
+check(taskBoardBlocks.count >= 4 && taskBoardBlocks.folded && !taskBoardBlocks.buttons, "sprint, board, bases, history and occupied blocks each have an independent fold button");
+await page.reload({ waitUntil: "networkidle0" });
+check(await until(() => [...document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart")].every((block) => block.classList.contains("folded")), 20000), "each Task Board block fold stays saved on this device");
+await page.evaluate(() => document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart").forEach((block) => {
+  const button = block.querySelector(":scope > .fold-part");
+  if (button?.getAttribute("aria-expanded") === "false") button.click();
+}));
+check(await page.evaluate(() => {
+  const base = document.querySelectorAll(".note-body .base-view")[1];
+  return !!base && !base.classList.contains("folded") && [...base.querySelectorAll("table")].some((table) => table.getClientRects().length > 0);
+}), "the filled sprint base table is visible again when its block unfolds");
 
 // 10a. The inbox's ```new-tasks block: a box with its items; Add puts one in the block, and Save would commit it.
 await page.goto(at("Notes/Inbox.md"), { waitUntil: "networkidle0" });
@@ -1420,7 +1498,13 @@ const fresh = await browser.createBrowserContext();
 const newcomer = await fresh.newPage();
 await newcomer.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 await newcomer.goto(BASE, { waitUntil: "networkidle0" });
-check(await newcomer.$(".welcome input[type=password]") !== null && !(await newcomer.$eval(".bar", (b) => b.offsetParent !== null)), "without a token: the first-run screen, no toolbar");
+check(!(await newcomer.$eval(".bar", (b) => b.offsetParent !== null)), "without a token: the first-run screen, no toolbar");
+check(await newcomer.$$eval(".welcome-choices .choice", (cs) => cs.length === 2 && cs[0].textContent.includes("On this device") && cs[1].textContent.includes("On GitHub")),
+  "the first page offers two equal choices: on this device, or on GitHub");
+check(await newcomer.$eval("#welcome-github", (c) => c.hidden && c.querySelector("input[type=password]").offsetParent === null), "and asks for no token until GitHub is chosen");
+await newcomer.screenshot({ path: `${OUT}/9a-welcome-choices-phone.png` });
+await newcomer.click(".welcome [data-choice=github]");
+check(await newcomer.$eval("#welcome-github", (c) => !c.hidden) && await newcomer.evaluate(() => document.activeElement?.type === "password"), "Connect GitHub shows the token steps, with the token field focused");
 // The version in development (served under dev/) says so in its title.
 const shownApp = /\/dev\/$/.test(new URL(BASE).pathname) ? `${APP} (dev)` : APP;
 check(await newcomer.title() === shownApp, "the page is called " + shownApp);
@@ -1446,7 +1530,8 @@ check(puts.length === boardPuts + 1 && puts.at(-1).text === boardTask.text.repla
 
 
 const editBoard = '[aria-label="Edit card T-3"]';
-await page.click(editBoard);
+await page.waitForSelector(editBoard);
+await page.$eval(editBoard, button => button.click());
 await page.waitForSelector("#board-edit-priority");
 const beforeBoardPriority = boardState.text;
 const boardPriorityPuts = puts.length;
@@ -1529,7 +1614,10 @@ await page.waitForSelector(".preview input.task");
 check(await page.$eval("#title .badge", (b) => b.textContent === "Read only").catch(() => false), "a read-only repo says so in the toolbar");
 check(await page.evaluate(() => ["#mode", "#save-btn", "#side-new"].every((s) => document.querySelector(s).hidden)), "no Edit, Save or New note there");
 check(await page.$$eval(".preview input.task", (bs) => bs.length > 0 && bs.every((b) => b.disabled)), "its checkboxes can't be ticked");
-check(!(await page.$(".image-tools")), "a read-only vault has no Add image control");
+check(await page.$eval("#edit-tools", (t) => t.hidden), "a read-only vault has no Insert or Add image control");
+await page.goto(at("How To/Write and link notes.md"), { waitUntil: "networkidle0" });
+await page.waitForSelector(".note-rating [role=radio]");
+check(await page.$$eval(".note-rating [role=radio]", (bs) => bs.length === 6 && bs.every((b) => b.disabled)), "a read-only page with a rating block shows the stars but can't change them");
 await shot("10-read-only");
 await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
 check(await until(() => !!document.querySelector(".board-card a"), 15000)
@@ -1552,8 +1640,9 @@ other.on("request", (req) => {
 });
 await other.setViewport({ width: 1280, height: 860 });
 await other.goto(BASE, { waitUntil: "networkidle0" });
+await other.click(".welcome [data-choice=github]");
 await other.type(".welcome input", "not-a-real-token");
-await other.click(".welcome .btn.primary");
+await other.click("#welcome-github .btn.primary");
 check(await until(() => location.hash === "#/settings?add=1" && !!document.querySelector(".repo-card[open] [name=repo]"), 10000, other),
   "with no invite, connecting leads to Settings with a new repo to fill in");
 check(await other.$eval(".repo-card[open] [name=owner]", (i) => i.value).catch(() => null) === "someone", "its owner starts as the signed-in login");
@@ -1585,8 +1674,9 @@ found.on("request", (req) => {
 });
 await found.setViewport({ width: 1280, height: 860 });
 await found.goto(BASE, { waitUntil: "networkidle0" });
+await found.click(".welcome [data-choice=github]");
 await found.type(".welcome input", "not-a-real-token");
-await found.click(".welcome .btn.primary");
+await found.click("#welcome-github .btn.primary");
 check(await until(() => !location.hash.startsWith("#/settings") && (localStorage.getItem("commonplace:repos") || "").includes("Found vault"), 10000, found),
   "a vault with a .commonplace.json is found and added when a new device connects");
 const foundRepos = await storedRepos(found);
@@ -1697,3 +1787,6 @@ check(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegist
 log("PUT requests intercepted (none reached GitHub):", puts.length);
 log("page errors:", errors.length ? "\n  " + errors.join("\n  ") : "none");
 await browser.close();
+
+log(`Browser checks: ${failures} failed`);
+if (failures) process.exitCode = 1;

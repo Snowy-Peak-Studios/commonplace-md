@@ -35,8 +35,10 @@ In Read mode it's a box with the items: **Add** puts a new one in, the pencil be
 
 A ` ```needs-attention ` block in your inbox, under the top tasks, shows what waits on you:
 
-- **Questions**: the tasks with a question for you. Your agent gives a task one with a `question` property (the question in a few words) and a *Question* part with the options and an **Answer:** line. Each row links to the task and says *Waiting for your answer*. Once you've written something under **Answer:**, it folds under *Answered, waiting for the agent*, until your agent acts on it.
+- **Questions**: the tasks with a question for you. Your agent gives a task one with a `question` property (the question in a few words) and a *Question* part with the options and an **Answer:** line. Each row links to the task and says *Waiting for your answer*. Write under **Answer:**, or post a fresh dated comment starting with `@your-agent`, using the name in `agent_mention`. A comment counts when its author matches your inbox's `github` login and the task has its current *Question* part; the app links it to that question. Only a nonempty reply after the agent mention counts, and the latest valid reply wins. Older unlinked comments, other authors and replies to an earlier question don't count. Changing the question or its `question` property invalidates linked replies; write **Answer:** or post a fresh reply. The task then folds under *Answered, waiting for the agent*. Your agent records the author, words and decision, removes the full *Question* part and clears `question`; the answer alone does not complete the task or bypass review.
 - **Mentions**: every place in the vault that says `@` and your GitHub login (in Edit mode, typing `@` offers the people with an inbox). Each row links to the heading it's under, with the line and when the note last changed, newest first.
+
+**Mention your agent.** Put a name for your AI agent in your inbox's `agent_mention` property, like `agent_mention: your-agent`. Then `@your-agent` in any note's text or comments is a note for it: typing `@` offers it too, as *Your name's agent*, and in Read mode it links to your inbox. Your agent finds these when it sorts your inbox, does what they ask and replies under them. Your own Needs attention leaves them out. Pick a name that isn't anyone's GitHub login.
 
 Everything it shows is written in the block, one line each:
 
@@ -50,7 +52,7 @@ login: your-github-login
 - `owner`: whose questions: the tasks they asked for, review, or whose agent has them.
 - `login`: whose mentions.
 
-It reads every note once for the mentions (then only the changed ones), so the first look in a big vault takes a moment. A question stays until your agent acts on the answer. A mention goes away when it's answered: a reply on the very next line, starting with `@` and the other person's login, or, in a Comments box, the next comment you post (it starts with `@` and their name for you). Or press **Seen** (or **All seen**): it folds under *Seen*, kept in your inbox's `seen_mentions` property, so all your devices agree.
+It reads every note once for the mentions (then only the changed ones), so the first look in a big vault takes a moment. A question stays until your agent acts on the answer. A mention goes away when it's answered: a reply on the very next line, starting with `@` and the other person's login, or, in a Comments box, the next comment you post (it starts with `@` and their name for you). Or press **Seen** (or **All seen**): it folds under *Seen*, kept in your inbox's `seen_mentions` property, so all your devices agree. When the *Seen* list gets long, **Resolve all** inside it marks them resolved and empties it; they don't come back as new.
 
 While something waits on you (a question with no answer, a mention with no reply that isn't seen), the **Inbox** button shows a red dot. [Add a reading list](../Tasks/Add%20a%20reading%20list.md) has a question and the [Guide](../Guide.md) a mention, so your [inbox](../Notes/Inbox.md) lists both.
 
@@ -71,6 +73,21 @@ Each person can have their own in `Notes/Inboxes/`, with their GitHub login in i
 Add `reviews` to a needs-attention block's show line. For a review-only panel, use the same block with `show: reviews`. Set `review-statuses: Testing`, or a comma-separated list such as `Testing, Needs review`. The default is Testing; older blocks retain their existing show choices.
 
 Reviews come first. A named reviewer takes precedence over an assignee; with no reviewer the assignee identifies the person. A review task appears once within a combined box even when it also has a question or assignment. It stays visible until its status changes, including after Seen on other items.
+
+Each writable review row has **Mark as Done**. Confirm once to save the project's finished status in one commit; the assignee and other fields stay as saved, and the row leaves the list. Click the task name to open it for a closer look or rework. A changed task or conflicting save is refused; reload before trying again. Read-only vaults have no completion button.
+
+Each review row shows the task's **review** summary: what changed and what to test, the first three lines of each, with a link to the task for the rest. Whoever hands a task to review writes it in a `review` block on the task:
+
+~~~markdown
+```review
+changed:
+- The settings page saves the theme.
+test:
+- Change the theme, reload: it stays.
+```
+~~~
+
+A task without one says its summary is missing; nothing is made up from its history.
 
 Press **Review** to open the task, check its criteria, then use its Status field to close it as Done or return it to In Progress with a comment explaining changes. Follow your project's review handoff rules. [Review the example vault](../Tasks/Review%20the%20example%20vault.md) demonstrates the Testing state.
 

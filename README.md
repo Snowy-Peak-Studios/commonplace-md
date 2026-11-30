@@ -4,19 +4,22 @@
 
 **A common place for your everyday: your project's wiki, notes and task board, your private notes and recipes, all in your own GitHub repo, for free.**
 
-**[Open Commonplace.md](https://snowy-peak-studios.github.io/commonplace-md/)** · [Roadmap](ROADMAP.md) · [Support us on Ko-fi](https://ko-fi.com/jansnieg)
+**[Open Commonplace.md](https://snowy-peak-studios.github.io/commonplace-md/)** · [Roadmap](ROADMAP.md) · [Support us on Ko-fi](https://ko-fi.com/jansnieg) · [For teams](#for-companies-and-bigger-teams)
 
 *Don't rely on your agent's memory: make your own vault with all the answers.*
 
 </div>
 
+**Contents:** [What it is](#what-it-is) · [A look inside](#a-look-inside) · [Quick start](#quick-start) · [Guides](#guides) · [For companies and bigger teams](#for-companies-and-bigger-teams) · [License](#license)
+
 ## What it is
 
 **Commonplace.md** brings your wiki, notes and task board together as plain Markdown files you own. Keep them in a local vault on one device, or in your own GitHub repo for a team and multiple devices. It runs in your browser and can be installed as an app.
 
-- **Notes that stay yours:** linked pages, pictures, checklists, diagrams and tables.
+- **Notes that stay yours:** linked pages, pictures, checklists, diagrams and tables, with tags and 0 to 5 stars to find the best ones.
+- **Fold as you read:** headings fold their section, and each block can fold on its own. Your device remembers per note; PDF export includes the full page.
 - **Tasks alongside the context:** boards, subtasks, relations, sprints and fields you choose.
-- **People and AI agents together:** your inbox, project rules and decisions live in the same files.
+- **People and AI agents together:** your inbox, project rules and decisions live in the same files. Agents save their reports and handoffs there too, so you can [switch agents](example-vault/How%20To/Switch%20AI%20agents.md) and the next one carries on.
 - **Free and open source:** no server or account of ours. GitHub saves are commits; local notes stay on your device.
 
 ## A look inside
@@ -31,9 +34,11 @@
 
 ## Quick start
 
-1. **[Open the app](https://snowy-peak-studios.github.io/commonplace-md/)** and choose **Add a vault on this device**.
+1. **[Open the app](https://snowy-peak-studios.github.io/commonplace-md/)**. The first page asks where your notes should live: choose **On this device** › **Start on this device**.
 2. **Pick an example vault** to try the features, or start empty. No GitHub account or token is needed for a local vault.
-3. **Write and save.** In Chrome or Edge on a computer, you can keep real files in a folder. For a browser-only vault, use **Download a copy** regularly: clearing browser data removes its notes.
+3. **Write and save.** In Chrome or Edge on a computer, you can keep real files in a folder. For a browser-only vault, use **Download a copy** regularly: clearing browser data removes its notes. **Restore a copy you downloaded** brings one back as a new vault.
+
+**Just trying it, or casual use?** [Download the latest release](https://github.com/Snowy-Peak-Studios/commonplace-md/releases/latest) (`commonplace-md-<version>.zip`), unzip it and open `index.html` in Chrome or Edge. No account, no token, no internet: it opens the example notes, and your changes stay in that browser. [More](docs/getting-started.md#try-it-from-a-download).
 
 **For a team or several devices:** [connect your own GitHub repo](docs/getting-started.md#set-it-up-with-github). Each device gets a token you make; your repo controls who can read and save.
 
@@ -41,17 +46,31 @@
 
 ## Guides
 
+Every guide in `docs/`, in one place.
+
 | Looking for… | Read |
 | --- | --- |
+| Setting it up, on one device or with GitHub | [Getting started](docs/getting-started.md) |
 | How to use it and what it does | [Usage and features](docs/using-commonplace.md) · [Short how-to pages](example-vault/How%20To/How%20To.md) |
 | Every block, its options and examples | [Block reference](docs/blocks.md) |
 | Markdown, links and supported file features | [Markdown examples](docs/markdown-and-blocks.md) · [Markdown support](docs/markdown-support.md) |
 | Repo settings, task fields and sprints | [Settings reference](docs/settings.md) |
-| Starter vaults and the feature-guide files | [Example vaults](docs/example-vaults.md) |
+| Screenshots of the board, tasks and phone layouts | [Gallery](docs/gallery.md) |
+| The two example folders: `example-vault/` shows every feature, `examples/` has starter vaults for kinds of use | [Example vaults](docs/example-vaults.md#two-example-folders) |
 | Team access, invite links and inboxes | [Sharing and inboxes](docs/collaboration.md) |
-| Agent setup, rules and skills | [Working with AI agents](docs/ai-agents.md) |
+| Agent setup, rules and skills, and switching agents | [Working with AI agents](docs/ai-agents.md) · [Switch AI agents](example-vault/How%20To/Switch%20AI%20agents.md) |
 | Tokens, local storage and network access | [Privacy and security](docs/privacy.md) |
 | Running locally, tests and code layout | [Contributing](docs/contributing.md) |
+
+## For companies and bigger teams
+
+Does your company or a bigger team use Commonplace.md? Please [support us on Ko-fi](https://ko-fi.com/jansnieg): it keeps the project going.
+
+Need more than the free app? Write to **[hello@snowypeakstudios.com](mailto:hello@snowypeakstudios.com)** about a version made for your team, for example with:
+
+- user accounts and user permissions
+- repositories that aren't on GitHub
+- other features your team needs
 
 ## License
 
