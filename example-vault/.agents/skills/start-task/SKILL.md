@@ -15,7 +15,7 @@ Run `git status --short`. If there's uncommitted work from before, say so in the
 
 ## 2. Pull
 
-`git pull --rebase --autostash`, so the claims others pushed are in.
+`git pull --rebase --autostash` in your own folder (`AGENTS.md`, Several agents at once), so the claims others pushed are in.
 
 ## 3. Find the task
 

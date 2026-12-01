@@ -9,7 +9,7 @@ How every working session starts (`AGENTS.md`, Every session starts the same way
 
 ## 1. Pull
 
-`git pull --rebase --autostash`. People write from their phones and other devices all day. If the rebase stops on a conflict, sort it out first, keeping both sides' edits.
+`git pull --rebase --autostash`, in your own folder (`AGENTS.md`, Several agents at once). People write from their phones and other devices all day. If the rebase stops on a conflict, sort it out first, keeping both sides' edits.
 
 ## 2. The goals
 

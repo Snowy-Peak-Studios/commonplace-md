@@ -11,6 +11,7 @@ AI agents that can run git (Claude Code, Codex and others) can work in your vaul
 - pulls first, and reads the **current goals** on the Task Board, so what it picks and proposes serves them;
 - reads **your inbox**, and every ` ```new-tasks ` block with your name anywhere in the vault, and turns what you wrote there into task notes, with IDs and acceptance criteria;
 - picks a free task and **claims** it (status and assignee, committed and pushed) before it changes anything, so two agents never work on the same task;
+- **works beside other agents** at the same time, each in its own git worktree, so no one's pull or commit touches another's work ([Several agents at once](#several-agents-at-once));
 - keeps the Task Board and the other notes up to date, and writes what it did and the commit into the task when it's done;
 - **saves its memory in the vault**: reports, decisions and checks on the task, and a handoff before it stops, so [another agent can carry on](#switch-agents) without its chat;
 - asks you on the task when it needs a decision, with a line under **Needs attention** in your inbox that links to it, and works on something else while it waits.
@@ -53,6 +54,31 @@ To start a session, open the agent in the notes repo and paste:
 Read AGENTS.md and follow it: pull, read the current goals and my inbox, and sort my new tasks into
 task notes. Then tell me which task you'd pick next and why, and wait for my go-ahead before you start it.
 ```
+
+### Several agents at once
+
+You can run two agents at the same time (Claude Code and Codex, say), or one agent while you edit on your computer. Each needs a folder of its own, so one's pull or commit never touches the other's unsaved work. Git does this with **worktrees**: more folders of the same repo, each on its own branch. The rules are in [`AGENTS.md`](../example-vault/AGENTS.md#several-agents-at-once); in short:
+
+1. **Each agent gets its own worktree of the vault**, made once next to it, and works, pulls and commits only there:
+
+   ```sh
+   git worktree add -b codex-work ../my-vault-codex origin/main
+   git push origin HEAD:main      # from that folder, after each commit
+   ```
+
+2. **Claims and changes to a task's `assets` block are pushed at once**, so the other agent sees what's taken before it claims. Two tasks that plan the same file wait for each other.
+3. **Code next to the vault** gets a worktree and a branch for each task. At the end the branch is rebased onto the working branch and that branch moves forward to it; the agent that finishes second sorts out any clash:
+
+   ```sh
+   git worktree add -b task-12 ../my-app-task-12 dev   # start
+   git rebase dev                                       # done: in ../my-app-task-12
+   git merge --ff-only task-12                          # then in the app's own folder, and push
+   git worktree remove ../my-app-task-12 && git branch -d task-12
+   ```
+
+4. **Keep files a tool makes out of git** (builds, code graphs, version numbers raised in every commit): every pair of branches clashes on them.
+
+Nobody pulls with `--autostash` in a folder where someone else is working: it puts their unsaved changes away for a moment.
 
 ### Switch agents
 

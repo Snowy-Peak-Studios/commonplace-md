@@ -58,7 +58,7 @@ Your person may switch agents, or start a new session, at any time. What isn't s
 
 ## Every session starts the same way
 
-1. `git pull --rebase --autostash`. People write from their phones and other devices all day. If the rebase stops on a conflict, sort it out first, keeping both sides' edits.
+1. `git pull --rebase --autostash`, in your own folder ([Several agents at once](#several-agents-at-once)). People write from their phones and other devices all day. If the rebase stops on a conflict, sort it out first, keeping both sides' edits.
 2. Read the **current goals** at the top of `Task Board.md`. Weigh every task you pick and everything you propose against them, say which goal a task serves, and flag work that serves none.
 3. Read **your own person's inbox**, and no one else's: the note in `Notes/Inboxes/` whose `owner` is your `git config user.name` (`grep -rl "^owner: <name>$" Notes`); if there's none, the shared `Notes/Inbox.md`.
    - **New tasks:** every ` ```new-tasks ` block in the vault whose `owner:` is your person, on any page (`grep -rln '^```new-tasks' --include=*.md .`), and the items written under **New tasks** in their inbox: turn each item into a task note (or add it to a task that already covers it), with `requested_by` your person. Then take the item out after its task is saved. For another vault, follow Sibling vaults and routing below before removing it. Blocks with someone else's `owner:`, or none, are not yours.
@@ -103,7 +103,7 @@ Tasks that belong here can still be committed with their source cleanup in one s
 
 ### Claim before any other change
 
-1. `git pull --rebase --autostash`.
+1. `git pull --rebase --autostash`, in your own folder.
 2. Set `status: In Progress` and `assignee: <git user.name> (<agent name>)`, e.g. `Ann Example (Claude)`. A task your person claimed for you gets your agent name added the same way, so other sessions see it's taken.
 3. Commit only that task note, as `<ID>: claimed by <assignee>`, and push.
 4. If the push is refused, pull and look again. If the task is now someone else's, theirs stands: drop your claim and pick another.
@@ -115,7 +115,7 @@ Tasks that belong here can still be committed with their source cleanup in one s
 
 ### Occupied assets
 
-- When a task will change files or assets, list them in its ` ```assets ` block when you claim it: one path per line from the repo's root, a folder ending with `/`. It's the plan, so your person and other agents can see what the task will touch. Update it when the plan changes. What you really changed is in the task's commits, not here.
+- When a task will change files or assets, list them in its ` ```assets ` block when you claim it: one path per line from the repo's root, a folder ending with `/`. It's the plan, so your person and other agents can see what the task will touch. Update it when the plan changes, and commit and push that change alone, at once, like a claim, so other agents see it. What you really changed is in the task's commits, not here.
 - **Before you claim**, look at the task's *Occupied assets* box (or the ` ```occupied ` block on the Task Board). A warning there means another task in progress plans to change the same file: tell your person and ask before you start, rather than working on it at the same time.
 
 ### Done
@@ -123,6 +123,20 @@ Tasks that belong here can still be committed with their source cleanup in one s
 - When your person requires review, finish the criteria and checks, record the work/commit and previous agent assignment, write the task's `review` block (what changed and what to test, a few short lines each; [the format](How%20To/Use%20your%20inbox.md#review-completed-work)), then hand the task to its reviewer in Testing (or the configured review state). They have the final close/rework decision. Do not claim a review handoff as approval.
 - Otherwise set `status: Done` only when every criterion is met, or record an explicit decision by your person to close it. Write the work and commit in its notes; keep assignment/history.
 - If part of it is left, narrow the task to what was done (Done) and add a new To Do task for exactly what's left.
+
+## Several agents at once
+
+Two agents, or an agent and your person at their computer, can work at the same time if each has a folder of its own. A git worktree is a second folder of the same repo, on its own branch.
+
+- **Your own worktree of the vault.** Make it once, next to the vault's folder: `git worktree add -b <agent>-work ../<vault>-<agent> origin/main` (with your branch instead of `main`). Pull, work and commit there, and push with `git push origin HEAD:main`. Nobody works in a folder another agent uses.
+- **Never pull with `--autostash` in a folder where someone else is working.** It puts their unsaved changes away for a moment and brings them back, and if they save in that moment, their work tangles or is lost.
+- **Claims and assets go up at once.** Push the claim before you start, and any change to the task's `assets` block as soon as you make it, alone, like a claim. Then the other agent sees what you'll touch before it claims. Two tasks that plan the same file don't run at the same time: ask your person.
+- **Code next to the vault** gets a worktree and a branch for each task: `git worktree add -b <ID> ../<code>-<ID> <working branch>`. Git doesn't copy the files it ignores (local settings, installed packages), so copy or link the ones you need. When the work is done:
+  1. In the task's worktree, `git rebase <working branch>`. If it stops on a clash, fix it there and `git rebase --continue`: whoever finishes second sorts it out.
+  2. In the code's own folder, `git merge --ff-only <ID>`, then push as you usually do.
+  3. `git worktree remove ../<code>-<ID>` and `git branch -d <ID>`.
+- **Files a tool makes** clash in every pair of branches: a build, a code graph, a version number raised by hand in each commit. Keep them out of git, or let the deploy make them, when you can.
+- Each agent still takes one task at a time.
 
 ## Questions
 
