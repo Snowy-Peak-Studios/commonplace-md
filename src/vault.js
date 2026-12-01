@@ -1939,6 +1939,63 @@ export function boardColumns(notes, options, setup, { sprint = null, resolve, id
 }
 
 
+/** Visible lanes, including an explicit empty lane; area cards may occur in more than one row. */
+export function boardLanes(columns, notes, mode, setup, resolve) {
+  if (!mode) return [{ key: "", label: "", value: "", columns }];
+  const field = mode === "epic" ? "part_of" : mode;
+  const prop = fieldProp(setup, field), type = fieldProp(setup, "type");
+  const byPath = new Map(notes.map(n => [n.path, n]));
+  const lanes = new Map();
+  const add = (value, label = value) => {
+    const key = String(value).toLowerCase();
+    if (!lanes.has(key)) lanes.set(key, { key, label, value, columns: columns.map(c => ({ status: c.status, cards: [] })) });
+    return lanes.get(key);
+  };
+  if (mode === "epic") {
+    for (const n of notes) if (String(n.props[type] ?? "").trim().toLowerCase() === "epic") add(n.path, [n.props.id, n.path.split("/").at(-1).replace(/\.md$/i, "")].filter(Boolean).join(" "));
+  } else if (mode === "area" || mode === "type") {
+    for (const value of setup.fields.find(f => f.key === mode)?.values ?? []) if (mode !== "type" || value.toLowerCase() !== "epic") add(value);
+  }
+  const none = add("", "No " + mode);
+  for (const [i, column] of columns.entries()) for (const card of column.cards) {
+    const props = byPath.get(card.path)?.props ?? {};
+    const laneCard = { ...card, laneRaw: props[prop] };
+    let values;
+    if (mode === "epic") {
+      const seen = new Set([card.path]); let from = card.path, target = linkTarget(props[prop]), epic = "";
+      while (target) {
+        const path = resolve?.(target, from), parent = byPath.get(path);
+        if (!parent || seen.has(path)) break;
+        seen.add(path);
+        if (String(parent.props[type] ?? "").trim().toLowerCase() === "epic") { epic = path; break; }
+        from = path; target = linkTarget(parent.props[prop]);
+      }
+      values = epic ? [epic] : [];
+    } else values = mode === "area" ? card.area : [String(props[prop] ?? "").trim()].filter(Boolean);
+    for (const value of new Map(values.map(v => String(v).trim()).filter(Boolean).map(v=>[v.toLowerCase(),v])).values()) add(value).columns[i].cards.push(laneCard);
+    if (!values.length) none.columns[i].cards.push(laneCard);
+  }
+  return [...lanes.values()].sort((a,b) => !a.key ? 1 : !b.key ? -1 : a.label.localeCompare(b.label));
+}
+
+/** Moving an area replaces its source value; the empty lane clears the field. */
+export function boardLaneEdits(card, mode, from, to, setup, notes, resolve) {
+  if (!mode || from.key === to.key) return [];
+  const prop = fieldProp(setup, mode === "epic" ? "part_of" : mode);
+  let value = to.value;
+  if (mode === "area") {
+    const kept = card.area.filter(a => a.toLowerCase() !== from.value.toLowerCase());
+    value = to.value ? [...new Map([...kept, to.value].map(v=>[v.toLowerCase(),v])).values()] : [];
+  } else if (mode === "epic" && value) {
+    const target = notes.find(n => n.path === value);
+    if (!target || String(target.props[fieldProp(setup,"type")] ?? "").trim().toLowerCase() !== "epic") throw Error("The target epic is no longer available.");
+    const problem = parentProblem(notes, card.path, value, { prop, resolve });
+    if (problem) throw Error(problem);
+    value = `[[${value.replace(/\.md$/i, "")}]]`;
+  }
+  return [[prop, value]];
+}
+
 /** Tasks waiting for this person's review. A declared reviewer takes precedence over the assignee. */
 export function reviewTasks(notes, setup, identity, statuses = ["Testing"]) {
   const status = fieldProp(setup, "status"), type = fieldProp(setup, "type");

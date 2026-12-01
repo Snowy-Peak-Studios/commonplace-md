@@ -3,14 +3,14 @@
 import { DOMPurify, yamlLoad } from "../vendor/vendor.js";
 import { GitHub, newTokenUrl } from "./github.js";
 import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
-import { Mirror } from "./mirror.js";
+import { Mirror, unreachable } from "./mirror.js";
 import {
   LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind, mediaType, mediaAttachment, MEDIA_ACCEPT, captureAttachment, captureAttachmentText, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate, splitFrontMatter, titleProblem, toLf,
   inboxCandidates, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker, reposToCheck, repoKey,
   CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks, WAITING, waitingDays, waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, listProp, parentTarget,
   pageListDepth, tocTree, subpagesOf,
   fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint, sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, githubFileUrl, assetList, assetOptions, taskAssets, occupiedAssets, assetConflicts,
-  sprintSuggestions, taskCommitLinks, linkList, relationFields, taskRelations, blockedTasks,
+  boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList, relationFields, taskRelations, blockedTasks,
   hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY, localOnlyLinks, linkCandidates, localOnlyFrom, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, newTasksBlock, newTaskItems, replaceNewTasks, editNewTask, addComment, commentReply,
   blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage, withTaskLayout, boardColumns, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview, sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen, keptResolved,
   noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
@@ -3574,11 +3574,17 @@ function refreshInboxBox(repo) {
  * Updates a task from a top tasks box in one commit. `said` (e.g.
  * "pushed to Sprint 2") is what the commit and the message say instead of "<key> set to <value>".
  */
-async function changeTask(repo, path, key, value, picker, { said = "", also = () => [], allow = null } = {}) {
+async function changeTask(repo, path, key, value, picker, { said = "", also = () => [], allow = null, fresh = false } = {}) {
   picker.disabled = true;
   let saved = false;
   try {
-    const { text, sha } = await gh.readText(repo, fullPath(repo, path));
+    let data;
+    try { data = await gh.readText(repo, fullPath(repo, path), { fresh, readOnly: true }); }
+    catch (e) {
+      if (!fresh || isLocal(repo) || !unreachable(e)) throw e;
+      data = await gh.readText(repo, fullPath(repo, path)); // cached offline edits still queue normally
+    }
+    const { text, sha } = data;
     const now = noteProps(text);
     const known = baseCache("baseProps", repo);
     const changed = allow && !allow(now);
@@ -4190,7 +4196,8 @@ function fillBoards(root, f) {
   const tasks = taskNotes(f.repo, setup);
   const resolve = (target, from) => tree.index.resolve(target, from);
   for (const [index, el] of [...blocks].entries()) {
-    const options = boardOptions(el.querySelector("code").textContent);
+    let options;
+    try { options = boardOptions(el.querySelector("code").textContent); } catch (e) { el.replaceWith(h("p", { class: "bad", role: "status" }, e.message)); continue; }
     const sprintList = options.sprint ? sprintNotes(f.repo, setup).notes : [];
     if (!tasks.notes || !sprintList) {
       fill(el, h("p", { class: "board-muted", role: "status" }, "Loading board…"));
@@ -4204,75 +4211,88 @@ function fillBoards(root, f) {
 }
 
 function taskBoard(f, columns, setup, options, index, identity) {
-  const writable = canWrite(f.repo);
-  const editableFields = setup.fields.filter((field) => field.on && ["priority", "assignee"].includes(field.key));
-  const login = loginFor(f.repo);
-  const mine = login ? h("input", { type: "checkbox", checked: !!identity }) : null;
+  const writable = canWrite(f.repo), mode = options.swimlanes || "";
+  const editableFields = setup.fields.filter(field => field.on && ["priority", "assignee"].includes(field.key));
+  const login = loginFor(f.repo), mine = login ? h("input", { type: "checkbox", checked: !!identity }) : null;
   mine?.addEventListener("change", async () => {
     if (!f.myBoards) f.myBoards = new Map();
     if (mine.checked) {
       const people = await loadPeople(f.repo).catch(() => []);
       if (!mine.isConnected || !mine.checked) return;
-      const name = people.find((person) => person.login.toLowerCase() === login.toLowerCase())?.name ?? login;
+      const name = people.find(person => person.login.toLowerCase() === login.toLowerCase())?.name ?? login;
       f.myBoards.set(index, { name, login });
     } else f.myBoards.delete(index);
     redrawNote();
     f.dom.preview.querySelectorAll(".task-board")[index]?.querySelector(".board-mine input")?.focus({ preventScroll: true });
   });
-  const key = fieldProp(setup, "status");
+  const key = fieldProp(setup, "status"), notes = taskNotes(f.repo, setup).notes ?? [];
+  const resolve = (target, from) => app.trees.get(f.repo.id).index.resolve(target, from);
+  const lanes = boardLanes(columns, notes, mode, setup, resolve);
   let dragged = null;
-  const move = async (card, status, picker) => {
-    if (picker.disabled || status.toLowerCase() === card.status.toLowerCase()) return;
-    await changeTask(f.repo, card.path, key, status, picker,
-      { allow: (current) => String(current[key] ?? "").trim() === card.status });
+  const move = async (card, status, picker, from, to = from) => {
+    if (picker.disabled || status === card.status && from.key === to.key) return;
+    let edits;
+    try { edits = boardLaneEdits(card, mode, from, to, setup, notes, resolve); }
+    catch (e) { toast(e.message, "error"); redrawNote(); return; }
+    const laneProp = fieldProp(setup, mode === "epic" ? "part_of" : mode);
+    await changeTask(f.repo, card.path, key, status, picker, {
+      fresh: true,
+      said: edits.length ? "board status and lane updated" : "",
+      also: () => [...edits, ...(mode === "assignee" && edits.length ? assignmentEdits(to.value) : [])],
+      allow: current => String(current[key] ?? "").trim() === card.status && (!mode || JSON.stringify(current[laneProp] ?? "") === JSON.stringify(card.laneRaw ?? "")),
+    });
     if (picker.isConnected) redrawNote();
   };
-  const scroller = h("div", { class: "board-columns", tabindex: "0", "aria-label": "Status columns" });
-  for (const { status, cards } of columns) {
-    const column = h("section", { class: "board-column", "aria-label": status },
-      h("h3", {}, status, h("span", { class: "board-muted" }, String(cards.length))));
-    if (writable) {
-      column.addEventListener("dragover", (event) => {
-        if (!dragged || dragged.card.status.toLowerCase() === status.toLowerCase()) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-      });
-      column.addEventListener("drop", (event) => {
-        if (!dragged) return;
-        event.preventDefault();
-        const { card, picker } = dragged;
-        dragged = null;
-        move(card, status, picker);
-      });
-    }
-    for (const card of cards) {
-      const title = shownName(card.path);
-      const picker = writable ? h("select", { "aria-label": "Status of " + (card.id || title) },
-        columns.map((target) => h("option", { value: target.status, selected: target.status === status }, target.status))) : null;
-      picker?.addEventListener("change", () => move(card, picker.value, picker));
-      const tile = h("article", { class: "board-card" },
-        h("a", { href: hrefFor(f.repo, card.path) }, card.id && h("span", { class: "board-muted" }, card.id), title),
-        h("div", { class: "board-card-meta" }, [card.priority, card.assignee, ...card.area].filter(Boolean).join(" · ")),
-        writable && editableFields.length ? h("div", { class: "board-card-actions" }, picker,
-          h("button", { class: "icon-btn board-edit", type: "button", title: "Edit card",
-            "aria-label": "Edit card " + (card.id || title), onclick: () => editBoardCard(f, card, editableFields) }, icon("edit"))) : picker);
+  const limitFor = status => Object.hasOwn(options.limits ?? {}, status.toLowerCase()) ? options.limits[status.toLowerCase()] : undefined;
+  const over = status => limitFor(status) !== undefined && columns.find(c=>c.status===status).cards.length > limitFor(status);
+  const rows = [];
+  for (const lane of lanes) {
+    const scroller = h("div", { class: "board-columns", tabindex: "0", "aria-label": mode ? lane.label + " status columns" : "Status columns" });
+    for (const { status, cards } of lane.columns) {
+      const limit = limitFor(status), total = columns.find(c=>c.status===status).cards.length;
+      const column = h("section", { class: "board-column" + (over(status) ? " board-over-limit" : ""), "aria-label": mode ? lane.label + " · " + status : status, "data-status": status },
+        h("h3", {}, status, h("span", { class: "board-muted" }, String(cards.length))),
+        limit !== undefined ? h("p", { class: over(status) ? "bad board-wip" : "board-muted board-wip", role: over(status) ? "status" : null }, `${total} / ${limit} across all lanes${over(status) ? " · Over limit" : ""}`) : null);
       if (writable) {
-        tile.draggable = true;
-        tile.addEventListener("dragstart", (event) => {
-          if (picker.disabled) { event.preventDefault(); return; }
-          dragged = { card, picker };
-          event.dataTransfer.effectAllowed = "move";
-          event.dataTransfer.setData("text/plain", card.path);
+        column.addEventListener("dragover", event => {
+          if (!dragged || dragged.card.status === status && dragged.lane.key === lane.key) return;
+          event.preventDefault(); event.dataTransfer.dropEffect = "move";
         });
-        tile.addEventListener("dragend", () => { dragged = null; });
+        column.addEventListener("drop", event => {
+          if (!dragged) return;
+          event.preventDefault(); const { card, picker, lane: from } = dragged; dragged = null;
+          move(card, status, picker, from, lane);
+        });
       }
-      column.append(tile);
+      for (const card of cards) {
+        const title = shownName(card.path), label = card.id || title;
+        const picker = writable ? h("select", { "aria-label": "Status of " + label }, columns.map(target=>h("option", { value: target.status, selected: target.status === status }, target.status))) : null;
+        picker?.addEventListener("change", () => move(card, picker.value, picker, lane));
+        const lanePicker = writable && mode ? h("select", { "aria-label": "Lane of " + label }, lanes.map(target=>h("option", { value: target.key, selected: target.key === lane.key }, target.label))) : null;
+        lanePicker?.addEventListener("change", () => move(card, card.status, lanePicker, lane, lanes.find(target=>target.key === lanePicker.value)));
+        const tile = h("article", { class: "board-card", "data-path": card.path },
+          h("a", { href: hrefFor(f.repo, card.path) }, card.id && h("span", { class: "board-muted" }, card.id), title),
+          h("div", { class: "board-card-meta" }, [card.priority, card.assignee, ...card.area].filter(Boolean).join(" · ")),
+          writable && editableFields.length ? h("div", { class: "board-card-actions" }, picker,
+            h("button", { class: "icon-btn board-edit", type: "button", title: "Edit card", "aria-label": "Edit card " + label, onclick: () => editBoardCard(f, card, editableFields) }, icon("edit"))) : picker, lanePicker);
+        if (writable) {
+          tile.draggable = true;
+          tile.addEventListener("dragstart", event => {
+            if (picker.disabled) { event.preventDefault(); return; }
+            dragged = { card, picker, lane }; event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", card.path);
+          });
+          tile.addEventListener("dragend", () => { dragged = null; });
+        }
+        column.append(tile);
+      }
+      scroller.append(column);
     }
-    scroller.append(column);
+    rows.push(mode ? h("section", { class: "board-lane", "aria-label": lane.label, "data-lane": lane.key }, h("h3", {}, lane.label), scroller) : scroller);
   }
   return h("section", { class: "task-board", "aria-label": "Task board" },
     !options.columns.length && h("p", { class: "board-muted" }, "Columns use the statuses from Task fields."),
-    mine && h("label", { class: "board-mine" }, mine, "Assigned to me"), scroller);
+    options.limits && h("p", { class: "board-muted" }, "Limits count visible tasks once across all lanes. Over-limit moves are allowed."),
+    mine && h("label", { class: "board-mine" }, mine, "Assigned to me"), rows);
 }
 
 /** Keep both fields in one card action; each field saves independently. */

@@ -64,6 +64,8 @@ That one gives a note 0 to 5 stars. Put it in a template and every note made fro
 | The whole project | ` ```board ` (task cards by status), ` ```sprint ` (a sprint's progress), ` ```occupied ` (files tasks in progress plan to change), ` ```ai-work-time ` (AI time by area and type), ` ```local-only-links ` (links from shared notes into a `_local_only` folder, which stays on one device) |
 | Any page | ` ```rating ` (stars), ` ```base ` (a table of notes), ` ```toc ` (this page's headings), ` ```subpages ` (the pages under this one), ` ```mermaid ` (a diagram) |
 
+Board blocks can group cards into assignee, area, type or epic swimlanes and show advisory per-column work limits. Drag between lanes or use a card’s lane selector; status and lane changes save together ([options](blocks.md#board)).
+
 Each block's options, with examples: the [block reference](blocks.md).
 
 ## What it does

@@ -392,7 +392,7 @@ export function renderNote(md, text, env) {
 export function boardOptions(src) {
   const fields = {};
   for (const line of src.split(/\r?\n/)) {
-    const match = /^\s*(columns|areas|assignee|sprint|type)\s*:\s*(.*?)\s*$/i.exec(line);
+    const match = /^\s*(columns|areas|assignee|sprint|type|swimlanes|limits)\s*:\s*(.*?)\s*$/i.exec(line);
     if (match) fields[match[1].toLowerCase()] = match[2];
   }
   const list = (key) => {
@@ -404,8 +404,23 @@ export function boardOptions(src) {
       return true;
     });
   };
-  return { columns: list("columns"), areas: list("areas"), assignee: fields.assignee ?? "",
+  const options = { columns: list("columns"), areas: list("areas"), assignee: fields.assignee ?? "",
     sprint: fields.sprint ?? "", types: list("type") };
+  if (fields.swimlanes !== undefined) {
+    if (!["assignee", "area", "type", "epic"].includes(fields.swimlanes)) throw Error("Swimlanes must be assignee, area, type or epic.");
+    options.swimlanes = fields.swimlanes;
+  }
+  if (fields.limits !== undefined) {
+    options.limits = {};
+    for (const item of fields.limits.split(",").map(x=>x.trim()).filter(Boolean)) {
+      const m = /^(.*\S)\s+(\d+)$/.exec(item);
+      if (!m || !Number.isSafeInteger(Number(m[2]))) throw Error("Limits need a column name and a nonnegative whole number, such as In Progress 5.");
+      const key = m[1].trim().toLowerCase();
+      if (Object.hasOwn(options.limits, key)) throw Error("A column limit is repeated.");
+      Object.defineProperty(options.limits,key,{value:Number(m[2]),enumerable:true});
+    }
+  }
+  return options;
 }
 
 /**

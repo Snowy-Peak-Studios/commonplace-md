@@ -108,3 +108,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Sprint charts
 
 `node sprint-charts.mjs <screenshots-folder>` uses fictional GitHub snapshots with every remote request intercepted and writes refused. It checks burndown, ideal values, velocity at sprint end, custom field names, deleted historical tasks, estimate fallback, owner tokens and folders, unavailable history/retry, local/no-token isolation, explicit blocks and preview resize. Review desktop/phone light/dark screenshots.
+
+## Board lanes and work limits
+
+`node board-lanes.mjs <screenshots-folder>` uses fictional GitHub notes with every request intercepted and saves answered locally. It checks all four lane modes, empty targets, multi-area cards without double-counting WIP totals, atomic status/lane moves, permitted overflow, mobile selectors, stale fields, save conflicts and read-only views. Review desktop/phone light/dark screenshots.

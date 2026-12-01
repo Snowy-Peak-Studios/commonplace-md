@@ -1515,7 +1515,7 @@ await fresh.close();
 await page.setViewport({ width: 1280, height: 860 });
 await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
 const boardPicker = '.task-board select[aria-label="Status of T-3"]';
-check(await until(() => document.querySelectorAll(".task-board .board-column").length === 6 && !!document.querySelector('.board-column[aria-label="Testing"]'), 15000),
+check(await until(() => new Set([...document.querySelectorAll(".task-board .board-column")].map(el=>el.dataset.status || el.getAttribute("aria-label"))).size === 6 && !!document.querySelector('.board-column[data-status="Testing"], .board-column[aria-label="Testing"]'), 15000),
   "the board shows a column for each configured status");
 check(await page.$eval(".task-board", (el) => !el.textContent.includes("Get set up") && el.textContent.includes("Columns use the statuses from Task fields.")),
   "the board names the source of its columns and omits the epic");
@@ -1523,7 +1523,7 @@ const boardTask = await realFile("Tasks/Try the app on a phone.md");
 boardState = { path: taskPath, ...boardTask };
 const boardPuts = puts.length;
 await page.select(boardPicker, "Done");
-check(await until(() => !!document.querySelector('.board-column[aria-label="Done"] select[aria-label="Status of T-3"]'), 15000),
+check(await until(() => !!document.querySelector('.board-column[data-status="Done"] select[aria-label="Status of T-3"], .board-column[aria-label="Done"] select[aria-label="Status of T-3"]'), 15000),
   "the status menu moves a board card to the chosen column");
 check(puts.length === boardPuts + 1 && puts.at(-1).text === boardTask.text.replace(/^status: In Progress$/m, "status: Done"),
   "the move makes one commit that changes only the status");

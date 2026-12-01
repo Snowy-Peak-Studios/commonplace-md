@@ -280,8 +280,16 @@ sprint: current
 | `type` | Comma-separated task types. Empty or omitted: any type. |
 | `assignee` | One assignee to filter by. Empty or omitted: anyone. |
 | `sprint` | `current`, `next`, a sprint name or wikilink. Empty or omitted: any sprint. |
+| `swimlanes` | `assignee`, `area`, `type` or `epic`. Omitted: no lanes. An empty-value lane is always present. |
+| `limits` | Column names and nonnegative whole limits, comma-separated: `In Progress 5, Testing 3`. Omitted: no limits. Names match columns without case differences. |
 
 All supplied filters apply together. Put this block directly in a note, outside embeds. Column and filter lists are comma-separated text, not YAML bracket lists. Leave out filters you do not need.
+
+Swimlanes use the configured property names. Assignee lanes keep the saved assignee value, including any agent suffix. Area cards with multiple values appear in each matching lane. Type lanes include configured non-epic types; epics themselves are not board cards. Epic lanes follow parent links to an ancestor epic, and include empty epics as drop targets. A card with no matching epic appears in No epic.
+
+A red column border and **Over limit** mean the visible column total exceeds its limit. Counts cover all lanes and count each task once, even when it appears in several area lanes. Filters and Assigned to me reduce the visible total; this is not a repository-wide limit. Nothing blocks moving a card over the limit.
+
+Drag to another lane and/or status column to save both changes in one note commit. On a phone, or with a keyboard, use the card’s lane and status selectors. A move to an area replaces its source area while preserving other areas; moving to No area clears all areas. No assignee, No type and No epic clear that field. Moving to an epic writes the parent link directly to that epic. Cycles, stale fields and save conflicts are refused without applying half a move. Other properties and body text are preserved. Read-only boards show the same lanes and limits without change controls.
 
 ## ai-work-time
 

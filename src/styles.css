@@ -1629,3 +1629,10 @@ select.input { padding-right: 8px; }
 .ideal-key { color: var(--muted); }
 .chart-table { overflow-x: auto; }
 @media (max-width: 860px) { .sprint-chart svg text { font-size: 24px; } }
+
+/* Swimlanes keep each row horizontally scrollable, including on phones. */
+.board-lane { margin-block: 1rem; min-width: 0; }
+.board-lane > h3 { font-size: 1rem; margin: 0 0 .5rem; }
+.board-lane .board-column { min-height: 6rem; }
+.board-over-limit { border-color: var(--danger); border-width: 2px; }
+.board-wip { margin: 0 0 .4rem; font-size: .8rem; }
