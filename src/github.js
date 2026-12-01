@@ -184,6 +184,19 @@ export class GitHub {
     return this.request("GET", `/repos/${r.owner}/${r.repo}/commits?${query}`);
   }
 
+  /** Latest reachable commit before a UTC boundary, pinned to the loaded branch revision. */
+  async commitBefore(r, until, ref = r.branch) {
+    const query = new URLSearchParams({ sha: ref, until, per_page: "1" });
+    const commits = await this.request("GET", "/repos/" + r.owner + "/" + r.repo + "/commits?" + query);
+    return commits[0]?.sha ?? null;
+  }
+
+  /** Historical chart blobs bypass the mirror and use the JSON text decoder. */
+  blobTextAt(r, sha) { return this.readBlobText(r, sha); }
+
+  /** Historical trees bypass the editable mirror, like historical text reads. */
+  treeAt(r, ref) { return this.tree(r, ref); }
+
   /** Historical reads bypass the device mirror: they must never replace today's editable note. */
   readTextAt(r, path, ref) {
     return this.readText({ ...r, branch: ref }, path);

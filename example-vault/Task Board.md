@@ -70,3 +70,17 @@ Optional: who looks after which tasks. AI agents following the [[AGENTS|agent ru
 | Sharing | Who can read and edit the notes | Your name |
 | Notes | The notes themselves, lists and data | Your name |
 | Docs | The start page and the guides | Your name |
+
+## Sprint charts
+
+These charts read this GitHub vault’s saved task history; in a local copy they explain why history is unavailable. The burndown names an example sprint so it remains useful after its dates pass. Open Chart data for the values.
+
+```sprint-chart
+show: burndown
+sprint: Sprint 1
+```
+
+```sprint-chart
+show: velocity
+range: 6
+```

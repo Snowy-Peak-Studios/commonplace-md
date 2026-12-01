@@ -19,6 +19,7 @@ In **Edit**, **Insert** in the top bar, next to the page title, lists every bloc
 | [assets](#assets) | The files and assets a task expects to occupy |
 | [occupied](#occupied) | The assets tasks in progress occupy now, and overlaps |
 | [local-only-links](#local-only-links) | Links from shared notes into a `_local_only` folder |
+| [sprint-chart](#sprint-chart) | Historical burndown or velocity, with a data table |
 | [sprint](#sprint) | A sprint's progress and tasks |
 | [board](#board) | Task cards in status columns |
 | [ai-work-time](#ai-work-time) | Recorded AI work time grouped as a chart |
@@ -172,6 +173,27 @@ The only option is `task`: a name, ID or wikilink in this vault. Default: the cu
 GitHub vaults read ten path commits at a time; **Load older** gets the next page. Each commit is compared with its first parent, including field additions and removals. Pages stay pinned to the loaded branch revision; reload the note from GitHub to see newer saves. Only changes committed on that branch are included: drafts, queued offline edits and another branch's work are absent. History follows this exact path, so commits before a rename are not followed. Merge changes are relative to the first parent, rather than a separate timeline of every merged branch. This is Git history, not a tamper-proof audit log; author names and dates come from commits.
 
 A local vault says no history is available and makes no GitHub call. No path history shows an empty message. Connection, read-access, rate-limit and historical parsing errors show **History unavailable** with **Retry history**. Reads use the vault owner's token and never replace the note's device copy. Loading another task stays in the same vault.
+
+## sprint-chart
+
+Draws saved sprint history as a chart with an expandable **Chart data** table. Add it with **Insert → Sprint chart**. No block means no chart or history requests.
+
+```sprint-chart
+show: burndown
+sprint: current
+```
+
+Use `show: velocity` and `range: 6` for the six most recent ended sprints. Burndown defaults to the sprint whose page contains the block, otherwise the current sprint. The `sprint:` option accepts a name or wikilink as well as `current` or `next`. The latter reports when the sprint has not started yet. Velocity ignores `sprint:`. `range` is 1–12, default 6; it applies only to velocity. An invalid option shows a message.
+
+**Burndown** starts with open work immediately before the first day (UTC), then shows open work at each UTC day's end. Today includes only committed work reachable from the loaded branch revision; future days have no actual values. The dashed ideal runs from the starting open work to zero at the end of the last day. A sprint lasts 1–90 days. New, removed, reassigned or re-estimated tasks change the actual line. If the starting scope is zero, the ideal is zero too.
+
+**Velocity** is successful completion at each past sprint's end, oldest to newest. A later reopening or deletion does not change that earlier saved snapshot. Epics are excluded from both charts. Cancelled work leaves the burndown but is not completed velocity. Successful completion uses the last configured task status. Velocity flags completed notes with no sprint in its historical snapshots. Bars reflect sprint links saved then, so later backfills do not rewrite them; check unlinked completions before treating velocity as total throughput.
+
+Estimates are summed only when all relevant historical tasks have finite, nonnegative estimates. Otherwise the entire chart uses task counts and says why. Zero is a valid estimate. The current task folder, field names, status list and sprint definitions apply to historical notes; older schemas are not migrated automatically.
+
+GitHub vaults read branch commits, historical trees and task blobs through the vault owner's token. Snapshots stay inside the vault folder, never overwrite the editable device copy, and include tasks that no longer exist today. Reload from GitHub for newer history. Drafts and queued offline saves are absent. Git commit timestamps are the source, not a tamper-proof activity log.
+
+Local browser and local folder vaults say history is unavailable: the browser has no local Git reader. Remote vaults with a folder copy still use the GitHub API. Missing access, offline/API failures, malformed historical YAML, incomplete trees and oversized snapshots show a message and **Retry chart**, never a partial chart. The reader allows up to 2000 task notes per snapshot and 5000 distinct task revisions per chart. Repeated trees and blobs are reused within the chart.
 
 ## assets
 

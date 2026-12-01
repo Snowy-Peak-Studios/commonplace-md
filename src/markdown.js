@@ -238,6 +238,7 @@ export function createMarkdown() {
     // A ```base block: a base view written in the page (what a .base file holds); the app draws its table there.
     // Its source stays the code's text, not an attribute, like a Mermaid diagram's.
     if (lang === "inbox-overview") return `<div class="inbox-overview-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
+    if (lang === "sprint-chart") return `<div class="sprint-chart-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
     if (lang === "ai-work-time") return `<div class="ai-time-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
     // A ```occupied block: the app lists the assets that tasks in progress occupy now, and where two tasks overlap.
     if (lang === "occupied") return `<div class="occupied-block"><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;

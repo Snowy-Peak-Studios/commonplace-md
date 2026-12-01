@@ -104,3 +104,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Task field history
 
 `node task-history.mjs <screenshots-folder>` uses fictional GitHub fixtures with all remote calls intercepted and writes refused. It checks custom field and body rows, author/date/commit links, paging pinned to the loaded branch, per-owner tokens and vault folders, safe value display, failed reads/retry, another task, no-block behavior and local/no-token isolation. Desktop/phone light/dark screenshots verify that loaded pages survive viewport changes. No real token is needed.
+
+## Sprint charts
+
+`node sprint-charts.mjs <screenshots-folder>` uses fictional GitHub snapshots with every remote request intercepted and writes refused. It checks burndown, ideal values, velocity at sprint end, custom field names, deleted historical tasks, estimate fallback, owner tokens and folders, unavailable history/retry, local/no-token isolation, explicit blocks and preview resize. Review desktop/phone light/dark screenshots.
