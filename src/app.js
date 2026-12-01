@@ -23,6 +23,7 @@ import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView, printNote } from "./print.js";
 import { aiTimeSamples, aiTimeGroups, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
+import { loadTaskHistory, historyValue } from "./task-history.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 
 // ================================================================
@@ -1294,6 +1295,7 @@ function renderPreview() {
     subtasks: isTask && (() => subtasksBox(f, setup)),
     relations: isTask && (() => relationsBox(f, setup)),
     commits: isTask && (() => commitsBox(f, props)),
+    "task-history": isTask && (() => taskHistoryBox(f)),
     sprint: isSprint && ((d) => sprintBox(f, setup, null, d)),
     assets: isTask && ((d, el) => assetsBox(f, d.empty ? "" : el.querySelector("code")?.textContent ?? "", setup)),
     rating: () => ratingRow(f),
@@ -1548,7 +1550,7 @@ function fillAppBlocks(body, boxes, other = null) {
 }
 
 /** The task kinds of block that can name another task with `task:`. */
-const TASK_BOX_KINDS = ["subtasks", "relations", "commits"];
+const TASK_BOX_KINDS = ["subtasks", "relations", "commits", "task-history"];
 
 /**
  * A ```subtasks, ```relations or ```commits block's box for the task its `task:` line names (an ID, a name or a
@@ -1561,6 +1563,7 @@ function otherTaskBox(f, setup, kind, input, ownProps) {
   if (!entry.notes) return h("div", { class: "subtasks none" }, h("span", { class: "muted" }, "Looking for the task…"));
   const t = findTask(entry.notes, input);
   if (!t) return h("div", { class: "subtasks none" }, h("span", { class: "muted" }, `No task is called “${linkName(input)}”, so this ${kind} block shows nothing.`));
+  if (kind === "task-history") return taskHistoryBox(f, t.path === f.path ? null : { path: t.path, props: t.props });
   if (t.path === f.path) {
     return kind === "subtasks" ? subtasksBox(f, setup) : kind === "relations" ? relationsBox(f, setup) : commitsBox(f, ownProps ?? t.props);
   }
@@ -1773,6 +1776,65 @@ async function addRelation(f, setup, fields) {
   const p = pick();
   if (!p.found) return p.error && toast(p.error, "error");
   await setTaskField(f, p.field, [...p.now, shownName(p.found.path)], h("button"));
+}
+
+// ---- a task's committed field history ----
+
+/** Only explicit blocks read history. Pages are pinned to this tree's head and live only in this view. */
+function taskHistoryBox(f, of = null) {
+  const path = of?.path ?? f.path, status = h("p", { class: "muted", role: "status" });
+  const list = h("ol", { class: "task-history-list" });
+  const box = h("section", { class: "task-history", "aria-label": "Task history" },
+    h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Task history"), ofTask(f.repo, of)),
+    h("p", { class: "muted" }, "Saved GitHub changes only. Unsaved and queued edits are not included."), list, status);
+  if (isLocal(f.repo)) { status.textContent = "No history available: local vaults have no GitHub commits."; return box; }
+  const source = gh, tree = app.trees.get(f.repo.id), ref = tree?.head ?? null, version = tree?.version;
+  const key = JSON.stringify([path, ref, version]);
+  const cache = f.taskHistories ??= new Map();
+  if (!cache.has(key) || cache.get(key).source !== source) cache.set(key, { source, ref, rows: [], page: 1, more: true, loaded: false, load: null, error: null, views: new Set() });
+  const entry = cache.get(key);
+  // A resize redraws the preview; keep its pages and in-flight read without retaining old DOM nodes.
+  const current = () => app.file === f && gh === source && app.trees.get(f.repo.id) === tree && tree?.version === version;
+  const button = h("button", { class: "btn", type: "button", onclick: load }, "Load older");
+  box.append(button);
+  function draw() {
+    list.replaceChildren(...entry.rows.map(row => {
+      const time = h("time", { datetime: row.date }, row.date ? new Date(row.date).toLocaleString() : "Unknown date");
+      return h("li", {}, h("div", { class: "muted" }, time, " · ", row.who, " · ",
+        h("a", { href: row.url, target: "_blank", rel: "noopener noreferrer" }, row.sha.slice(0, 7))),
+        row.field === null ? h("p", {}, "Text changed") : h("p", {}, h("strong", {}, row.field), ": ",
+          h("span", { class: "history-old" }, historyValue(row.before)), " → ", h("span", {}, historyValue(row.after))));
+    }));
+    status.textContent = entry.error ? "History unavailable. " + entry.error + " Check the connection and this repository's read access, then retry."
+      : entry.load ? "Loading task history…" : !entry.rows.length ? "No field or text changes available for this path."
+        : entry.more ? "Newest changes first; more commits are available." : "All available changes for this path are shown.";
+    button.disabled = !!entry.load; button.hidden = entry.loaded && !entry.more && !entry.error;
+    button.textContent = entry.error ? "Retry history" : "Load older";
+  }
+  entry.views.add({ box, draw });
+  function refresh() {
+    for (const view of entry.views) {
+      if (view.box.isConnected) view.draw(); else entry.views.delete(view);
+    }
+  }
+  function load() {
+    if (entry.load || !current() || !box.isConnected) return;
+    entry.error = null;
+    entry.load = (async () => {
+      if (!entry.ref) entry.ref = (await source.headSha(f.repo)).sha;
+      if (!entry.ref) throw Error("The branch revision could not be read.");
+      if (!current()) throw Error("History view changed.");
+      return loadTaskHistory(source, f.repo, fullPath(f.repo, path), { ref: entry.ref, page: entry.page, current });
+    })()
+      .then(result => { if (!current()) return; entry.rows.push(...result.rows); entry.page++; entry.more = result.more; entry.loaded = true; })
+      .catch(e => { if (current()) entry.error = e.message; })
+      .finally(() => { entry.load = null; refresh(); });
+    refresh();
+  }
+  draw();
+  // The preview attaches the box synchronously before this callback runs.
+  if (!entry.loaded && !entry.error) setTimeout(load, 0);
+  return box;
 }
 
 // ---- a task's commits ----
@@ -3512,7 +3574,7 @@ function fillFolds(root, repo, fromPath) {
     for (let node = heading.nextElementSibling; node && !( /^H[1-6]$/.test(node.tagName) && Number(node.tagName.slice(1)) <= level); node = node.nextElementSibling) hidden.push(node);
     return { heading, level, text, key: `heading:${name}:${occurrence}`, hidden };
   });
-  const blockSelector = ".note-section, .board-block, .task-board, .top-tasks-block, .newtasks, .attention-block, .attention, .inbox-overview-block, .ai-time-block, .ai-time-chart, .occupied-block, .occupied, .assets, .local-only-block, .page-list-block, .page-list, .base-block, .app-block, .subtasks, .sprint-box, .note-rating, .mermaid-diagram, .callout, pre, .base-view";
+  const blockSelector = ".note-section, .board-block, .task-board, .top-tasks-block, .newtasks, .attention-block, .attention, .inbox-overview-block, .ai-time-block, .ai-time-chart, .occupied-block, .occupied, .assets, .local-only-block, .page-list-block, .page-list, .base-block, .app-block, .task-history, .subtasks, .sprint-box, .note-rating, .mermaid-diagram, .callout, pre, .base-view";
   const blocks = [...root.querySelectorAll(blockSelector)].filter((el) => !el.parentElement.closest(blockSelector));
   const blockCounts = new Map();
   const blockRows = blocks.map((block) => {

@@ -100,3 +100,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Complete an inbox review
 
 `node review-done.mjs <screenshot directory>` intercepts every GitHub request with fictional fixtures and needs no token. It checks confirmation/cancel, keyboard completion, exact one-save status changes, preserved task fields, custom status properties, stale revisions/reviewers/states, write conflicts and read-only rows. Desktop/phone light/dark screenshots are saved. `BASE` defaults to port 8781.
+
+## Task field history
+
+`node task-history.mjs <screenshots-folder>` uses fictional GitHub fixtures with all remote calls intercepted and writes refused. It checks custom field and body rows, author/date/commit links, paging pinned to the loaded branch, per-owner tokens and vault folders, safe value display, failed reads/retry, another task, no-block behavior and local/no-token isolation. Desktop/phone light/dark screenshots verify that loaded pages survive viewport changes. No real token is needed.

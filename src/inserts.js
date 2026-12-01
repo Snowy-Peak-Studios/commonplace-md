@@ -41,6 +41,8 @@ export const INSERTS = [
     sample: "**Occupied assets**\n\n- `Wiki/Page.md`" },
   { id: "commits", group: "Task sections", label: "Commits", about: "A task's commits, from its commits property.", text: "```commits\n```",
     sample: "**Commits**\n\n- `a1b2c3d` Add the guide" },
+  { id: "task-history", group: "Task sections", label: "Task history", about: "Who changed each field and when, from the note's GitHub commits.", text: "```task-history\n```",
+    sample: "**Task history**\n\n- Status: To Do → In Progress · Example author\n- Text changed · View commit" },
   // ---- Views: they show the vault's notes ----
   { id: "rating", group: "Views", label: "Stars", about: "0 to 5 stars for this note, kept in its rating property.", text: "```rating\n```",
     sample: "**Stars** · 4 of 5 ★★★★☆" },

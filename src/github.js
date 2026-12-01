@@ -178,6 +178,17 @@ export class GitHub {
     return { text: decodeBase64(b64), sha: data.sha };
   }
 
+  /** Commits touching this exact path, newest first, pinned to a branch or commit. */
+  fileCommits(r, path, { ref = r.branch, page = 1, perPage = 10 } = {}) {
+    const query = new URLSearchParams({ sha: ref, path, per_page: String(perPage), page: String(page) });
+    return this.request("GET", `/repos/${r.owner}/${r.repo}/commits?${query}`);
+  }
+
+  /** Historical reads bypass the device mirror: they must never replace today's editable note. */
+  readTextAt(r, path, ref) {
+    return this.readText({ ...r, branch: ref }, path);
+  }
+
   /** A file's bytes by its blob sha (images in a private repo need the token, so no raw URL). */
   readBlob(r, sha) {
     return this.request("GET", `/repos/${r.owner}/${r.repo}/git/blobs/${sha}`, { accept: "application/vnd.github.raw+json", as: "blob" });

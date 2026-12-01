@@ -1609,3 +1609,10 @@ select.input { padding-right: 8px; }
 .occupied-list li.conflict .occupied-path, .occupied-list li.conflict .occupied-path .icon { color: var(--warn); }
 .occupied-tasks { margin-left: auto; text-align: right; font-size: 13.5px; }
 .occupied-task { text-decoration: none; }
+
+/* Committed field values wrap on small screens and never widen the note. */
+.task-history { margin: 1em 0; border: 1px solid var(--line); border-radius: 8px; padding: 1em; }
+.task-history-list { padding-left: 1.4em; }
+.task-history-list li { margin: .8em 0; overflow-wrap: anywhere; }
+.task-history-list p { margin: .25em 0; white-space: pre-wrap; }
+.history-old { color: var(--muted); }

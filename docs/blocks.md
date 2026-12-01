@@ -14,6 +14,7 @@ In **Edit**, **Insert** in the top bar, next to the page title, lists every bloc
 | [inbox-overview](#inbox-overview) | A private overview of selected inboxes |
 | [subtasks](#subtasks) | A task's children and progress |
 | [relations](#relations) | Links between tasks |
+| [task-history](#task-history) | Who changed each task field, with before and after values |
 | [commits](#commits) | A task's saved commit links |
 | [assets](#assets) | The files and assets a task expects to occupy |
 | [occupied](#occupied) | The assets tasks in progress occupy now, and overlaps |
@@ -157,6 +158,20 @@ task: Get set up
 ```
 
 The only applicable option is `task`: a name, ID or wikilink. Default: the current task. Leave the block empty on its own task page. A task with this block shows commits here instead of repeating them in its properties box.
+
+## task-history
+
+Lists a task note's committed property changes: date, author, field, old value and new value, plus a link to the commit. Body edits appear as one **Text changed** line per commit. Custom properties are included. YAML formatting alone does not count as a field change.
+
+```task-history
+task: Get set up
+```
+
+The only option is `task`: a name, ID or wikilink in this vault. Default: the current task; leave the block empty there. **Insert → Task history** adds it. No block means no history requests.
+
+GitHub vaults read ten path commits at a time; **Load older** gets the next page. Each commit is compared with its first parent, including field additions and removals. Pages stay pinned to the loaded branch revision; reload the note from GitHub to see newer saves. Only changes committed on that branch are included: drafts, queued offline edits and another branch's work are absent. History follows this exact path, so commits before a rename are not followed. Merge changes are relative to the first parent, rather than a separate timeline of every merged branch. This is Git history, not a tamper-proof audit log; author names and dates come from commits.
+
+A local vault says no history is available and makes no GitHub call. No path history shows an empty message. Connection, read-access, rate-limit and historical parsing errors show **History unavailable** with **Retry history**. Reads use the vault owner's token and never replace the note's device copy. Loading another task stays in the same vault.
 
 ## assets
 
