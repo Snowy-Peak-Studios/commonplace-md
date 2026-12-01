@@ -25,6 +25,7 @@ import { createPrintView, clearPrintView, printNote } from "./print.js";
 import { aiTimeSamples, aiTimeGroups, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
 import { loadSprintChart, sprintChartOptions, chartToday } from "./sprint-charts.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
+import { githubIssueBox } from "./issue-view.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 
 // ================================================================
@@ -1301,6 +1302,12 @@ function renderPreview() {
     assets: isTask && ((d, el) => assetsBox(f, d.empty ? "" : el.querySelector("code")?.textContent ?? "", setup)),
     rating: () => ratingRow(f),
   }, setup && ((kind, d) => kind === "sprint" ? otherSprintBox(f, setup, d.sprint, d) : otherTaskBox(f, setup, kind, d.task, isTask ? props : null)));
+  for (const el of body.querySelectorAll(".github-issue-block")) {
+    if (el.parentElement.closest(".embed-page")) continue;
+    const client = gh;
+    el.replaceWith(githubIssueBox({ h, src: el.querySelector("code")?.textContent ?? "", own: noteProps(f.text).issue,
+      github: client, local: isLocal(f.repo), cache: f.issueCards ??= new Map(), current: () => app.file === f && gh === client }));
+  }
   fillSprintCharts(body, f, setup);
   fillFolds(body, f.repo, f.path);
   const aiEstimate = isTask ? aiEstimateField(f, setup) : null;
@@ -3674,7 +3681,7 @@ function fillFolds(root, repo, fromPath) {
     for (let node = heading.nextElementSibling; node && !( /^H[1-6]$/.test(node.tagName) && Number(node.tagName.slice(1)) <= level); node = node.nextElementSibling) hidden.push(node);
     return { heading, level, text, key: `heading:${name}:${occurrence}`, hidden };
   });
-  const blockSelector = ".note-section, .board-block, .task-board, .top-tasks-block, .newtasks, .attention-block, .attention, .inbox-overview-block, .ai-time-block, .ai-time-chart, .occupied-block, .occupied, .assets, .local-only-block, .page-list-block, .page-list, .base-block, .app-block, .task-history, .sprint-chart, .sprint-chart-block, .subtasks, .sprint-box, .note-rating, .mermaid-diagram, .callout, pre, .base-view";
+  const blockSelector = ".note-section, .board-block, .task-board, .top-tasks-block, .newtasks, .attention-block, .attention, .inbox-overview-block, .ai-time-block, .ai-time-chart, .occupied-block, .occupied, .assets, .local-only-block, .page-list-block, .page-list, .base-block, .app-block, .task-history, .github-issue, .sprint-chart, .sprint-chart-block, .subtasks, .sprint-box, .note-rating, .mermaid-diagram, .callout, pre, .base-view";
   const blocks = [...root.querySelectorAll(blockSelector)].filter((el) => !el.parentElement.closest(blockSelector));
   const blockCounts = new Map();
   const blockRows = blocks.map((block) => {

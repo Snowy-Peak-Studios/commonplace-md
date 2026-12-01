@@ -106,6 +106,11 @@ export class GitHub {
     return res.status === 204 ? null : res.json();
   }
 
+  /** Only reads issue metadata; the owning account selects the token through request(). */
+  issue({ owner, repo, number }) {
+    return this.request("GET", `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${number}`);
+  }
+
   user() {
     return this.request("GET", "/user");
   }

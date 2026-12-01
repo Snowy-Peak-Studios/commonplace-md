@@ -102,6 +102,10 @@ page.on("request", async (req) => {
   if (req.method() === "GET" && url.startsWith(`${API}/search/commits`)) searches.push(url);
   // No vaults found by themselves: the check sees only the example vault, whatever else the token can open.
   if (req.method() === "GET" && url.startsWith(`${API}/user/repos`)) return req.respond(json(200, []));
+  // Simulated saves have no server-side commit history. Do not query GitHub for a fake revision.
+  if (fakeHead && req.method() === "GET" && new URL(url).pathname === new URL(REPO_API).pathname + "/commits" && new URL(url).searchParams.get("sha") === fakeHead) {
+    return req.respond(json(200, []));
+  }
   if (fakeHead && req.method() === "GET" && url.startsWith(`${REPO_API}/commits/`)) {
     return req.respond({ status: 200, contentType: "text/plain", body: fakeHead,
       headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "ETag", ETag: `"${fakeHead}"` } });
@@ -1246,7 +1250,7 @@ const commits = await page.evaluate(() => ({
   count: document.querySelector(".commits .st-count")?.textContent,
   rows: [...document.querySelectorAll(".commits .st-list li")].map((li) => li.textContent),
   href: document.querySelector(".commits .st-list a")?.getAttribute("href"),
-  below: !!document.querySelector(".subtasks + .commits"),
+  below: (() => { const a = document.querySelector(".subtasks"), b = document.querySelector(".commits"); return !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)); })(),
   inProps: [...document.querySelectorAll(".props, .properties")].some((p) => /\bcommits\b/.test(p.textContent)),
 }));
 check(commits.count === "2 commits" && commits.below && !commits.inProps

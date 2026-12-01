@@ -14,6 +14,7 @@ In **Edit**, **Insert** in the top bar, next to the page title, lists every bloc
 | [inbox-overview](#inbox-overview) | A private overview of selected inboxes |
 | [subtasks](#subtasks) | A task's children and progress |
 | [relations](#relations) | Links between tasks |
+| [github-issue](#github-issue) | Read-only details for one issue, loaded when you ask |
 | [task-history](#task-history) | Who changed each task field, with before and after values |
 | [commits](#commits) | A task's saved commit links |
 | [assets](#assets) | The files and assets a task expects to occupy |
@@ -194,6 +195,22 @@ Estimates are summed only when all relevant historical tasks have finite, nonneg
 GitHub vaults read branch commits, historical trees and task blobs through the vault owner's token. Snapshots stay inside the vault folder, never overwrite the editable device copy, and include tasks that no longer exist today. Reload from GitHub for newer history. Drafts and queued offline saves are absent. Git commit timestamps are the source, not a tamper-proof activity log.
 
 Local browser and local folder vaults say history is unavailable: the browser has no local Git reader. Remote vaults with a folder copy still use the GitHub API. Missing access, offline/API failures, malformed historical YAML, incomplete trees and oversized snapshots show a message and **Retry chart**, never a partial chart. The reader allows up to 2000 task notes per snapshot and 5000 distinct task revisions per chart. Repeated trees and blobs are reused within the chart.
+
+## github-issue
+
+Prepares a task to link to an existing GitHub issue. Add it with **Insert → GitHub issue**. Nothing loads until you press **Load issue**. There is no issue creation, import, editing or automatic status synchronization.
+
+```github-issue
+issue: example-owner/example-project#123
+```
+
+The one option, `issue:`, accepts `owner/repo#number` or an HTTPS `github.com/owner/repo/issues/number` address. An empty block uses the note's `issue` front matter property instead. An explicit empty `issue:` overrides that property with no link. No reference gives **No issue linked**, with no request. No block gives no card or requests. A block in an embedded note stays as source.
+
+The canonical link opens on GitHub. **Load issue** reads its title, open/closed state, assignee logins and label names, using your token for that repository owner (or your main token). **Refresh issue** checks again. The card keeps only those details in memory for the open note; it does not save them to the task, send task text to GitHub, or change either task or issue. A resize keeps the loaded card; changing connected credentials resets it. GitHub Issues read access may be needed on the token: [GitHub's endpoint and permissions](https://docs.github.com/en/rest/issues/issues#get-an-issue). Contents access alone is not always enough.
+
+Invalid references, pull request numbers returned by the Issues API, missing permissions, missing issues and connection failures show a message. **Retry issue** retries an explicit read; it never creates an issue. A token is required even for public issue details. Local vaults keep the link but do not load issue details or make API calls. Only github.com issues are supported, not other hosts or enterprise installations.
+
+To prepare without any real issues, leave the block and the note's issue property empty. The example task uses this state. Tests use fictional issues with all requests intercepted; no tracker setup or real issue is needed.
 
 ## assets
 

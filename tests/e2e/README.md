@@ -112,3 +112,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Board lanes and work limits
 
 `node board-lanes.mjs <screenshots-folder>` uses fictional GitHub notes with every request intercepted and saves answered locally. It checks all four lane modes, empty targets, multi-area cards without double-counting WIP totals, atomic status/lane moves, permitted overflow, mobile selectors, stale fields, save conflicts and read-only views. Review desktop/phone light/dark screenshots.
+
+## Read-only issue foundation
+
+`node issues.mjs <screenshots-folder>` uses fictional GitHub issues with every remote request intercepted and writes refused. It checks empty/absent blocks with no issue reads, explicit Load/Refresh, property/block references, target-owner tokens, metadata escaping, failed reads/retry, PR rejection, stale results and local/no-token isolation. Desktop/phone light/dark screenshots. No real issue is created or read.
