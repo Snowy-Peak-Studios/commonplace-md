@@ -1,15 +1,47 @@
 // Caches the app's own files so it opens fast and survives a flaky connection.
 // Notes always come from api.github.com and are never cached here.
-const VERSION = "commonplace-v119";
+// The Pages workflow stamps VERSION with the deployed commit (commonplace-<commit>), so each deploy is a new
+// service worker and the old caches go. Don't change it by hand: in the repo it stays "commonplace-local", which a
+// local server uses (network first keeps its files fresh anyway).
+const VERSION = "commonplace-local";
 // The released app and the development one (served under dev/) share an origin, and so the cache storage:
 // each keeps its own caches, named after its scope, and clears only its own old ones.
 const SCOPE = new URL(self.registration.scope).pathname;
 const CACHE = `${VERSION} ${SCOPE}`;
 const OWN = (key) => key.endsWith(` ${SCOPE}`) || !key.includes(" ");
+// One file per line, sorted, so two changes that each add a file don't touch the same line.
+// tests/sw.test.js checks that every file in src/ and every local file index.html names is here.
 const SHELL = [
-  "./", "index.html", "manifest.webmanifest", "src/styles.css", "src/app.js", "src/store.js",
-  "src/issues.js", "src/issue-view.js", "src/sprint-charts.js", "src/task-history.js", "src/print.js", "src/print.css", "src/ai-time.js", "src/inserts.js", "src/inbox-overview.js", "src/inbox-overview-view.js", "src/github.js", "src/local.js", "src/mirror.js", "src/vault.js", "src/markdown.js", "src/bases.js", "src/editor.js", "src/csv.js", "src/icons.js",
-  "vendor/vendor.js", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
+  "./",
+  "icons/icon-192.png",
+  "icons/icon-512.png",
+  "icons/icon-maskable-512.png",
+  "icons/icon.svg",
+  "index.html",
+  "manifest.webmanifest",
+  "src/ai-time.js",
+  "src/app.js",
+  "src/bases.js",
+  "src/csv.js",
+  "src/editor.js",
+  "src/github.js",
+  "src/icons.js",
+  "src/inbox-overview-view.js",
+  "src/inbox-overview.js",
+  "src/inserts.js",
+  "src/issue-view.js",
+  "src/issues.js",
+  "src/local.js",
+  "src/markdown.js",
+  "src/mirror.js",
+  "src/print.css",
+  "src/print.js",
+  "src/sprint-charts.js",
+  "src/store.js",
+  "src/styles.css",
+  "src/task-history.js",
+  "src/vault.js",
+  "vendor/vendor.js",
 ];
 // vendor/mermaid.min.js (~3.5 MB) is left out on purpose: the fetch handler below caches it the first time a diagram needs it.
 
