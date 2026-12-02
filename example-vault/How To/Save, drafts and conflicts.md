@@ -23,16 +23,18 @@ Moving away from a note with unsaved changes asks first: **Save**, **Keep as a d
 
 ## Conflicts
 
-If someone saved the same note on GitHub after you opened it, GitHub refuses your save. The app then shows both versions side by side: theirs, and yours (which you can still change). Pick:
+If someone saved the same note on GitHub after you opened it, the app compares both edits with the version you started from. Edits on different lines or different top-level front-matter fields merge and save automatically. A **Combined changes** message confirms it. Your editor shows the result; anything new you type during the save stays as an unsaved draft.
+
+Competing edits to the same line or the same front-matter field open the comparison. You see both versions side by side: theirs, and yours (which you can still change). Pick:
 
 - **Combine**: edits on different lines are kept together. For each overlapping section, choose **Keep mine** or **Keep saved**, then review or edit the combined result and press **Save combined version**. Nothing is saved while you compare.
 - **Save my version**: yours replaces theirs.
 - **Use the GitHub version**: theirs stays, and your changes go.
 - **Decide later**: nothing changes yet; your changes stay as a draft.
 
-Try this with a spare note: open it on two devices, edit its first line on one and its last line on the other, then save both. On the second device, choose **Combine**: the preview should contain both edits. Change the same line on both devices to try the overlap choices. **Decide later** leaves your note unsaved with its draft intact.
+Try this with a spare note: open it on two devices, edit its first line on one and its last line on the other, then save both. The second save should finish automatically with both edits and a **Combined changes** message. Change the same line on both devices to open the comparison and try **Combine**. **Decide later** leaves your note unsaved with its draft intact.
 
-The original version is needed to tell edits apart. When it cannot be read, both whole versions need a choice; large rewrites may also need more review. If the note changes again before you save the result, the app asks again instead of overwriting that newer save.
+The original version is needed to tell edits apart. When it cannot be read, both whole versions need a choice; large rewrites and complex front matter may also need review. A top-level field is kept as one value, so two edits to different lines of the same list still need comparison. Automatic saving retries up to twice if the note changes again, then asks rather than retrying forever. No automatic retry is sent after you change the open draft.
 
 ## Newer notes on GitHub
 

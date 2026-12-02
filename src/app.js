@@ -4,7 +4,7 @@ import { DOMPurify, yamlLoad } from "../vendor/vendor.js";
 import { GitHub, newTokenUrl, blobSha } from "./github.js";
 import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
 import { Mirror, unreachable } from "./mirror.js";
-import { mergeLines } from "./merge.js";
+import { mergeLines, mergeNotes } from "./merge.js";
 import {
   LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
   mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate,
@@ -4154,28 +4154,87 @@ function renderTable() {
 // Saving
 // ================================================================
 
+/** Recover only a verified original, including the original SHA of a restored or offline draft. */
+async function mergeBaseText(client, f, sha, saved) {
+  if (!sha) return null;
+  if (await blobSha(saved) === sha) return saved;
+  if (!isLocal(f.repo)) {
+    try {
+      const original = await client.blobTextAt(f.repo, sha);
+      if (await blobSha(original) === sha) return original;
+    } catch { /* Missing originals go to the comparison view instead of an automatic merge. */ }
+  }
+  return null;
+}
+
+/** Retry at most twice against freshly read revisions, and never write again after the open draft changes. */
+async function writeWithMerge(client, f, text, current) {
+  let sha = f.sha, saved = f.saved, merged = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (!current()) return null;
+    try {
+      const res = await client.writeText(f.repo, fullPath(f.repo, f.path), text, sha, `Edit ${f.path} from ${APP_NAME}`);
+      return { res, text, merged };
+    } catch (e) {
+      if (!e.isConflict || attempt === 2) throw e;
+      const latest = await client.readText(f.repo, fullPath(f.repo, f.path), { fresh: true });
+      const base = await mergeBaseText(client, f, sha, saved);
+      if (!current()) return null;
+      const result = mergeNotes(base, text, latest.text, { frontMatter: f.kind === "md" });
+      if (result.conflicts || result.limited) throw e;
+      text = result.parts.map(p => p.text).join("");
+      sha = latest.sha; saved = latest.text; merged = true;
+      if (text === latest.text) return { res: { sha, commit: null, parent: null }, text, merged };
+    }
+  }
+}
+
 async function save() {
   const f = app.file;
   if (!(f?.dirty || uploadable(f)) || app.saving || viewOnly(f.kind)) return;
   if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
-  const before = f.text;
+  const before = f.text, originalSha = f.sha, client = gh;
+  const current = () => app.file === f && gh === client && f.text === before && f.sha === originalSha;
   app.saving = true;
   renderHeader();
   try {
-    const text = f.kind === "md" ? await withWorkSprint(f.repo, f.path, toLf(before)) : toLf(before);
-    const res = await gh.writeText(f.repo, fullPath(f.repo, f.path), text, f.sha, `Edit ${f.path} from ${APP_NAME}`);
+    const prepared = f.kind === "md" ? await withWorkSprint(f.repo, f.path, toLf(before)) : toLf(before);
+    const outcome = await writeWithMerge(client, f, prepared, current);
+    if (!outcome) {
+      if (app.file === f && gh === client) toast("The note changed while saving. Your edits are still here; save again.", "info");
+      return;
+    }
+    const { res, text, merged } = outcome;
     wroteCommit(f.repo, res);
-    if (app.file !== f) return;
+    if (app.file !== f || gh !== client) return;
+    let next = f.text === before ? text : f.text;
+    if (merged && f.text !== before) {
+      const carried = mergeNotes(before, f.text, text, { frontMatter: f.kind === "md" });
+      if (carried.conflicts || carried.limited) {
+        // The accepted save is safe, but rebasing an ambiguous newer draft would let its next save overwrite it.
+        treeChanged(f.repo, f.path, res.sha);
+        flushDraft();
+        toast("Combined version saved. Your newer edits still need comparison.", "info");
+        resolveConflict(f);
+        return;
+      }
+      next = carried.parts.map(p => p.text).join("");
+    }
     f.sha = res.sha;
     f.saved = text;
-    if (f.text === before) f.text = text;
+    f.text = next;
+    if (merged) afterOutsideChange(f);
     updateDirty();
     flushDraft();
     treeChanged(f.repo, f.path, res.sha);
     updateLinkWarning();
-    if (res.waiting) toast("Saved on this device. It goes to GitHub when the connection is back.", "ok", 5000);
+    if (res.waiting) toast(merged ? "Combined changes and saved on this device. They go to GitHub when the connection is back."
+      : "Saved on this device. It goes to GitHub when the connection is back.", "ok", 5000);
+    else if (merged) toast(f.dirty ? "Combined changes saved. Your newer edits are still unsaved."
+      : `Combined changes from ${savedOn(f.repo)} and saved.`, "ok", 6000);
     else toast(`Saved to ${savedOn(f.repo)}`, "ok");
   } catch (e) {
+    if (app.file !== f || gh !== client) return;
     if (e.isConflict) resolveConflict(f);
     else toast(`Not saved: ${e.message}`, "error");
   } finally {
@@ -4269,15 +4328,7 @@ async function resolveConflict(f) {
     } finally { mv?.destroy(); }
     if (!choice || !current()) return;
     if (typeof choice === "object" && "combine" in choice) {
-      let base = null;
-      if (originalSha && await blobSha(saved) === originalSha) base = saved;
-      else if (originalSha && !isLocal(f.repo)) {
-        try {
-          const original = await client.blobTextAt(f.repo, originalSha);
-          if (await blobSha(original) === originalSha) base = original;
-        }
-        catch { /* Without a verified original, Combine asks about the full versions instead. */ }
-      }
+      const base = await mergeBaseText(client, f, originalSha, saved);
       if (!current()) return;
       choice = await combineConflict(base, choice.combine, latest.text, f);
       if (!choice || !current()) return;

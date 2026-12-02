@@ -1,3 +1,5 @@
+import { yamlLoad } from "../vendor/vendor.js";
+
 // Conservative three-way line merging. Ambiguous regions always keep both versions for a person.
 const lines = text => text.replace(/\r\n?/g, "\n").match(/[^\n]*\n|[^\n]+$/g) || [];
 const same = (a, b) => a.length === b.length && a.every((line, i) => line === b[i]);
@@ -70,4 +72,53 @@ export function mergeLines(baseText, mineText, theirsText) {
   }
   text(base.slice(cursor).join(""));
   return { parts, conflicts, limited: a.limited || b.limited };
+}
+
+// Keep each top-level YAML field's original text. Unknown YAML layouts need a person, not a rewrite.
+function noteParts(text) {
+  const src = text.replace(/\r\n?/g, "\n");
+  if (!src.startsWith("---\n")) return { body: src, front: null };
+  const m = /^---\n(?:([\s\S]*?)\n)?---(?:\n|$)/.exec(src);
+  if (!m) return null;
+  const raw = m[1] ?? "";
+  // Aliases, anchors and explicit tags can make separate fields depend on each other.
+  if (/(?:^|[\s:])[&*!]|^\s*<</m.test(raw)) return null;
+  let value;
+  try { value = yamlLoad(raw) ?? {}; } catch { return null; }
+  if (typeof value !== "object" || Array.isArray(value) || value instanceof Date) return null;
+  const starts = [...raw.matchAll(/^([^\s#\'"\[\]{},&*!?|>@`%][^:\n]*):(?=[ \t]|$)/gm)]
+    .map(m => ({ key: m[1].trimEnd(), index: m.index }));
+  if (starts.length !== Object.keys(value).length || starts.some(m => !Object.hasOwn(value, m.key))) return null;
+  const fields = new Map(starts.map((m, i) => [m.key, raw.slice(m.index, starts[i + 1]?.index ?? raw.length).replace(/\n$/, "")]));
+  if (fields.size !== starts.length) return null;
+  return { body: src.slice(m[0].length), front: { fields, prefix: raw.slice(0, starts[0]?.index ?? raw.length), newline: m[0].endsWith("\n") } };
+}
+
+/** Automatic merging treats a YAML field as one value; the explicit Combine view still offers line choices. */
+export function mergeNotes(baseText, mineText, theirsText, { frontMatter = true } = {}) {
+  const review = () => ({ parts: [{ mine: mineText, theirs: theirsText }], conflicts: 1, limited: false });
+  if (baseText == null || !frontMatter) return mergeLines(baseText, mineText, theirsText);
+  const [base, mine, theirs] = [baseText, mineText, theirsText].map(noteParts);
+  if (!base || !mine || !theirs) return review();
+  if (!base.front && !mine.front && !theirs.front) return mergeLines(baseText, mineText, theirsText);
+  if (![base, mine, theirs].every(n => n.front)) return review();
+  const body = mergeLines(base.body, mine.body, theirs.body);
+  const prefix = mergeLines(base.front.prefix, mine.front.prefix, theirs.front.prefix);
+  if (body.conflicts || prefix.conflicts || body.limited || prefix.limited) return { ...review(), limited: body.limited || prefix.limited };
+  const chosen = new Map();
+  const keys = new Set([...theirs.front.fields.keys(), ...mine.front.fields.keys(), ...base.front.fields.keys()]);
+  for (const key of keys) {
+    const old = base.front.fields.get(key), a = mine.front.fields.get(key), b = theirs.front.fields.get(key);
+    if (a !== b && a !== old && b !== old) return review();
+    const next = a === old ? b : a;
+    if (next !== undefined) chosen.set(key, next);
+  }
+  const raw = prefix.parts.map(p => p.text).join("") + [...chosen.values()].join("\n");
+  // A changed field must not make a neighboring field invalid when their original text is joined.
+  try {
+    const value = yamlLoad(raw) ?? {};
+    if (typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== chosen.size) return review();
+  } catch { return review(); }
+  const text = `---\n${raw}\n---${theirs.front.newline || body.parts.length ? "\n" : ""}${body.parts.map(p => p.text).join("")}`;
+  return { parts: [{ text }], conflicts: 0, limited: false };
 }

@@ -119,4 +119,4 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Combining save conflicts
 
-`node save-conflicts.mjs <screenshots-folder>` uses fictional notes and intercepts every GitHub request. `BASE` defaults to port 8784. It checks disjoint edits, explicit preview/save, cancellation and draft retention, overlap choices, original blobs for restored drafts, missing-original fallback and a second remote save. Desktop/phone light/dark screenshots show the overlap review. No real repository is changed.
+`node save-conflicts.mjs <screenshots-folder>` uses fictional notes and intercepts every GitHub request. `BASE` defaults to port 8784. It checks automatic saves of disjoint lines and front-matter fields, real-clash preview/save and cancellation, immutable originals for restored drafts, missing-original fallback, bounded repeated remote saves, typing during an accepted retry and offline queue fallback. Desktop/phone light/dark screenshots show the overlap review. No real repository is changed.

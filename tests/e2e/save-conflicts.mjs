@@ -16,13 +16,14 @@ const resultText = page => page.$eval(".combined-text .cm-editor", async e => {
 const initial = "# Note\n\nFirst line\nSecond line\nLast line\n";
 const mine = initial.replace("First line", "My first line");
 const theirs = initial.replace("Last line", "Their last line");
-async function fixture({ draft = null, baseAvailable = true } = {}) {
+async function fixture({ draft = null, baseAvailable = true, initialText = initial, draftRemote = theirs } = {}) {
   const context = await browser.createBrowserContext(), page = await context.newPage();
   await page.setBypassServiceWorker(true);
-  const docs = { ".commonplace.json": "{}", "Note.md": initial, "Other.md": "# Other\n" };
-  const blobs = new Map([[hash(initial), initial]]), writes = [], errors = [];
+  const docs = { ".commonplace.json": "{}", "Note.md": initialText, "Other.md": "# Other\n" };
+  const blobs = new Map([[hash(initialText), initialText]]), writes = [], errors = [];
+  let writeHook = null;
   const setRemote = text => { docs["Note.md"] = text; blobs.set(hash(text), text); };
-  if (draft) setRemote(theirs);
+  if (draft) setRemote(draftRemote);
   page.on("pageerror", e => errors.push(e.message));
   await page.setRequestInterception(true);
   page.on("request", async r => {
@@ -34,6 +35,7 @@ async function fixture({ draft = null, baseAvailable = true } = {}) {
       if (r.method() === "PUT") {
         const body = JSON.parse(r.postData()), text = Buffer.from(body.content, "base64").toString("utf8");
         writes.push({ body, text });
+        if ((await writeHook?.(writes.at(-1), writes.length))?.abort) return r.abort("internetdisconnected");
         if (body.sha !== hash(docs["Note.md"])) return r.respond(json({ message: "Changed since opened" }, 409));
         setRemote(text);
         return r.respond(json({ content: { sha: hash(text) }, commit: { sha: "saved" + writes.length, parents: [] } }));
@@ -74,7 +76,7 @@ async function fixture({ draft = null, baseAvailable = true } = {}) {
     localStorage.setItem("commonplace:discovery", JSON.stringify({ at: Date.now() }));
     if (draft) localStorage.setItem("commonplace:draft:conflicts:Note.md", JSON.stringify({ text: draft, sha: originalSha, at: Date.now() }));
     history.replaceState(null, "", "#/conflicts/Note.md");
-  }, { draft, originalSha: hash(initial) });
+  }, { draft, originalSha: hash(initialText) });
   await page.reload({ waitUntil: "networkidle0" });
   await page.waitForSelector("#mode");
   const button = async label => {
@@ -97,78 +99,117 @@ async function fixture({ draft = null, baseAvailable = true } = {}) {
     await page.waitForSelector("dialog[open] .cm-mergeView");
   };
   const combine = async () => { await button("Combine"); await page.waitForSelector(".combine-modal[open]"); };
-  return { page, context, docs, writes, errors, setRemote, button, edit, conflict, combine };
+  return { page, context, docs, writes, errors, setRemote, button, edit, conflict, combine, setWriteHook: hook => { writeHook = hook; } };
 }
+const clash = initial.replace("First line", "Their first line").replace("Last line", "Their last line");
+const saved = page => page.waitForFunction(() => document.querySelector("#save-btn .label")?.textContent === "Saved");
+const editorText = page => page.$eval(".cm-editor", async e => {
+  const { EditorView } = await import("/vendor/vendor.js"); return EditorView.findFromDOM(e).state.doc.toString();
+});
+const typeDuringSave = (page, fromText, insert) => page.$eval(".cm-editor", async (e, { fromText, insert }) => {
+  const { EditorView } = await import("/vendor/vendor.js"); const view = EditorView.findFromDOM(e);
+  const from = fromText == null ? view.state.doc.length : view.state.doc.toString().indexOf(fromText);
+  view.dispatch({ changes: { from, to: from + (fromText?.length || 0), insert } });
+}, { fromText, insert });
 try {
   let f = await fixture();
-  await f.conflict(theirs); await f.combine();
-  assert.equal(await resultText(f.page), mine.replace("Last line", "Their last line"));
-  assert.equal(f.writes.length, 1);
-  await f.button("Decide later");
-  assert.equal(f.writes.length, 1); assert.equal(f.docs["Note.md"], theirs);
-  assert.equal(await f.page.$eval("#save-btn", e => e.disabled), false);
+  await f.edit(mine); f.setRemote(theirs); await f.page.click("#save-btn"); await saved(f.page);
+  const both = mine.replace("Last line", "Their last line");
+  assert.equal(f.docs["Note.md"], both); assert.equal(f.writes.length, 2);
+  assert.equal(f.writes.at(-1).body.sha, hash(theirs)); assert.equal(await f.page.$("dialog"), null);
+  assert.equal(await editorText(f.page), both);
+  assert.match(await f.page.$eval("#toast", e => e.textContent), /Combined changes/);
+  for (const scheme of ["light", "dark"]) for (const [name,width,height] of [["desktop",1280,900],["phone",390,844]]) {
+    await f.page.emulateMediaFeatures([{name:"prefers-color-scheme",value:scheme}]); await f.page.setViewport({width,height});
+    await f.page.evaluate(() => Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
+    await f.page.screenshot({path:`${OUT}/automatic-${name}-${scheme}.png`});
+  }
+  assert.deepEqual(f.errors, []); await f.context.close();
+  console.log("PASS disjoint edits auto-save once against the latest SHA, update the editor and announce the merge without a dialog");
+
+  const header = "---\nstatus: Open\nassignee: Alex\nsummary: |\n  Keep this\n---\n# Note\n";
+  f = await fixture({initialText:header});
+  await f.edit(header.replace("status: Open","status: Doing")); f.setRemote(header.replace("assignee: Alex","assignee: Sam"));
+  await f.page.click("#save-btn"); await saved(f.page);
+  assert.equal(f.docs["Note.md"],header.replace("status: Open","status: Doing").replace("assignee: Alex","assignee: Sam"));
+  assert.equal(await f.page.$("dialog"),null); assert.deepEqual(f.errors,[]); await f.context.close();
+  console.log("PASS separate front-matter fields auto-save with the multiline field intact");
+
+  f = await fixture(); await f.conflict(clash); await f.combine();
+  assert.equal(await f.page.$eval(".combine-modal .btn.primary",e=>e.disabled),true);
+  await f.button("Decide later"); assert.equal(f.writes.length,1); assert.equal(f.docs["Note.md"],clash);
+  assert.equal(await f.page.$eval("#save-btn",e=>e.disabled),false);
   await f.page.click("#save-btn"); await f.page.waitForSelector(".cm-mergeView"); await f.combine();
-  await f.page.$eval(".combined-text .cm-editor", async e => {
-    const { EditorView } = await import("/vendor/vendor.js"); const view = EditorView.findFromDOM(e);
-    view.dispatch({ changes: { from: view.state.doc.length, insert: "Reviewed\n" } });
+  for (const scheme of ["light","dark"]) for (const [name,width,height] of [["desktop",1280,900],["phone",390,844]]) {
+    await f.page.emulateMediaFeatures([{name:"prefers-color-scheme",value:scheme}]); await f.page.setViewport({width,height});
+    await f.page.evaluate(() => Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
+    await f.page.screenshot({path:`${OUT}/${name}-${scheme}.png`});
+    assert.equal(await f.page.$eval(".combine-modal",e=>e.scrollWidth<=e.clientWidth),true);
+    assert.equal(await f.page.$eval(".combine-modal .modal-foot",e=>e.getBoundingClientRect().bottom<=innerHeight),true);
+  }
+  await f.page.click(".merge-overlap button"); assert.equal(await resultText(f.page),both);
+  await f.page.$eval(".combined-text .cm-editor", async e=>{
+    const {EditorView}=await import("/vendor/vendor.js");const view=EditorView.findFromDOM(e);
+    view.dispatch({changes:{from:view.state.doc.length,insert:"Reviewed\n"}});
   });
-  await f.button("Save combined version");
-  await f.page.waitForFunction(() => document.querySelector("#save-btn .label")?.textContent === "Saved");
-  assert.equal(f.writes.at(-1).body.sha, hash(theirs));
-  assert.equal(f.docs["Note.md"], mine.replace("Last line", "Their last line") + "Reviewed\n");
-  assert.deepEqual(f.errors, []); await f.context.close();
-  console.log("PASS disjoint edits preview together, cancel preserves drafts, and explicit save uses latest SHA");
+  await f.button("Save combined version");await saved(f.page);
+  assert.equal(f.docs["Note.md"],both+"Reviewed\n");assert.deepEqual(f.errors,[]);await f.context.close();
+  console.log("PASS real overlaps keep the manual choices, cancellation, editable result and desktop/phone light/dark layout");
 
-  f = await fixture();
-  await f.conflict(initial.replace("First line", "Their first line").replace("Last line", "Their last line")); await f.combine();
-  assert.equal(await f.page.$eval(".combine-modal .btn.primary", e => e.disabled), true);
-  assert.equal(await f.page.$(".combined-text .cm-editor"), null);
-  for (const scheme of ["light", "dark"]) for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]]) {
-    await f.page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
-    await f.page.setViewport({ width, height });
-    await f.page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
-    await f.page.screenshot({ path: `${OUT}/${name}-${scheme}.png` });
-    assert.equal(await f.page.$eval(".combine-modal", e => e.scrollWidth <= e.clientWidth), true);
-    assert.equal(await f.page.$eval(".combine-modal .modal-foot", e => e.getBoundingClientRect().bottom <= innerHeight), true);
+  for (const baseAvailable of [true,false]) {
+    f=await fixture({draft:mine,baseAvailable});
+    await f.page.evaluate(()=>[...document.querySelectorAll(".banner button")].find(b=>b.textContent.startsWith("Restore")).click());
+    await f.page.click("#save-btn");
+    if(baseAvailable){await saved(f.page);assert.equal(f.docs["Note.md"],both);assert.equal(await f.page.$("dialog"),null);}
+    else {await f.page.waitForSelector(".cm-mergeView");await f.combine();assert.match(await f.page.$eval(".combine-modal",e=>e.textContent),/original version isn't available/);await f.button("Decide later");assert.equal(f.writes.length,1);}
+    assert.deepEqual(f.errors,[]);await f.context.close();
   }
-  await f.page.click(".merge-overlap button");
-  assert.equal(await resultText(f.page), mine.replace("Last line", "Their last line"));
-  await f.button("Save combined version"); await f.page.waitForFunction(() => document.querySelector("#save-btn .label")?.textContent === "Saved");
-  assert.equal(f.docs["Note.md"], mine.replace("Last line", "Their last line"));
-  assert.deepEqual(f.errors, []); await f.context.close();
-  console.log("PASS overlaps require a choice, independent edits survive, desktop/phone light/dark screenshots captured");
+  console.log("PASS restored drafts recover the original blob; missing originals keep both versions for manual review");
 
-  for (const baseAvailable of [true, false]) {
-    f = await fixture({ draft: mine, baseAvailable });
-    await f.page.evaluate(() => [...document.querySelectorAll(".banner button")].find(b => b.textContent.startsWith("Restore")).click());
-    await f.page.click("#save-btn"); await f.page.waitForSelector(".cm-mergeView"); await f.combine();
-    assert.equal(await f.page.$$eval(".merge-overlap", xs => xs.length), baseAvailable ? 0 : 1);
-    if (!baseAvailable) {
-      assert.match(await f.page.$eval(".combine-modal", e => e.textContent), /original version isn't available/);
-      assert.equal(await f.page.$eval(".combine-modal .btn.primary", e => e.disabled), true);
-    } else assert.equal(await resultText(f.page), mine.replace("Last line", "Their last line"));
-    await f.button("Decide later"); assert.equal(f.writes.length, 1);
-    assert.deepEqual(f.errors, []); await f.context.close();
+  f=await fixture();await f.edit(mine);f.setRemote(mine);await f.page.click("#save-btn");await saved(f.page);
+  assert.equal(f.writes.length,1);assert.equal(f.docs["Note.md"],mine);assert.deepEqual(f.errors,[]);await f.context.close();
+  console.log("PASS identical concurrent edits are acknowledged without a duplicate commit");
+
+  f=await fixture();await f.edit(mine);f.setRemote(theirs);
+  f.setWriteHook(async (_write,n)=>{if(n===2)f.setRemote(theirs+"Another save\n");});
+  await f.page.click("#save-btn");await saved(f.page);assert.equal(f.writes.length,3);assert.equal(f.docs["Note.md"],both+"Another save\n");
+  assert.deepEqual(f.errors,[]);await f.context.close();
+  console.log("PASS another disjoint remote save is retried against its new SHA without losing either edit");
+
+  f=await fixture();await f.edit(mine);f.setRemote(theirs);
+  f.setWriteHook(async (_write,n)=>{f.setRemote(theirs+`Remote ${n}\n`);});
+  await f.page.click("#save-btn");await f.page.waitForSelector(".cm-mergeView");assert.equal(f.writes.length,3);
+  await f.button("Decide later");assert.equal(await editorText(f.page),mine);assert.deepEqual(f.errors,[]);await f.context.close();
+  console.log("PASS repeated remote writes are bounded to three attempts and retain the draft for comparison");
+
+  for(const ambiguous of [false,true]){
+    f=await fixture();await f.edit(mine);f.setRemote(theirs);
+    f.setWriteHook(async (_write,n)=>{if(n===2)await typeDuringSave(f.page,ambiguous?"Last line":null,ambiguous?"Typed last line":"Typed while saving\n");});
+    await f.page.click("#save-btn");
+    if(ambiguous){await f.page.waitForSelector(".cm-mergeView");await f.button("Decide later");assert.match(await editorText(f.page),/Typed last line/);assert.equal(f.docs["Note.md"],both);}
+    else {await f.page.waitForFunction(()=>document.querySelector("#toast")?.textContent.includes("newer edits"));assert.equal(await editorText(f.page),both+"Typed while saving\n");assert.equal(f.docs["Note.md"],both);await f.page.click("#save-btn");await saved(f.page);assert.equal(f.docs["Note.md"],both+"Typed while saving\n");}
+    assert.deepEqual(f.errors,[]);await f.context.close();
   }
-  console.log("PASS restored drafts use their original blob; missing originals require full comparison, never a guessed merge");
+  console.log("PASS edits typed during an accepted automatic save stay as a rebased draft or an explicit real-clash comparison");
 
-  f = await fixture(); await f.conflict(theirs); await f.combine();
-  const newer = theirs + "Another save\n"; f.setRemote(newer);
-  await f.button("Save combined version"); await f.page.waitForSelector(".cm-mergeView");
-  assert.equal(f.docs["Note.md"], newer); assert.equal(f.writes.length, 2);
-  await f.combine(); assert.match(await resultText(f.page), /Another save/);
-  await f.button("Save combined version"); await f.page.waitForFunction(() => document.querySelector("#save-btn .label")?.textContent === "Saved");
-  assert.match(f.docs["Note.md"], /My first line/); assert.match(f.docs["Note.md"], /Another save/);
-  assert.deepEqual(f.errors, []); await f.context.close();
-  console.log("PASS a second remote save is refused safely and can be combined again");
+  f=await fixture();await f.edit(mine);f.setRemote(theirs);
+  f.setWriteHook(async (_write,n)=>{if(n===1)await typeDuringSave(f.page,null,"New draft line\n");});
+  await f.page.click("#save-btn");await f.page.waitForFunction(()=>document.querySelector("#toast")?.textContent.includes("note changed while saving"));
+  assert.equal(f.writes.length,1);assert.equal(f.docs["Note.md"],theirs);assert.equal(await editorText(f.page),mine+"New draft line\n");
+  assert.equal(await f.page.$("dialog"),null);f.setWriteHook(null);await f.page.click("#save-btn");await saved(f.page);
+  assert.equal(f.docs["Note.md"],both+"New draft line\n");assert.deepEqual(f.errors,[]);await f.context.close();
+  console.log("PASS typing before an automatic retry stops the write and keeps the new draft until Save is requested again");
 
-  for (const [label, expected] of [["Save my version", mine], ["Use the GitHub version", theirs]]) {
-    f = await fixture(); await f.conflict(theirs); await f.button(label);
-    await f.page.waitForFunction(() => document.querySelector("#save-btn .label")?.textContent === "Saved");
-    assert.equal(f.docs["Note.md"], expected); assert.deepEqual(f.errors, []); await f.context.close();
+  f=await fixture();await f.edit(mine);f.setRemote(theirs);f.setWriteHook(async (_write,n)=>n===2?{abort:true}:null);
+  await f.page.click("#save-btn");await f.page.waitForFunction(()=>document.querySelector("#toast")?.textContent.includes("Combined changes and saved on this device"));
+  assert.equal(f.docs["Note.md"],theirs);assert.equal(await editorText(f.page),both);assert.deepEqual(f.errors,[]);await f.context.close();
+  console.log("PASS loss of connection during the merge retry queues the combined note on the device");
+
+  for(const [label,expected]of [["Save my version",mine],["Use the GitHub version",clash]]){
+    f=await fixture();await f.conflict(clash);await f.button(label);await saved(f.page);
+    assert.equal(f.docs["Note.md"],expected);assert.deepEqual(f.errors,[]);await f.context.close();
   }
-  console.log("PASS both original conflict choices retain their behavior");
-
+  console.log("PASS both original manual conflict choices retain their behavior");
   f = await fixture();
   const nav = "%% nav: generated %%\n> Navigation\n%% /nav %%\n";
   const localInitial = nav + initial;
@@ -192,8 +233,9 @@ try {
     const { LocalSource } = await import("/src/local.js"); const local = new LocalSource();
     const repo = JSON.parse(localStorage.getItem("commonplace:repos"))[0];
     const old = await local.readText(repo, "Note.md"); await local.writeText(repo, "Note.md", text, old.sha, "Other edit");
-  }, nav + theirs);
+  }, nav + clash);
   await f.page.click("#save-btn"); await f.page.waitForSelector(".cm-mergeView"); await f.combine();
+  await f.page.click(".merge-overlap button");
   const localResult = nav + mine.replace("Last line", "Their last line");
   assert.equal(await resultText(f.page), localResult);
   await f.page.$eval(".combined-text .cm-editor", async e => {
