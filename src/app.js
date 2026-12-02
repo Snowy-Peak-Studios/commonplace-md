@@ -5,24 +5,30 @@ import { GitHub, newTokenUrl } from "./github.js";
 import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
 import { Mirror, unreachable } from "./mirror.js";
 import {
-  LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind, mediaType, mediaAttachment, MEDIA_ACCEPT, captureAttachment, captureAttachmentText, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate, splitFrontMatter, titleProblem, toLf,
-  inboxCandidates, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker, reposToCheck, repoKey,
-  CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks, WAITING, waitingDays, waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, listProp, parentTarget,
-  pageListDepth, tocTree, subpagesOf,
-  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint, sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, githubFileUrl, assetList, assetOptions, taskAssets, occupiedAssets, assetConflicts,
-  boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList, relationFields, taskRelations, blockedTasks,
-  hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY, localOnlyLinks, linkCandidates, localOnlyFrom, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, newTasksBlock, newTaskItems, replaceNewTasks, editNewTask, addComment, commentReply,
-  blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage, withTaskLayout, boardColumns, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview, sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen, keptResolved,
-  noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
+  LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
+  mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate,
+  splitFrontMatter, titleProblem, toLf, inboxCandidates, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
+  reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
+  withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks, WAITING,
+  waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
+  isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
+  sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, githubFileUrl, assetList, assetOptions,
+  taskAssets, assetConflicts, boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList,
+  relationFields, taskRelations, blockedTasks, hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY,
+  localOnlyLinks, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, addComment, commentReply,
+  blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage,
+  withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview,
+  sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen,
+  keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref
 } from "./vault.js";
-import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions, boardOptions } from "./markdown.js";
+import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions } from "./markdown.js";
 import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage } from "./editor.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, reviveDates } from "./bases.js";
 import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView, printNote } from "./print.js";
-import { aiTimeSamples, aiTimeGroups, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
+import { aiTimeSamples, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
 import { BLOCKS, BLOCK_CLASSES } from "./blocks/index.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
@@ -1255,6 +1261,7 @@ const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
   loadTree, redrawNote, readNotes, readMarker, baseCache, keepBaseCache, chunks, BLOBS_PER_QUERY, IS_SHA,
   notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes,
   overviewPrefs, loadOverviewModule, reviewSummary, taskBoard, suggestBox, attentionBox,
+  baseView, subtasksBox, relationsBox, commitsBox, taskHistoryBox, sprintBox, assetsBox, ratingRow, otherTaskBox, otherSprintBox,
   APP_NAME, toast, canWrite, renderHeader, renderPreview, applyPreviewEdit, fillImages, fillMedia, treeChanged, wroteCommit,
   get gh() { return gh; },
 }), render);
@@ -1289,17 +1296,8 @@ function renderPreview() {
   let props = null;
   if (isTask && frontMatter) try { props = yamlLoad(frontMatter); } catch { /* the properties box shows what's wrong */ }
   const isSprint = setup && !isTask && isSprintNote(setup, f.path);
-  fillAppBlocks(body, {
-    subtasks: isTask && (() => subtasksBox(f, setup)),
-    relations: isTask && (() => relationsBox(f, setup)),
-    commits: isTask && (() => commitsBox(f, props)),
-    "task-history": isTask && (() => taskHistoryBox(f)),
-    sprint: isSprint && ((d) => sprintBox(f, setup, null, d)),
-    assets: isTask && ((d, el) => assetsBox(f, d.empty ? "" : el.querySelector("code")?.textContent ?? "", setup)),
-    rating: () => ratingRow(f),
-  }, setup && ((kind, d) => kind === "sprint" ? otherSprintBox(f, setup, d.sprint, d) : otherTaskBox(f, setup, kind, d.task, isTask ? props : null)));
   // The blocks in src/blocks/ draw their own boxes.
-  const ctx = blockContext({ setup, isTask, props });
+  const ctx = blockContext({ setup, isTask, isSprint, props });
   for (const block of BLOCKS) block.fill?.(body, f, ctx);
   // Boards keep where they were scrolled to.
   const previousBoards = [...f.dom.preview.querySelectorAll(".board-columns")].map((board) => board.scrollLeft);
@@ -1359,22 +1357,6 @@ function fitWide(f) {
     if (need <= col + 1) continue;
     const width = Math.min(need, room);
     Object.assign(el.style, { width: `${width}px`, maxWidth: "none", marginLeft: `${Math.round((col - width) / 2)}px` });
-  }
-}
-
-/**
- * Puts each box where its block is written in the note (```subtasks, ```relations, ```commits, ```sprint, ```rating).
- * A box with nothing to show leaves no trace; a block on a page that isn't a task (or a sprint), or one
- * inside an embedded page, keeps its code, as it does outside the app. No block, no box.
- */
-function fillAppBlocks(body, boxes, other = null) {
-  for (const el of body.querySelectorAll(".app-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    // A block with a `task:` (or, for a sprint, `sprint:`) line shows that task's or sprint's box, on any page.
-    const box = (el.dataset.task || el.dataset.sprint) && other ? other(el.dataset.block, el.dataset) : undefined;
-    if (box !== undefined) { el.replaceWith(box ?? ""); continue; }
-    const make = boxes[el.dataset.block];
-    if (make) el.replaceWith(make(el.dataset, el) ?? "");
   }
 }
 
@@ -3125,7 +3107,8 @@ function fillFolds(root, repo, fromPath) {
     for (let node = heading.nextElementSibling; node && !( /^H[1-6]$/.test(node.tagName) && Number(node.tagName.slice(1)) <= level); node = node.nextElementSibling) hidden.push(node);
     return { heading, level, text, key: `heading:${name}:${occurrence}`, hidden };
   });
-  const blockSelector = [...BLOCK_CLASSES.map((c) => `.${c}`), ".note-section, .board-block, .task-board, .top-tasks-block, .newtasks, .attention-block, .attention, .inbox-overview-block, .ai-time-block, .ai-time-chart, .occupied-block, .occupied, .assets, .local-only-block, .page-list-block, .page-list, .base-block, .app-block, .task-history, .github-issue, .sprint-chart, .sprint-chart-block, .subtasks, .sprint-box, .note-rating, .mermaid-diagram, .callout, pre, .base-view"].join(", ");
+  // The blocks in src/blocks/ and the note's own parts each fold as one piece.
+  const blockSelector = [...BLOCK_CLASSES.map((c) => `.${c}`), ".note-section", ".mermaid-diagram", ".callout", "pre", ".base-view"].join(", ");
   const blocks = [...root.querySelectorAll(blockSelector)].filter((el) => !el.parentElement.closest(blockSelector));
   const blockCounts = new Map();
   const blockRows = blocks.map((block) => {
@@ -3624,11 +3607,6 @@ function loadBase(repo, path, source = null) {
 }
 
 function fillBases(root, repo, fromPath = "") {
-  // A ```base block: the view written in the page itself, drawn like a .base file's (not inside an embedded page).
-  [...root.querySelectorAll(".base-block")].forEach((el, n) => {
-    if (el.parentElement.closest(".embed-page")) return;
-    el.replaceWith(baseView(repo, fromPath, { source: el.querySelector("code")?.textContent ?? "", n }));
-  });
   for (const el of root.querySelectorAll(".embed-base")) {
     const view = baseView(repo, el.dataset.path);
     // The embed is alone in its paragraph; the table takes the paragraph's place.

@@ -1,0 +1,86 @@
+// The task and sprint boxes: ```subtasks, ```relations, ```commits, ```task-history, ```assets, ```sprint and
+// ```rating. One placeholder for all, with the block's name and options; the boxes come from src/app.js, which
+// also draws them in the task form and the inbox.
+import { TASK_BLOCKS, SPRINT_BLOCKS, ASSET_BLOCKS, RATING_BLOCKS } from "../vault.js";
+
+/** The blocks the app draws a box in, besides ```top-tasks and ```mermaid: each box shows only where its block is. */
+export const APP_BLOCKS = [...TASK_BLOCKS, ...SPRINT_BLOCKS, ...ASSET_BLOCKS, ...RATING_BLOCKS, "task-history"];
+
+/**
+ * The options of a task's or a sprint's block (```subtasks, ```relations, ```commits, ```sprint), one per line:
+ * `task: C-12` (a task's ID, name or `[[link]]`: show that task's box, on any page) and, for ```sprint,
+ * `sprint: current` (or `next`, or a sprint's name or link; left out, the page's own), `show: progress` (only the
+ * head, goal and progress bar, without the task list; anything else or left out: all of it) and `owner: Your Name`
+ * with an optional `login: your-login` (also count that person's tasks in the sprint). Other lines are ignored.
+ */
+export function appBlockOptions(src) {
+  const out = { task: "", sprint: "", show: "", owner: "", login: "" };
+  for (const line of String(src ?? "").split("\n")) {
+    const m = line.match(/^\s*(task|sprint|show|owner|login)\s*:\s*(.*?)\s*$/i);
+    if (m) out[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, "").trim();
+  }
+  out.show = /^progress$/i.test(out.show) ? "progress" : "";
+  out.login = out.login.replace(/^@/, "");
+  return out;
+}
+
+export default {
+  fences: APP_BLOCKS,
+  className: "app-block",
+  boxClasses: ["subtasks", "task-history", "assets", "sprint-box", "note-rating"],
+  // A task's ```subtasks, ```relations and ```commits, and a sprint's ```sprint: the app puts the box there.
+  // A `task:` line shows another task's box, on any page; a ```sprint block's `show`, `owner` and `login` say
+  // how much of the sprint's box it shows and whose tasks it also counts.
+  placeholder(token, { lang, esc }) {
+    const o = appBlockOptions(token.content);
+    // An ```assets block's lines are paths, not options; an empty one says so, since its code shows the block's name.
+    const keys = lang === "sprint" ? ["task", "sprint", "show", "owner", "login"] : lang === "assets" ? [] : ["task", "sprint"];
+    const attrs = keys.map((k) => (o[k] ? ` data-${k}="${esc(o[k])}"` : "")).join("")
+      + (lang === "assets" && !token.content.trim() ? ' data-empty="1"' : "");
+    return `<div class="app-block" data-block="${lang}"${attrs}><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
+  },
+  inserts: [
+    { id: "subtasks", group: "Task sections", label: "Subtasks", about: "A task's child tasks and their progress, from their parent property.", text: "```subtasks\n```",
+      sample: "**Subtasks** · 1 of 2 done\n\n- [x] Write the outline\n- [ ] Write the guide" },
+    { id: "relations", group: "Task sections", label: "Relations", about: "Links between tasks: blocked by, relates to.", text: "```relations\n```",
+      sample: "**Relations**\n\n- Blocked by [[Write the outline]]" },
+    { id: "assets", group: "Task sections", label: "Occupied assets", about: "The files a task expects to change, one per line.", text: "```assets\nWiki/Page.md\n```", select: "Wiki/Page.md",
+      sample: "**Occupied assets**\n\n- `Wiki/Page.md`" },
+    { id: "commits", group: "Task sections", label: "Commits", about: "A task's commits, from its commits property.", text: "```commits\n```",
+      sample: "**Commits**\n\n- `a1b2c3d` Add the guide" },
+    { id: "task-history", group: "Task sections", label: "Task history", about: "Who changed each field and when, from the note's GitHub commits.", text: "```task-history\n```",
+      sample: "**Task history**\n\n- Status: To Do → In Progress · Example author\n- Text changed · View commit" },
+    { id: "rating", group: "Views", label: "Stars", about: "0 to 5 stars for this note, kept in its rating property.", text: "```rating\n```",
+      sample: "**Stars** · 4 of 5 ★★★★☆" },
+    { id: "sprint", group: "Views", label: "Sprint", about: "The current sprint's progress and tasks.", text: "```sprint\n```",
+      sample: "**Sprint 3** · 4 of 9 tasks done · 6 of 14 days gone\n\n- [x] Write the outline\n- [ ] Write the guide" },
+  ],
+  fill(body, f, ctx) {
+    const { setup, isTask, isSprint, props } = ctx;
+    fillAppBlocks(body, {
+      subtasks: isTask && (() => ctx.subtasksBox(f, setup)),
+      relations: isTask && (() => ctx.relationsBox(f, setup)),
+      commits: isTask && (() => ctx.commitsBox(f, props)),
+      "task-history": isTask && (() => ctx.taskHistoryBox(f)),
+      sprint: isSprint && ((d) => ctx.sprintBox(f, setup, null, d)),
+      assets: isTask && ((d, el) => ctx.assetsBox(f, d.empty ? "" : el.querySelector("code")?.textContent ?? "", setup)),
+      rating: () => ctx.ratingRow(f),
+    }, setup && ((kind, d) => kind === "sprint" ? ctx.otherSprintBox(f, setup, d.sprint, d) : ctx.otherTaskBox(f, setup, kind, d.task, isTask ? props : null)));
+  },
+};
+
+/**
+ * Puts each box where its block is written in the note (```subtasks, ```relations, ```commits, ```sprint, ```rating).
+ * A box with nothing to show leaves no trace; a block on a page that isn't a task (or a sprint), or one
+ * inside an embedded page, keeps its code, as it does outside the app. No block, no box.
+ */
+function fillAppBlocks(body, boxes, other) {
+  for (const el of body.querySelectorAll(".app-block")) {
+    if (el.parentElement.closest(".embed-page")) continue;
+    // A block with a `task:` (or, for a sprint, `sprint:`) line shows that task's or sprint's box, on any page.
+    const box = (el.dataset.task || el.dataset.sprint) && other ? other(el.dataset.block, el.dataset) : undefined;
+    if (box !== undefined) { el.replaceWith(box ?? ""); continue; }
+    const make = boxes[el.dataset.block];
+    if (make) el.replaceWith(make(el.dataset, el) ?? "");
+  }
+}

@@ -13,27 +13,32 @@
 //   fill         (body, f, ctx) => draws every placeholder of this block in a rendered note; ctx holds the app's
 //                helpers and this render's task setup (blockContext in src/app.js). Runs in the browser only.
 // Modules here may import the app's other modules, but not src/app.js or src/markdown.js.
-import board from "./board.js";
+import taskBoxes from "./task-boxes.js";
+import githubIssue from "./github-issue.js";
+import pageLists from "./page-lists.js";
+import base from "./base.js";
 import topTasks from "./top-tasks.js";
 import needsAttention from "./needs-attention.js";
 import newTasks from "./new-tasks.js";
-import pageLists from "./page-lists.js";
 import inboxOverview from "./inbox-overview.js";
 import sprintChart from "./sprint-chart.js";
-import githubIssue from "./github-issue.js";
+import board from "./board.js";
 import localOnlyLinks from "./local-only-links.js";
 import occupied from "./occupied.js";
 import aiWorkTime from "./ai-work-time.js";
 
+/** In this order they fill a note, and their entries show in the Insert menu (within each group). */
 export const BLOCKS = [
-  board,
+  taskBoxes,
+  githubIssue,
+  pageLists,
+  base,
   topTasks,
   needsAttention,
   newTasks,
-  pageLists,
   inboxOverview,
   sprintChart,
-  githubIssue,
+  board,
   localOnlyLinks,
   occupied,
   aiWorkTime,

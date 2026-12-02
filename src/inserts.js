@@ -34,23 +34,7 @@ export const INSERTS = [
   { id: "review", group: "Task sections", label: "Review", about: "For the reviewer: what changed and what to test, shown in the inbox's For review.", text: "```review\nchanged:\n- What this work changed\ntest:\n- What to check\n```", select: "What this work changed" },
   { id: "comments", group: "Task sections", label: "Comments", about: "The talk about a task, with a box to add a comment.", text: "```comments\n```" },
   { id: "work-history", group: "Task sections", label: "Work history", about: "A log of the work on a task, folded.", text: "```work-history\n- Started.\n```", select: "Started." },
-  { id: "subtasks", group: "Task sections", label: "Subtasks", about: "A task's child tasks and their progress, from their parent property.", text: "```subtasks\n```",
-    sample: "**Subtasks** · 1 of 2 done\n\n- [x] Write the outline\n- [ ] Write the guide" },
-  { id: "relations", group: "Task sections", label: "Relations", about: "Links between tasks: blocked by, relates to.", text: "```relations\n```",
-    sample: "**Relations**\n\n- Blocked by [[Write the outline]]" },
-  { id: "assets", group: "Task sections", label: "Occupied assets", about: "The files a task expects to change, one per line.", text: "```assets\nWiki/Page.md\n```", select: "Wiki/Page.md",
-    sample: "**Occupied assets**\n\n- `Wiki/Page.md`" },
-  { id: "commits", group: "Task sections", label: "Commits", about: "A task's commits, from its commits property.", text: "```commits\n```",
-    sample: "**Commits**\n\n- `a1b2c3d` Add the guide" },
-  { id: "task-history", group: "Task sections", label: "Task history", about: "Who changed each field and when, from the note's GitHub commits.", text: "```task-history\n```",
-    sample: "**Task history**\n\n- Status: To Do → In Progress · Example author\n- Text changed · View commit" },
   // ---- Views: they show the vault's notes ----
-  { id: "rating", group: "Views", label: "Stars", about: "0 to 5 stars for this note, kept in its rating property.", text: "```rating\n```",
-    sample: "**Stars** · 4 of 5 ★★★★☆" },
-  { id: "base", group: "Views", label: "Base table", about: "A table of notes with filters, formulas and views.", text: "```base\nfilters: 'file.inFolder(\"Notes\")'\nviews:\n  - type: table\n    name: Notes\n```", select: "Notes",
-    sample: "| Name | Modified |\n| --- | --- |\n| First note | 2026-01-02 |\n| Second note | 2026-01-01 |" },
-  { id: "sprint", group: "Views", label: "Sprint", about: "The current sprint's progress and tasks.", text: "```sprint\n```",
-    sample: "**Sprint 3** · 4 of 9 tasks done · 6 of 14 days gone\n\n- [x] Write the outline\n- [ ] Write the guide" },
   // ---- the blocks in src/blocks/ ----
   ...BLOCKS.flatMap((block) => block.inserts ?? []),
 ];

@@ -1,17 +1,16 @@
 // Markdown preview: wikilinks, embeds, callouts, task checkboxes.
 // `env` (passed to render) supplies { resolve(target) -> path|null, href(path, heading), fromPath, depth }.
 // Icons, embedded pages, base views and Mermaid diagrams are left as placeholders (`data-icon`, `.embed-page`, `.embed-base`,
-// `.mermaid-diagram`, `.top-tasks-block`, `.app-block`) for the app to fill.
+// `.mermaid-diagram`) for the app to fill, and so are the blocks in src/blocks/ (each writes its own).
 
 import { MarkdownIt } from "../vendor/vendor.js";
 import { BLOCK_FOR_FENCE, blockPlaceholder } from "./blocks/index.js";
 export { TOP_TASKS_COUNT, TOP_TASKS_SPRINTS, TOP_TASKS_FIELDS, topTasksOptions } from "./blocks/top-tasks.js";
 export { ATTENTION_SHOWS, attentionOptions } from "./blocks/needs-attention.js";
 export { boardOptions } from "./blocks/board.js";
-import { parseWikilink, isImagePath, mediaKind, prepareForPreview, TASK_BLOCKS, SPRINT_BLOCKS, ASSET_BLOCKS, RATING_BLOCKS, taskOrder, MENTION, newTasksBlock, NOTE_SECTIONS, fenceLanguage, commentHeader, PAGE_LIST_BLOCKS, reviewLists } from "./vault.js";
+export { APP_BLOCKS, appBlockOptions } from "./blocks/task-boxes.js";
+import { parseWikilink, isImagePath, mediaKind, prepareForPreview, MENTION, NOTE_SECTIONS, fenceLanguage, commentHeader, reviewLists } from "./vault.js";
 
-/** The blocks the app draws a box in, besides ```top-tasks and ```mermaid: each box shows only where its block is. */
-export const APP_BLOCKS = [...TASK_BLOCKS, ...SPRINT_BLOCKS, ...ASSET_BLOCKS, ...RATING_BLOCKS, "task-history"];
 
 /** Callout kinds and the icon each shows. */
 const CALLOUT_ICONS = {
@@ -191,7 +190,7 @@ export function createMarkdown() {
   };
   // A ```mermaid block: its code shows until the app draws the diagram from it. Other fences render as before.
   // The source isn't put in an attribute: DOMPurify drops attribute values with `-->` in them, which is Mermaid's arrow.
-  // A ```top-tasks block: the app puts the top tasks box there; until then (or inside an embed) its code shows.
+  // The app's blocks (```top-tasks, ```board, …) are in src/blocks/: each writes its own placeholder.
   const fence = md.renderer.rules.fence;
   md.renderer.rules.fence = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
@@ -210,20 +209,6 @@ export function createMarkdown() {
       const lines = inComments && token.map ? ` data-start="${token.map[0]}" data-close="${token.map[1] - 1}"` : "";
       return `<section ${attrs}${lines}><h2>${title}</h2>\n${body}</section>\n`;
     }
-    // A ```base block: a base view written in the page (what a .base file holds); the app draws its table there.
-    // Its source stays the code's text, not an attribute, like a Mermaid diagram's.
-    if (lang === "base") return `<div class="base-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
-    // A task's ```subtasks, ```relations and ```commits, and a sprint's ```sprint: the app puts the box there.
-    // A `task:` line shows another task's box, on any page; a ```sprint block's `show`, `owner` and `login` say
-    // how much of the sprint's box it shows and whose tasks it also counts.
-    if (APP_BLOCKS.includes(lang)) {
-      const o = appBlockOptions(token.content);
-      // An ```assets block's lines are paths, not options; an empty one says so, since its code shows the block's name.
-      const keys = lang === "sprint" ? ["task", "sprint", "show", "owner", "login"] : lang === "assets" ? [] : ["task", "sprint"];
-      const attrs = keys.map((k) => (o[k] ? ` data-${k}="${esc(o[k])}"` : "")).join("")
-        + (lang === "assets" && !token.content.trim() ? ' data-empty="1"' : "");
-      return `<div class="app-block" data-block="${lang}"${attrs}><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
-    }
     if (lang !== "mermaid") return fence(tokens, idx, options, env, self);
     return `<div class="mermaid-diagram"><pre><code>${esc(token.content)}</code></pre></div>\n`;
   };
@@ -234,23 +219,6 @@ export function createMarkdown() {
 }
 
 
-/**
- * The options of a task's or a sprint's block (```subtasks, ```relations, ```commits, ```sprint), one per line:
- * `task: C-12` (a task's ID, name or `[[link]]`: show that task's box, on any page) and, for ```sprint,
- * `sprint: current` (or `next`, or a sprint's name or link; left out, the page's own), `show: progress` (only the
- * head, goal and progress bar, without the task list; anything else or left out: all of it) and `owner: Your Name`
- * with an optional `login: your-login` (also count that person's tasks in the sprint). Other lines are ignored.
- */
-export function appBlockOptions(src) {
-  const out = { task: "", sprint: "", show: "", owner: "", login: "" };
-  for (const line of String(src ?? "").split("\n")) {
-    const m = line.match(/^\s*(task|sprint|show|owner|login)\s*:\s*(.*?)\s*$/i);
-    if (m) out[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, "").trim();
-  }
-  out.show = /^progress$/i.test(out.show) ? "progress" : "";
-  out.login = out.login.replace(/^@/, "");
-  return out;
-}
 
 
 /** Renders a whole note. Returns unsanitized HTML and the raw front matter. */
