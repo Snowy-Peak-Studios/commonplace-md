@@ -6,6 +6,7 @@ import { pickSprint, sprints } from "../vault.js";
 export default {
   fences: ["sprint-chart"],
   className: "sprint-chart-block",
+  css: "sprint-chart.css",
   boxClasses: ["sprint-chart"],
   inserts: [
     { id: "sprint-chart", group: "Views", label: "Sprint chart", about: "Burndown or velocity from saved GitHub task history.", text: "```sprint-chart\nshow: burndown\nsprint: current\n```", sample: "**Burndown** · open tasks\n\nStart: 8 · Today: 5 · Ideal: 4" },

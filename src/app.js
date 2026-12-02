@@ -29,13 +29,24 @@ import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView, printNote } from "./print.js";
 import { aiTimeSamples, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
-import { BLOCKS, BLOCK_CLASSES } from "./blocks/index.js";
+import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 
 // ================================================================
 // Helpers
 // ================================================================
+
+// Each block's own stylesheet (src/blocks/*.css), linked right after src/styles.css so src/print.css still comes last.
+// The app starts once they are in (or failed), so a block never shows without its look.
+const blockStylesLoaded = (() => {
+  let after = document.querySelector('link[href="src/styles.css"]');
+  return Promise.all(BLOCK_STYLESHEETS.map((href) => new Promise((done) => {
+    const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href, onload: done, onerror: done });
+    if (after) after.after(link); else document.head.append(link);
+    after = link;
+  })));
+})();
 
 const APP_NAME = "Commonplace.md";
 
@@ -3146,7 +3157,7 @@ function fillFolds(root, repo, fromPath) {
   for (const row of blockRows) {
     if (row.block.tagName === "DETAILS" && !folds.has(row.key) && !folds.has(`open:${row.key}`) && !row.block.open) folds.add(row.key);
     const count = [...row.block.children].length;
-    row.block.classList.add("has-fold");
+    row.block.classList.add("has-fold", "fold-block");
     const button = buttonFor(row.key, "block", count, (folded) => {
       row.block.classList.toggle("folded", folded);
       if (row.block.tagName === "DETAILS") row.block.open = !folded;
@@ -5891,4 +5902,4 @@ async function addPackedExample() {
   }
 }
 
-start();
+blockStylesLoaded.then(start);

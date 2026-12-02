@@ -1,0 +1,68 @@
+/* A task's and a sprint's boxes (```subtasks, ```relations, ```commits, ```assets, ```sprint, ```rating, ```task-history). */
+
+/* A task's subtasks: a bar of how many are done, and each with its status */
+.subtasks, .commits, .assets { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raise); }
+.preview [data-section="comments"] + .commits { margin-top: 1.5rem; }
+.assets .st-list li > .icon { flex: none; width: 15px; height: 15px; color: var(--muted); }
+.assets .st-list li > a, .assets .st-list li > span:not(.st-status) { overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
+.assets-hint { margin: 8px 0 0; font-size: 12.5px; }
+.subtasks.none { padding: 0; border: none; background: none; margin: -6px 0 12px; }
+.st-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.st-title { font-weight: 650; }
+.st-of { color: var(--text-2); text-decoration: none; font-size: 13.5px; }
+.st-of:hover { color: var(--accent); }
+.st-of .st-id { margin: 0 4px 0 2px; }
+.subtasks .st-none { margin: 6px 0 0; font-size: 13.5px; }
+.st-count { font-size: 13px; color: var(--text-2); }
+.st-head .btn { margin-left: auto; }
+.st-bar { height: 6px; margin: 10px 0 6px; border-radius: 3px; background: var(--bg-soft); overflow: hidden; }
+.st-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--ok); }
+.st-bar.sprint-time { margin-top: 6px; }
+.st-bar.sprint-time > span { background: var(--accent); }
+/* The boxes sit in the note, where its blocks are: their lists don't take the note's list indent. */
+.st-list, .preview .st-list { list-style: none; margin: 0; padding: 0; }
+.st-list li, .preview .st-list li { display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 0; border-top: 1px solid var(--line); }
+.st-list li:first-child { border-top: none; }
+.st-list a { flex: 1; min-width: 0; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.st-list a:hover { color: var(--link); text-decoration: underline; }
+.st-list li.done a { color: var(--text-2); }
+.st-id { margin-right: 8px; font-family: var(--mono); font-size: 12.5px; color: var(--text-2); }
+.st-status { flex: none; padding: 1px 9px; border-radius: 999px; font-size: 12.5px; color: var(--text-2); background: var(--bg-soft); white-space: nowrap; }
+.st-date { flex: none; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.st-note { margin: 8px 0 0; font-size: 13px; color: var(--text-2); }
+/* A task's relations, both ways: a small label over each group. */
+.rel-group { margin-top: 10px; }
+.rel-label { font-size: 12.5px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+.rel-group .st-list li:first-child { border-top: none; }
+.relations .icon-btn { flex: none; width: 28px; height: 28px; }
+.rel-missing { flex: 1; min-width: 0; color: var(--text-2); text-decoration: line-through dotted; overflow-wrap: anywhere; }
+.rel-add { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 8px; margin: 4px 0 6px; }
+@media (max-width: 560px) { .rel-add { grid-template-columns: 1fr; } }
+
+/* A sprint's page: its dates, its tasks by status, how many are done */
+.sprint-box { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raise); }
+.sprint-when { padding: 1px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--text-2); background: var(--bg-soft); }
+.sprint-when.now { color: var(--accent-text); background: var(--accent); }
+.sprint-goal { margin: 10px 0 0; color: var(--text-2); }
+.sprint-done { margin-top: 10px; }
+.sprint-mine { margin-top: 6px; }
+.sprint-group { margin-top: 10px; }
+.sprint-status { font-size: 13px; font-weight: 600; color: var(--text-2); padding: 4px 0; border-bottom: 1px solid var(--line); }
+.sprint-empty { margin: 10px 0 0; }
+
+.note-rating { display: flex; align-items: center; gap: 2px; margin: 4px 0 8px; }
+.note-rating button { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; padding: 0; }
+.note-rating button:hover:not(:disabled), .note-rating button:focus-visible { background: var(--bg-soft); }
+.note-rating button:disabled { cursor: default; }
+.note-rating .icon { width: 18px; height: 18px; }
+
+.note-rating .star-zero { font-size: 12px; font-weight: 600; width: 24px; }
+.note-rating .star-zero[aria-checked="true"] { color: var(--star); }
+.note-rating .rating-text { margin-left: 8px; font-size: 13px; }
+
+/* Committed field values wrap on small screens and never widen the note. */
+.task-history { margin: 1em 0; border: 1px solid var(--line); border-radius: 8px; padding: 1em; }
+.task-history-list { padding-left: 1.4em; }
+.task-history-list li { margin: .8em 0; overflow-wrap: anywhere; }
+.task-history-list p { margin: .25em 0; white-space: pre-wrap; }
+.history-old { color: var(--muted); }

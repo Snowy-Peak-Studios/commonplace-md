@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { BLOCKS, BLOCK_FOR_FENCE, BLOCK_CLASSES } from "../src/blocks/index.js";
+import { BLOCKS, BLOCK_FOR_FENCE, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "../src/blocks/index.js";
 import { INSERTS } from "../src/inserts.js";
 import { createMarkdown, renderNote } from "../src/markdown.js";
 
@@ -50,5 +50,25 @@ test("the app's other files don't name the blocks: adding a block leaves them al
       assert.ok(!markdown.includes(`lang === "${fence}"`), `src/markdown.js doesn't test for ${fence}`);
       assert.ok(!inserts.includes(`id: "${fence}"`), `src/inserts.js doesn't list ${fence} itself`);
     }
+  }
+});
+
+test("a block's own stylesheet sits beside it, is named by that block alone and is cached by sw.js", () => {
+  const sheets = readdirSync(new URL("../src/blocks/", import.meta.url)).filter((f) => f.endsWith(".css")).sort();
+  const named = BLOCKS.filter((b) => b.css).map((b) => b.css);
+  assert.deepEqual([...named].sort(), sheets, "every stylesheet in src/blocks/ is one block's css, and every css named is there");
+  assert.equal(new Set(named).size, named.length, "no stylesheet belongs to two blocks");
+  assert.deepEqual(BLOCK_STYLESHEETS, named.map((f) => `src/blocks/${f}`));
+  const sw = read("sw.js"), app = read("src/app.js"), html = read("index.html");
+  for (const f of named) {
+    assert.ok(sw.includes(`  "src/blocks/${f}",\n`), `sw.js caches src/blocks/${f}`);
+    assert.ok(!app.includes(f) && !html.includes(f), `src/app.js and index.html don't name ${f}`);
+  }
+});
+
+test("src/styles.css folds blocks without naming them, so a new block leaves it alone", () => {
+  const folding = read("src/styles.css").split("\n").filter((line) => line.includes(".folded"));
+  for (const c of BLOCK_CLASSES) {
+    for (const line of folding) assert.ok(!new RegExp(`\\.${c}(?![\\w-])`).test(line), `the fold rule doesn't name .${c}: ${line}`);
   }
 });

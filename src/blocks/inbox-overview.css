@@ -1,0 +1,21 @@
+/* The ```inbox-overview block. */
+
+.inbox-overview-block { min-width: 0; }
+.overview-sources { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.overview-sources li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.overview-sources small, .overview-detail { flex: 1 0 100%; overflow-wrap: anywhere; }
+.overview-kind { margin-top: 14px; }
+.overview-kind h3 { margin: 0; font-size: 14px; }
+.overview-summary { overflow-wrap: anywhere; }
+.overview-origin { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.overview-source-choice { padding: 10px 0; border-top: 1px solid var(--line); }
+.overview-source-fields { padding: 6px 0 0 24px; }
+.overview-source-fields[hidden] { display: none; }
+.overview-kind-choices { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+
+.preview .overview-sources { list-style: none; padding: 0; }
+.overview-row-source { flex-basis: 100%; overflow-wrap: anywhere; }
+.inbox-overview .suggest-head { flex-wrap: wrap; }
+
+.overview-binding-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.overview-binding-result { overflow-wrap: anywhere; }

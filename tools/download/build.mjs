@@ -13,6 +13,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { downloadIndex, packedScript, readMe } from "./pack.mjs";
 import { EXAMPLE_VAULTS, zipFiles } from "../../src/local.js";
+import { BLOCK_STYLESHEETS } from "../../src/blocks/index.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const version = process.argv[2] || "dev";
@@ -47,7 +48,7 @@ await writeFile(join(out, "vault-data.js"), packedScript(files));
 
 // The page and what it loads as it is.
 await writeFile(join(out, "index.html"), downloadIndex(await readFile(join(root, "index.html"), "utf8")));
-for (const file of ["src/styles.css", "src/print.css", "vendor/mermaid.min.js", "LICENSE"]) {
+for (const file of ["src/styles.css", ...BLOCK_STYLESHEETS, "src/print.css", "vendor/mermaid.min.js", "LICENSE"]) {
   await mkdir(dirname(join(out, file)), { recursive: true });
   await copyFile(join(root, file), join(out, file));
 }

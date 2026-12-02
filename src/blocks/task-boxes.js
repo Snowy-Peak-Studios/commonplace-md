@@ -27,6 +27,7 @@ export function appBlockOptions(src) {
 export default {
   fences: APP_BLOCKS,
   className: "app-block",
+  css: "task-boxes.css",
   boxClasses: ["subtasks", "task-history", "assets", "sprint-box", "note-rating"],
   // A task's ```subtasks, ```relations and ```commits, and a sprint's ```sprint: the app puts the box there.
   // A `task:` line shows another task's box, on any page; a ```sprint block's `show`, `owner` and `login` say

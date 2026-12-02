@@ -11,6 +11,7 @@ let ctx, BLOBS_PER_QUERY, IS_SHA, app, chunks, fill, fullPath, h, hrefFor, loadO
 export default {
   fences: ["inbox-overview"],
   className: "inbox-overview-block",
+  css: "inbox-overview.css",
   inserts: [
     { id: "inbox-overview", group: "Views", label: "Inbox overview", about: "A private overview of chosen inboxes, on this device.", text: "```inbox-overview\ncontext: My inbox\nrefresh: manual\n```", select: "My inbox",
       sample: "**My inbox** · 3 items\n\n- For review · Write the guide\n- Question · Which colour for the logo?" },

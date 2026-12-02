@@ -1,0 +1,8 @@
+/* The ```toc and ```subpages blocks. */
+
+/* A page's contents (```toc) and subpages (```subpages): a quiet box of links, nested lists indented. */
+.page-list { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raise); overflow-wrap: anywhere; }
+.preview .page-list ul { margin: 6px 0 0; padding-left: 1.2em; }
+.preview .page-list ul ul { margin-top: 2px; }
+.preview .page-list li { margin: 2px 0; }
+.page-list p { margin: 6px 0 0; font-size: 13.5px; }

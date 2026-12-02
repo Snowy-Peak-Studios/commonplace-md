@@ -42,6 +42,7 @@ export function boardOptions(src) {
 export default {
   fences: ["board"],
   className: "board-block",
+  css: "board.css",
   boxClasses: ["task-board"],
   // Inside an embedded page the board stays code.
   placeholder: (token, { esc, env }) => (env.depth ? null : `<div class="board-block"><pre><code>${esc(token.content)}</code></pre></div>\n`),

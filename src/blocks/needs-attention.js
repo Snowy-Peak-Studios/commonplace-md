@@ -40,6 +40,7 @@ export function attentionOptions(src) {
 export default {
   fences: ["needs-attention"],
   className: "attention-block",
+  css: "needs-attention.css",
   boxClasses: ["attention"],
   // A ```needs-attention block: the app puts the questions and mentions box (or one of them) there.
   placeholder(token, { lang, esc }) {

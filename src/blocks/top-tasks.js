@@ -65,6 +65,7 @@ export function topTasksOptions(src) {
 export default {
   fences: ["top-tasks"],
   className: "top-tasks-block",
+  css: "top-tasks.css",
   placeholder(token, { esc }) {
     const { areas, count, countSet, order, orderSet, sprint, owner, fields, fieldsSet } = topTasksOptions(token.content);
     return `<div class="top-tasks-block" data-areas="${esc(areas.join(", "))}" data-count="${count}"`

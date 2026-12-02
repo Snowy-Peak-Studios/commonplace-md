@@ -9,6 +9,7 @@ let ctx, APP_NAME, app, applyPreviewEdit, canWrite, fillImages, fillMedia, fullP
 export default {
   fences: ["new-tasks"],
   className: "newtasks",
+  css: "new-tasks.css",
   // A ```new-tasks block: a box with its items, rendered like any line; the app adds the Add field, and Edit
   // and Remove on each item. `data-close` is its closing fence's line, where Add puts a new item; each item
   // has its own line and text (`data-line`, `data-item`).

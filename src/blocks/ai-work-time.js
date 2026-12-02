@@ -8,6 +8,7 @@ let ctx, fill, h, taskNotes, taskSetupOf;
 export default {
   fences: ["ai-work-time"],
   className: "ai-time-block",
+  css: "ai-work-time.css",
   boxClasses: ["ai-time-chart"],
   inserts: [
     { id: "ai-work-time", group: "Views", label: "AI work time", about: "Recorded AI work time, as a chart by area and type.", text: "```ai-work-time\n```",

@@ -1,0 +1,8 @@
+/* The ```github-issue block. */
+
+/* Linked issue text stays inert and wraps at phone widths. */
+.github-issue { margin-block: 1em; padding: 1em; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.github-issue dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35em .8em; }
+.github-issue dt { color: var(--muted); }
+.github-issue dd { margin: 0; white-space: pre-wrap; }
+.github-issue .issue-title { font-weight: 600; white-space: pre-wrap; }

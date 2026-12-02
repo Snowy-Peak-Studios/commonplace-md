@@ -6,6 +6,7 @@ import { githubIssueBox } from "../issue-view.js";
 export default {
   fences: ["github-issue"],
   className: "github-issue-block",
+  css: "github-issue.css",
   boxClasses: ["github-issue"],
   inserts: [
     { id: "github-issue", group: "Task sections", label: "GitHub issue", about: "A linked issue’s title, state, assignees and labels, loaded when you ask.", text: "```github-issue\n```", sample: "**GitHub issue**\n\nNo issue linked. Link an issue when you have one." },

@@ -8,6 +8,7 @@ let ctx, app, cleanDir, dirName, fill, h, hrefFor, linkEnv, md, notesWithProps, 
 export default {
   fences: ["toc","subpages"],
   className: "page-list-block",
+  css: "page-lists.css",
   boxClasses: ["page-list"],
   placeholder: (token, { lang, esc }) => `<div class="page-list-block" data-kind="${lang}"><pre><code>${esc(token.content || lang)}</code></pre></div>\n`,
   inserts: [

@@ -1,10 +1,12 @@
 // The blocks the app draws in a note, one module each in this folder, listed once below (one per line, so two
 // changes that each add a block don't touch the same line). src/markdown.js, src/inserts.js and src/app.js read
-// this list: a new block needs its module, a line here, its line in sw.js's SHELL and its docs, nothing else.
+// this list: a new block needs its module, a line here, its lines in sw.js's SHELL and its docs, nothing else.
 //
 // A block module's default export:
 //   fences       the fence names it takes (```name)
 //   className    the class of the placeholder src/markdown.js writes: <div class="…"><pre><code>its text</code></pre></div>
+//   css          its own stylesheet beside it in this folder (e.g. "board.css"), which src/app.js links after
+//                src/styles.css; the shared look (the tokens on :root, dark mode, layout) stays there (optional)
 //   boxClasses   other classes the drawn box has, so it folds as one block (optional)
 //   nameWhenEmpty  an empty block's placeholder holds the fence name, so its code shows the block (optional)
 //   placeholder  (token, { lang, esc, md, env }) => html, when the default placeholder isn't enough; null leaves
@@ -46,6 +48,9 @@ export const BLOCKS = [
 
 /** The block for a fence name, if one of these draws it. */
 export const BLOCK_FOR_FENCE = new Map(BLOCKS.flatMap((block) => block.fences.map((fence) => [fence, block])));
+
+/** The blocks' own stylesheets, from the app's root, in the order above: linked after src/styles.css. */
+export const BLOCK_STYLESHEETS = BLOCKS.filter((block) => block.css).map((block) => `src/blocks/${block.css}`);
 
 /** Every class a block's placeholder or box has, for whatever treats a block as one piece (folding). */
 export const BLOCK_CLASSES = [...new Set(BLOCKS.flatMap((block) => [block.className, ...(block.boxClasses ?? [])]))];

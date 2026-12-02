@@ -5,6 +5,7 @@
 export default {
   fences: ["base"],
   className: "base-block",
+  css: "base.css",
   boxClasses: ["base-view"],
   inserts: [
     { id: "base", group: "Views", label: "Base table", about: "A table of notes with filters, formulas and views.", text: "```base\nfilters: 'file.inFolder(\"Notes\")'\nviews:\n  - type: table\n    name: Notes\n```", select: "Notes",

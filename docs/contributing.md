@@ -39,7 +39,7 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 
 | Path | What it holds |
 |---|---|
-| `index.html`, `src/styles.css` | The page and its look (light and dark) |
+| `index.html`, `src/styles.css` | The page and its shared look (light and dark): tokens, layout, and what several blocks use |
 | `src/app.js` | Routing, the file tree, the views, saving, drafts, new notes, settings, invite links |
 | `src/print.js`, `src/print.css` | A light print/PDF copy of the rendered note, with expanded folds and no app controls |
 | `src/inbox-overview.js`, `src/inbox-overview-view.js` | Optional selected-source overview: strict bindings, source-scoped rows, lazy view and private setup |
@@ -49,7 +49,7 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 | `src/vault.js` | Vault rules: link resolution, front matter, the navigation box, note templates, inboxes, the `.commonplace.json` file and the task setup in it, a task's commits |
 | `src/ai-time.js` | Local arithmetic over recorded AI work minutes: grouped chart statistics and exact area/type task estimates |
 | `src/markdown.js` | The Markdown preview (markdown-it with wikilinks, embeds, callouts, checkboxes, Mermaid placeholders) |
-| `src/blocks/` | The app's blocks (board, top tasks, sprint charts, …), one module each: placeholder, Insert entries and drawing. `index.js` lists them |
+| `src/blocks/` | The app's blocks (board, top tasks, sprint charts, …), one module each: placeholder, Insert entries and drawing, and its own stylesheet beside it (`board.css` beside `board.js`). `index.js` lists them |
 | `src/bases.js` | Bases: the `.base` file, its filter and formula expressions, a table view's rows, sort and groups |
 | `src/inserts.js` | The editor's Insert menu: its Markdown and block entries, their preview samples, and where each goes in the note |
 | `src/editor.js` | CodeMirror setup: the protected navigation box, link marks, the merge view, colours for code and other text files |

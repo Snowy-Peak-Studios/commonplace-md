@@ -8,6 +8,7 @@ let ctx, fill, h, hrefFor, shownName, taskAssetsOf, taskSetupOf;
 export default {
   fences: ["occupied"],
   className: "occupied-block",
+  css: "occupied.css",
   boxClasses: ["occupied"],
   nameWhenEmpty: true,
   inserts: [
