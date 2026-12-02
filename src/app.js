@@ -1252,7 +1252,10 @@ const previewLater = debounce(() => renderPreview(), 250);
  */
 let blockHelpers = null;
 const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
-  h, fill, app, isLocal, sprintField, sprintNotes,
+  app, md, mirror, h, fill, sanitize, isLocal, shownName, dirName, cleanDir, fullPath, hrefFor, linkEnv, loginFor,
+  loadTree, redrawNote, readNotes, readMarker, baseCache, keepBaseCache, chunks, BLOBS_PER_QUERY, IS_SHA,
+  notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes,
+  overviewPrefs, loadOverviewModule, reviewSummary,
   get gh() { return gh; },
 }), render);
 
@@ -1274,10 +1277,6 @@ function renderPreview() {
   fillBases(body, f.repo, f.path);
   const previousBoards = [...f.dom.preview.querySelectorAll(".board-columns")].map((board) => board.scrollLeft);
   fillBoards(body, f);
-  fillAiTime(body, f);
-  fillOccupied(body, f);
-  fillLocalOnlyLinks(body, f);
-  fillPageLists(body, f);
   if (previousBoards.some(Boolean)) {
     requestAnimationFrame(() => body.querySelectorAll(".board-columns").forEach((board, i) => {
       board.scrollLeft = previousBoards[i] ?? 0;
@@ -1287,7 +1286,6 @@ function renderPreview() {
   fillTopTasks(body, f);
   // Inbox items show only where a ```needs-attention block is, like the top tasks.
   fillAttention(body, f);
-  fillInboxOverview(body, f);
   // New tasks and Comments get their inline forms where the note can be changed.
   fillNewTasks(body, f);
   const commentFocus = fillComments(body, f);
@@ -1342,185 +1340,6 @@ function aiEstimateField(f, setup) {
     h("strong", {}, "AI time estimate: "), estimate.reason || `${aiTimeLabel(estimate.mean)} average`,
     estimate.count ? h("small", { class: "muted" }, ` · ${estimate.count} completed task${estimate.count === 1 ? "" : "s"} · observed ${aiTimeLabel(estimate.min)}–${aiTimeLabel(estimate.max)}${estimate.count === 1 ? " · provisional: one sample" : ""}`) : null,
     h("small", { class: "muted ai-time-note" }, "Recorded AI work only, never human time. A guide, not a promised finish time."));
-}
-
-/**
- * Each ```occupied block becomes the list of assets that tasks in progress occupy now (from their ```assets blocks),
- * with the tasks on each and a warning where two or more overlap. `show: conflicts` lists only those. It's worked
- * out from the saved tasks each time, so finishing, unclaiming or editing a task updates it. Nothing is locked.
- */
-function fillOccupied(root, f) {
-  const blocks = root.querySelectorAll(".occupied-block");
-  if (!blocks.length) return;
-  const setup = taskSetupOf(f.repo);
-  const all = setup ? taskAssetsOf(f.repo, setup).tasks : null;
-  for (const el of blocks) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    if (!setup || !all) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for occupied assets…")); continue; }
-    const onlyConflicts = /^\s*show\s*:\s*conflicts\s*$/im.test(el.querySelector("code")?.textContent ?? "");
-    const rows = occupiedAssets(all, setup).filter((r) => !onlyConflicts || r.conflict);
-    const conflicts = rows.filter((r) => r.conflict).length;
-    const taskRef = (t) => h("a", { href: hrefFor(f.repo, t.path), class: "occupied-task" },
-      t.props.id ? h("span", { class: "st-id" }, String(t.props.id)) : null, shownName(t.path),
-      h("span", { class: "muted" }, ` · ${t.props.status ?? ""}${t.props.assignee ? `, ${t.props.assignee}` : ""}`));
-    el.replaceWith(h("section", { class: "occupied", "aria-label": "Occupied assets" },
-      h("div", { class: "st-head" }, h("span", { class: "st-title" }, onlyConflicts ? "Asset conflicts" : "Occupied assets"),
-        h("span", { class: "st-count" }, `${rows.length} ${rows.length === 1 ? "asset" : "assets"}`
-          + (conflicts && !onlyConflicts ? ` · ${conflicts} with more than one task` : ""))),
-      rows.length
-        ? h("ul", { class: "st-list occupied-list" }, rows.map((r) => h("li", { class: r.conflict ? "conflict" : null },
-          h("span", { class: "occupied-path" }, icon(r.conflict ? "warning" : r.folder ? "folder" : "file"),
-            r.repo ? h("span", { class: "muted" }, `${r.repo}: `) : null, r.path + (r.folder ? "/" : "")),
-          h("span", { class: "occupied-tasks" }, ...r.tasks.flatMap((t, i) => [i ? h("span", { class: "muted" }, " and ") : null, taskRef(t)])))))
-        : h("p", { class: "muted sprint-empty" }, onlyConflicts ? "No two tasks in progress plan to change the same asset."
-          : "No task in progress lists assets yet. A task's ```assets block lists them; it counts while the task is in progress or claimed, until it goes to Testing or is done."),
-      h("p", { class: "muted assets-hint" }, "From the ```assets blocks of tasks in progress or claimed (not in Testing). A warning, not a lock: check with the other task before you change the same file.")));
-  }
-}
-
-/**
- * Every link from a note into a `_local_only` folder that isn't its own (`localOnlyFrom`), for the vault's notes,
- * read once per tree version: each note's links are kept by blob sha (`linkCandidates`), and resolved against the
- * current tree, so a page added later counts. `links` is null until they're in; the open note is drawn again then.
- */
-const localOnlyLoads = new Map();
-function localOnlyLinksOf(repo) {
-  const tree = app.trees.get(repo.id);
-  if (!tree) return { links: null };
-  const known = localOnlyLoads.get(repo.id);
-  if (known?.version === tree.version) return known;
-  const entry = { version: tree.version, links: known?.links ?? null };
-  const paths = [...tree.files.keys()].filter((p) => /\.md$/i.test(p));
-  entry.load = (async () => {
-    const cache = baseCache("linkCandidates", repo);
-    const missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
-    if (missing.length) {
-      for (const [p, text] of await readNotes(repo, tree, missing)) cache[tree.files.get(p)] = linkCandidates(text, p);
-      const live = new Set(tree.files.values());
-      keepBaseCache("linkCandidates", repo, (sha) => live.has(sha));
-    }
-    return paths.flatMap((p) => localOnlyFrom(cache[tree.files.get(p)] ?? [], p, (t, from) => tree.index.resolve(t, from))
-      .map((l) => ({ ...l, from: p })));
-  })().then((links) => { entry.links = links; redrawNote(); }, () => { localOnlyLoads.delete(repo.id); });
-  localOnlyLoads.set(repo.id, entry);
-  return entry;
-}
-
-/**
- * Each ```local-only-links block becomes the list of links from notes into a `_local_only` folder that isn't their
- * own: notes there stay on one device (the folder is listed in .gitignore), so such a link leads nowhere for everyone else.
- * Each row names the note (with its line) and the target; a warning, nothing is changed.
- */
-function fillLocalOnlyLinks(root, f) {
-  const blocks = root.querySelectorAll(".local-only-block");
-  if (!blocks.length) return;
-  const { links } = localOnlyLinksOf(f.repo);
-  for (const el of blocks) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    if (!links) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for links into _local_only…")); continue; }
-    el.replaceWith(h("section", { class: "occupied local-only-links", "aria-label": "Links into _local_only" },
-      h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Links into _local_only"),
-        h("span", { class: "st-count" }, `${links.length} ${links.length === 1 ? "link" : "links"}`)),
-      links.length
-        ? h("ul", { class: "st-list occupied-list" }, links.map((l) => h("li", { class: "conflict" },
-          h("span", { class: "occupied-path" }, icon("warning"),
-            h("a", { href: hrefFor(f.repo, l.from) }, shownName(l.from)), l.line ? h("span", { class: "muted" }, ` · line ${l.line}`) : null),
-          h("span", { class: "occupied-tasks" }, h("code", {}, l.raw), h("span", { class: "muted" }, " → "), l.target))))
-        : h("p", { class: "muted sprint-empty" }, "No note links into a _local_only folder."),
-      h("p", { class: "muted assets-hint" }, `A ${LOCAL_ONLY} folder is for notes that stay on one device (list it in the repo's .gitignore), so a link into it from anywhere else leads nowhere for everyone else. Notes inside one may link to each other.`)));
-  }
-}
-
-function fillAiTime(root, f) {
-  const blocks = root.querySelectorAll(".ai-time-block");
-  const setup = taskSetupOf(f.repo);
-  if (!blocks.length || !setup) return;
-  const entry = taskNotes(f.repo, setup);
-  for (const el of blocks) {
-    // Embedded pages retain their fence, as other app blocks do.
-    if (el.parentElement.closest(".embed-page")) continue;
-    if (!entry.notes) { fill(el, h("p", { class: "muted", role: "status" }, "Loading AI work history…")); continue; }
-    let options;
-    try { options = yamlLoad(el.querySelector("code").textContent) || {}; }
-    catch { fill(el, h("p", { class: "muted" }, "Check this ai-work-time block: use group: area-type, area or type.")); continue; }
-    const group = options.group || "area-type";
-    if (!["area-type", "area", "type"].includes(group)) { fill(el, h("p", { class: "muted" }, "Use group: area-type, area or type.")); continue; }
-    const groups = aiTimeGroups(aiTimeSamples(entry.notes, setup), group);
-    const largest = groups[0]?.mean || 1;
-    el.replaceWith(h("section", { class: "ai-time-chart", "aria-label": "AI work history" },
-      h("h3", {}, "AI work history"),
-      h("p", { class: "muted" }, "Average recorded AI minutes by " + (group === "area-type" ? "area and type" : group) + ". Completed tasks only; never a measure of a person."),
-      groups.length ? h("ul", { class: "ai-time-groups" }, groups.map((g) => h("li", {},
-        h("strong", {}, g.label), h("span", {}, `${aiTimeLabel(g.mean)} average · ${g.count} task${g.count === 1 ? "" : "s"}`),
-        h("div", { class: "ai-time-track", "aria-hidden": "true" }, h("span", { style: `width: ${g.mean / largest * 100}%` })),
-        h("small", { class: "muted" }, `Observed ${aiTimeLabel(g.min)}–${aiTimeLabel(g.max)}${g.count === 1 ? " · one sample" : ""}`))))
-        : h("p", { class: "muted" }, "No completed AI tasks with valid work_time minutes and these grouping fields yet."),
-      h("small", { class: "muted" }, "work_time is AI-only whole minutes. Missing or invalid values, cancelled tasks and epics are excluded. History does not predict a guaranteed finish time.")));
-  }
-}
-
-/**
- * A ```toc block lists the page's headings, each a link to its place; a ```subpages block lists the pages whose
- * `parent` property leads to this page (not the project's tasks, which the board lists). Both follow the page as
- * it changes, and stay as their source in embedded pages.
- */
-function fillPageLists(root, f) {
-  for (const el of root.querySelectorAll(".page-list-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    const kind = el.dataset.kind;
-    // An empty block shows its name as its source (see markdown.js), which is no option.
-    const source = el.querySelector("code").textContent;
-    let options;
-    try { options = source.trim() === kind ? {} : yamlLoad(source) || {}; } catch { options = null; }
-    const depth = options && typeof options === "object" ? pageListDepth(kind, options) : null;
-    if (depth == null) {
-      fill(el, h("p", { class: "muted" }, kind === "toc" ? "Check this toc block: depth is 2 to 6 (the smallest heading it shows)." : "Check this subpages block: depth is 1 to 3 (how many levels of pages)."));
-      continue;
-    }
-    el.replaceWith(kind === "toc" ? tocBox(root, f, depth) : subpagesBox(f, depth, linkTarget(options.page)));
-  }
-}
-
-function tocBox(root, f, depth) {
-  const headings = [...root.querySelectorAll(":scope > [data-heading]")].filter((x) => /^H[1-6]$/.test(x.tagName))
-    .map((x) => ({ name: x.dataset.heading, shown: x.textContent.trim() || x.dataset.heading, level: Number(x.tagName[1]) }));
-  const shown = new Map(headings.map((x) => [x.name, x.shown]));
-  const list = (nodes) => h("ul", {}, nodes.map((n) => h("li", {},
-    h("a", { class: "wikilink", href: hrefFor(f.repo, f.path, n.name), "data-path": f.path, "data-heading": n.name, "data-target": shownName(f.path) }, shown.get(n.name) || n.name),
-    n.children.length ? list(n.children) : null)));
-  const tree = tocTree(headings, depth);
-  return h("nav", { class: "page-list", "aria-label": "Contents" }, h("strong", {}, "Contents"),
-    tree.length ? list(tree) : h("p", { class: "muted" }, "No headings on this page yet. Add ## headings to list them here."));
-}
-
-/** `page:` (a name or a link) lists that page's subpages instead of this page's. */
-function subpagesBox(f, depth, page = "") {
-  const tree = app.trees.get(f.repo.id);
-  const entry = notesWithProps(f.repo, "pages", (p) => /\.md$/i.test(p));
-  const head = h("strong", {}, "Subpages");
-  if (!tree || !entry.notes) return h("nav", { class: "page-list", "aria-label": "Subpages" }, head, h("p", { class: "muted", role: "status" }, "Looking for subpages…"));
-  const of = page ? tree.index.resolve(page, f.path) : f.path;
-  if (!of) return h("nav", { class: "page-list", "aria-label": "Subpages" }, head, h("p", { class: "muted" }, `No page is called “${page}”, so this subpages block shows nothing.`));
-  const setup = taskSetupOf(f.repo);
-  // Tasks (the board lists them) and templates (their `parent` is for the notes made from them) are left out.
-  const template = cleanDir(f.repo.template || "");
-  const templates = template ? dirName(template) : "";
-  const isTemplate = (p) => p === template || (!!templates && p.startsWith(`${templates}/`));
-  const pages = subpagesOf(entry.notes, of, { resolve: (t, from) => tree.index.resolve(t, from), skip: (p) => isTemplate(p) || (!!setup && isSetupTask(setup, p)), depth });
-  // A page's `description` property shows after its name, as a line of Markdown (code, links, bold).
-  const props = new Map(entry.notes.map((n) => [n.path, n.props]));
-  const about = (path) => {
-    const said = props.get(path)?.description;
-    if (typeof said !== "string" || !said.trim()) return null;
-    const span = h("span", { class: "page-list-about" });
-    span.innerHTML = sanitize(md.renderInline(said.trim(), linkEnv(f.repo, path)));
-    return [": ", span];
-  };
-  const list = (nodes) => h("ul", {}, nodes.map((n) => h("li", {},
-    h("a", { class: "wikilink", href: hrefFor(f.repo, n.path), "data-path": n.path, "data-heading": "", "data-target": shownName(n.path) }, shownName(n.path)),
-    about(n.path), n.children.length ? list(n.children) : null)));
-  return h("nav", { class: "page-list", "aria-label": "Subpages" }, head,
-    pages.length ? list(pages) : h("p", { class: "muted" }, `No pages have ${shownName(of)} as their parent yet. Add parent: "[[${shownName(of)}]]" to a page's properties to list it here.`));
 }
 
 /** How wide a table or base view may grow on a big screen. */
@@ -2887,126 +2706,6 @@ async function openOverviewSetup() {
       toast("Private overview saved. Its source notes stay in their vaults.", "ok");
     },
   });
-}
-
-function fillInboxOverview(root, f) {
-  const blocks = [...root.querySelectorAll(".inbox-overview-block")];
-  if (!blocks.length) return;
-  const prefs = overviewPrefs();
-  for (const el of blocks) {
-    const message = f.repo.local !== "browser" || el.parentElement.closest(".embed-page")
-      ? "An inbox overview can run only in its private browser-local dashboard, never in a shared note or embed."
-      : !prefs.enabled ? "Inbox overview is off. Enable it in Settings › This device."
-        : prefs.repo !== f.repo.id || prefs.path !== f.path ? "This is not the private dashboard selected in Settings."
-          : blocks.length !== 1 ? "Use one overview block per dashboard; choose separate notes for separate contexts."
-            : f.dirty ? "Save the dashboard before reading its selected sources." : "";
-    if (message) { fill(el, h("p", { class: "note" }, message)); continue; }
-    const options = el.querySelector("code")?.textContent || "";
-    // Repainting the note (layout, task settings) keeps this scan; only opening or Refresh reads again.
-    if (f.overview?.options === options && f.overview.el.isConnected) { el.replaceWith(f.overview.el); continue; }
-    f.overview = { options, el };
-    const current = () => app.file === f && !f.dirty && el.isConnected && overviewPrefs().enabled
-      && overviewPrefs().repo === f.repo.id && overviewPrefs().path === f.path;
-    loadOverviewModule().then((mod) => {
-      if (!current()) return;
-      mod.mountOverview(el, options, { h, fill, icon, current, repos: () => app.repos, href: hrefFor, reviewSummary,
-        read: readOverviewSource,
-        prune: (keys) => {
-          const kept = store.get("inboxOverviewSourceSettings", {});
-          if (!kept || typeof kept !== "object" || Array.isArray(kept)) { store.remove("inboxOverviewSourceSettings"); return; }
-          for (const key of Object.keys(kept)) if (!keys.includes(key)) delete kept[key];
-          store.set("inboxOverviewSourceSettings", kept);
-        },
-        forget: (key) => { const kept = store.get("inboxOverviewSourceSettings", {}); if (kept && typeof kept === "object") { delete kept[key]; store.set("inboxOverviewSourceSettings", kept); } },
-      });
-    }).catch(() => { if (current()) fill(el, h("p", { class: "note error" }, "Couldn't load the inbox overview. Reload and try again.")); });
-  }
-}
-
-/** Only this adapter reads sources. The renderer receives data and source links, never write access. */
-async function readOverviewSource(repo, source, options, files, current) {
-  const fail = (kind, message, status) => Object.assign(new Error(message), { kind, status });
-  const check = () => { if (!current()) throw fail("cancelled", "The overview selection changed."); };
-  check();
-  if (repo.id === overviewPrefs().repo) throw fail("setup", "Keep the dashboard separate from its selected source vaults.");
-  const localSource = isLocal(repo), login = loginFor(repo);
-  if (!localSource && !gh.tokenFor(repo.owner)) throw fail("access", "Connect this vault in Settings first.");
-  if (!localSource && source.login && source.login.toLowerCase() !== login.toLowerCase()) throw fail("setup", "The selected mention login does not match this vault's connected account.");
-  const key = JSON.stringify(localSource ? [repo.local, repo.id] : ["github", repo.owner.toLowerCase(), repo.repo.toLowerCase(), repo.branch, repo.folder || ""]);
-  const credential = localSource ? repo.id : gh.tokenFor(repo.owner);
-  if (files.credential !== credential) { files.clear(); files.credential = credential; files.accessEpoch = (files.accessEpoch || 0) + 1; }
-  let offline = false;
-  if (!localSource) {
-    try { await gh.repo(repo); } catch (e) {
-      if (e.status !== 0) throw fail("access", "Open this source to check its token and access.", e.status);
-      // The copy may be on disk but not loaded in this session yet. Its tree validates availability below.
-      offline = true;
-    }
-  }
-  check();
-  const settings = store.get("inboxOverviewSourceSettings", {});
-  let marker = null;
-  try {
-    const read = await readMarker(repo);
-    check();
-    marker = read.text ? JSON.parse(read.text) : {};
-    const latest = store.get("inboxOverviewSourceSettings", {});
-    const kept = latest && typeof latest === "object" && !Array.isArray(latest) ? latest : {};
-    kept[key] = { login, disabled: marker.modules?.inboxes === false, tasks: marker.tasks ?? null, checkedAt: Date.now() };
-    store.set("inboxOverviewSourceSettings", kept);
-  } catch (e) {
-    if (e.need === "folder" || e.need === "permission" || e.need === "stuck") throw fail("permission", "Open this source and allow its folder.");
-    const prior = settings?.[key];
-    if ((offline || e.status === 0) && prior && prior.login === login) { marker = { modules: { inboxes: !prior.disabled }, tasks: prior.tasks }; offline = true; }
-    else throw fail(e.status === 401 || e.status === 403 ? "access" : "setup", "The source's settings could not be checked. Open it online, then refresh.", e.status);
-  }
-  check();
-  if (marker.modules?.inboxes === false) throw fail("disabled", "This source has its inbox module turned off.");
-  const setup = taskSetup(marker.tasks ?? null);
-  let tree;
-  try { tree = await loadTree(repo, true, { readOnly: true, current }); } catch (e) {
-    if (e.need === "folder" || e.need === "permission" || e.need === "stuck") throw fail("permission", "Open this source and allow its folder.");
-    throw e;
-  }
-  check();
-  if (!tree.files.has(source.inbox)) throw fail("setup", "The configured inbox page is missing. Check the source binding.");
-  const whole = options.show.includes("mentions") || options.show.includes("new-tasks");
-  const paths = [...tree.files.keys()].filter((p) => /\.md$/i.test(p) && (whole || p === source.inbox || isSetupTask(setup, p)));
-  const missing = paths.filter((p) => files.get(p)?.sha !== tree.files.get(p));
-  const readHere = localSource || mirror.searchesHere(repo);
-  let failed = false;
-  if (readHere) {
-    let next = 0;
-    const worker = async () => { while (current() && !failed && next < missing.length) {
-      const path = missing[next++];
-      try { const data = await gh.readText(repo, fullPath(repo, path), { readOnly: true }); check(); files.set(path, { sha: tree.files.get(path), text: data.text }); }
-      catch (e) { failed = true; if (e.need === "folder" || e.need === "permission" || e.need === "stuck") throw fail("permission", "Open this source and allow its folder."); throw e; }
-    } };
-    await Promise.all(Array.from({ length: Math.min(6, missing.length) }, worker));
-  } else {
-    for (const batch of chunks(missing, BLOBS_PER_QUERY)) {
-      check();
-      const good = batch.filter((p) => IS_SHA.test(tree.files.get(p)));
-      if (good.length) {
-        const fields = good.map((p, i) => `b${i}: object(oid: "${tree.files.get(p)}") { ... on Blob { text } }`).join("\n");
-        try {
-          const data = await gh.graphql(`query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {\n${fields}\n} }`, { owner: repo.owner, name: repo.repo });
-          check();
-          good.forEach((p, i) => { const text = data.repository?.[`b${i}`]?.text; if (text != null) files.set(p, { sha: tree.files.get(p), text }); });
-        } catch (e) { if (e.status === 401 || e.status === 403 || e.status === 0) throw e; /* use this source's REST reader for unsupported GraphQL */ }
-      }
-      for (const path of batch.filter((p) => files.get(p)?.sha !== tree.files.get(p))) {
-        check(); const data = await gh.readText(repo, fullPath(repo, path), { readOnly: true }); check(); files.set(path, { sha: tree.files.get(path), text: data.text });
-      }
-    }
-  }
-  check();
-  for (const path of [...files.keys()]) if (!paths.includes(path)) files.delete(path);
-  const notes = paths.map((path) => ({ path, ...files.get(path), props: noteProps(files.get(path).text) }));
-  const inboxProps = notes.find((n) => n.path === source.inbox)?.props || {};
-  return { notes, setup, inboxProps, state: tree.truncated ? "partial" : offline || tree.offline ? "offline" : "current",
-    checkedAt: offline || tree.offline ? mirror.info(repo).syncedAt || Date.now() : Date.now(),
-    message: tree.truncated ? "The vault file list is incomplete; these counts are partial." : options.show.includes("mentions") && !source.login ? "No mention login is configured; other selected kinds are shown." : "" };
 }
 
 window.addEventListener("storage", (event) => {

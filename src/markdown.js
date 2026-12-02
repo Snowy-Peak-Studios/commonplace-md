@@ -241,15 +241,7 @@ export function createMarkdown() {
     }
     // A ```base block: a base view written in the page (what a .base file holds); the app draws its table there.
     // Its source stays the code's text, not an attribute, like a Mermaid diagram's.
-    if (lang === "inbox-overview") return `<div class="inbox-overview-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
     if (lang === "github-issue") return `<div class="github-issue-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
-    if (lang === "ai-work-time") return `<div class="ai-time-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
-    // A ```occupied block: the app lists the assets that tasks in progress occupy now, and where two tasks overlap.
-    if (lang === "occupied") return `<div class="occupied-block"><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
-    // A ```local-only-links block: the app lists the links from shared notes into a _local_only folder.
-    if (lang === "local-only-links") return `<div class="local-only-block"><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
-    // A ```toc or ```subpages block: the app lists the page's headings, or the pages with it as their parent.
-    if (PAGE_LIST_BLOCKS.includes(lang)) return `<div class="page-list-block" data-kind="${lang}"><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
     if (lang === "base") return `<div class="base-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
     // A task's ```subtasks, ```relations and ```commits, and a sprint's ```sprint: the app puts the box there.
     // A `task:` line shows another task's box, on any page; a ```sprint block's `show`, `owner` and `login` say

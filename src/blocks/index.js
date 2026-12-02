@@ -12,10 +12,20 @@
 //   fill         (body, f, ctx) => draws every placeholder of this block in a rendered note; ctx holds the app's
 //                helpers and this render's task setup (blockContext in src/app.js). Runs in the browser only.
 // Modules here may import the app's other modules, but not src/app.js or src/markdown.js.
+import pageLists from "./page-lists.js";
+import inboxOverview from "./inbox-overview.js";
 import sprintChart from "./sprint-chart.js";
+import localOnlyLinks from "./local-only-links.js";
+import occupied from "./occupied.js";
+import aiWorkTime from "./ai-work-time.js";
 
 export const BLOCKS = [
+  pageLists,
+  inboxOverview,
   sprintChart,
+  localOnlyLinks,
+  occupied,
+  aiWorkTime,
 ];
 
 /** The block for a fence name, if one of these draws it. */
