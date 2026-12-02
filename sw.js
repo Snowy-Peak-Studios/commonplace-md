@@ -23,6 +23,7 @@ const SHELL = [
   "src/app.js",
   "src/bases.js",
   "src/blocks/ai-work-time.js",
+  "src/blocks/github-issue.js",
   "src/blocks/inbox-overview.js",
   "src/blocks/index.js",
   "src/blocks/local-only-links.js",

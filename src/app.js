@@ -25,7 +25,6 @@ import { createPrintView, clearPrintView, printNote } from "./print.js";
 import { aiTimeSamples, aiTimeGroups, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
 import { BLOCKS, BLOCK_CLASSES } from "./blocks/index.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
-import { githubIssueBox } from "./issue-view.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 
 // ================================================================
@@ -1311,12 +1310,6 @@ function renderPreview() {
     assets: isTask && ((d, el) => assetsBox(f, d.empty ? "" : el.querySelector("code")?.textContent ?? "", setup)),
     rating: () => ratingRow(f),
   }, setup && ((kind, d) => kind === "sprint" ? otherSprintBox(f, setup, d.sprint, d) : otherTaskBox(f, setup, kind, d.task, isTask ? props : null)));
-  for (const el of body.querySelectorAll(".github-issue-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    const client = gh;
-    el.replaceWith(githubIssueBox({ h, src: el.querySelector("code")?.textContent ?? "", own: noteProps(f.text).issue,
-      github: client, local: isLocal(f.repo), cache: f.issueCards ??= new Map(), current: () => app.file === f && gh === client }));
-  }
   // The blocks in src/blocks/ draw their own boxes.
   const ctx = blockContext({ setup, isTask, props });
   for (const block of BLOCKS) block.fill?.(body, f, ctx);

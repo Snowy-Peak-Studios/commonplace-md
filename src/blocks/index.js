@@ -15,6 +15,7 @@
 import pageLists from "./page-lists.js";
 import inboxOverview from "./inbox-overview.js";
 import sprintChart from "./sprint-chart.js";
+import githubIssue from "./github-issue.js";
 import localOnlyLinks from "./local-only-links.js";
 import occupied from "./occupied.js";
 import aiWorkTime from "./ai-work-time.js";
@@ -23,6 +24,7 @@ export const BLOCKS = [
   pageLists,
   inboxOverview,
   sprintChart,
+  githubIssue,
   localOnlyLinks,
   occupied,
   aiWorkTime,
