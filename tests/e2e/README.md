@@ -116,3 +116,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Read-only issue foundation
 
 `node issues.mjs <screenshots-folder>` uses fictional GitHub issues with every remote request intercepted and writes refused. It checks empty/absent blocks with no issue reads, explicit Load/Refresh, property/block references, target-owner tokens, metadata escaping, failed reads/retry, PR rejection, stale results and local/no-token isolation. Desktop/phone light/dark screenshots. No real issue is created or read.
+
+## Combining save conflicts
+
+`node save-conflicts.mjs <screenshots-folder>` uses fictional notes and intercepts every GitHub request. `BASE` defaults to port 8784. It checks disjoint edits, explicit preview/save, cancellation and draft retention, overlap choices, original blobs for restored drafts, missing-original fallback and a second remote save. Desktop/phone light/dark screenshots show the overlap review. No real repository is changed.

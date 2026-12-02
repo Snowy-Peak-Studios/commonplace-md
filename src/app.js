@@ -1,9 +1,10 @@
 // The app: routing, the sidebar, one view per kind of file, saving, drafts, dialogs and settings.
 
 import { DOMPurify, yamlLoad } from "../vendor/vendor.js";
-import { GitHub, newTokenUrl } from "./github.js";
+import { GitHub, newTokenUrl, blobSha } from "./github.js";
 import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
 import { Mirror, unreachable } from "./mirror.js";
+import { mergeLines } from "./merge.js";
 import {
   LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
   mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate,
@@ -4183,44 +4184,122 @@ async function save() {
   }
 }
 
-/** Someone else saved the file first: show both versions and let the person choose. */
-async function resolveConflict(f) {
-  let latest;
-  try {
-    latest = await gh.readText(f.repo, fullPath(f.repo, f.path), { fresh: true });
-  } catch (e) {
-    return toast(`Not saved, and the newer version couldn't be read: ${e.message}`, "error");
-  }
-  const host = h("div", { class: "merge-host" });
-  let mv;
-  const choice = await modal({
-    wide: true,
-    title: `This file changed on ${savedOn(f.repo)} since you opened it`,
-    text: "Nothing is lost until you choose. You can still edit your side before saving it.",
-    body: [h("div", { class: "merge-labels" }, h("span", {}, isLocal(f.repo) ? "On this device now" : "On GitHub now"), h("span", {}, "Yours")), host],
-    buttons: [
-      { label: "Decide later", kind: "ghost", value: null },
-      { spacer: true },
-      { label: isLocal(f.repo) ? "Use the saved version" : "Use the GitHub version", value: "theirs" },
-      { label: "Save my version", kind: "primary", icon: "upload", onclick: () => ({ mine: mv.b.state.doc.toString() }) },
-    ],
-    onOpen: () => { mv = createMergeView(host, latest.text, f.text, { vault: f.repo.vault && f.kind === "md" }); },
+/** Review a combined result; every overlapping region needs an explicit choice before Save is enabled. */
+async function combineConflict(base, mine, theirs, f) {
+  const local = isLocal(f.repo);
+  const merged = mergeLines(base, mine, theirs), chosen = new Map();
+  const preview = h("div", { class: "combined-text", role: "group", "aria-label": "Combined version" });
+  const status = h("p", { role: "status" });
+  let saveButton, resultEditor, opened = false;
+  const update = () => {
+    const left = merged.conflicts - chosen.size;
+    status.textContent = left ? `Choose a version for ${left} overlapping ${left === 1 ? "section" : "sections"}.`
+      : "Both versions are combined. Review or edit the result, then save.";
+    if (left) preview.textContent = "Resolve the overlapping sections to see the combined version.";
+    else if (opened) {
+      const text = merged.parts.map((p, i) => p.text ?? chosen.get(i)).join("");
+      if (resultEditor) setEditorText(resultEditor, text);
+      else {
+        fill(preview);
+        resultEditor = createEditor(preview, text, {
+          isMarkdown: f.kind === "md", vault: f.repo.vault && f.kind === "md",
+          resolve: target => app.trees.get(f.repo.id)?.index.resolve(target, f.path),
+          // Once the result is edited, keep those edits; further changes are made in that editor.
+          onChange: () => { for (const card of cards) for (const button of card.querySelectorAll("button")) button.disabled = true; },
+        });
+      }
+    }
+    if (saveButton) saveButton.disabled = left > 0;
+  };
+  const cards = merged.parts.flatMap((part, i) => {
+    if (part.text !== undefined) return [];
+    const buttons = [];
+    const select = (value, button) => {
+      chosen.set(i, value);
+      for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+      update();
+    };
+    const mineButton = h("button", { class: "btn small", type: "button", "aria-pressed": "false", onclick: () => select(part.mine, mineButton) }, "Keep mine");
+    const savedButton = h("button", { class: "btn small", type: "button", "aria-pressed": "false", onclick: () => select(part.theirs, savedButton) }, "Keep saved");
+    buttons.push(mineButton, savedButton);
+    return [h("section", { class: "merge-overlap" }, h("h3", {}, "Overlapping section"),
+      h("div", { class: "merge-options" },
+        h("div", {}, h("b", {}, "Yours"), h("pre", {}, part.mine || "(deleted)"), mineButton),
+        h("div", {}, h("b", {}, local ? "Saved on this device" : "On GitHub"), h("pre", {}, part.theirs || "(deleted)"), savedButton)))];
   });
-  mv?.destroy();
-  if (!choice) return;
-  f.sha = latest.sha;
-  if (choice === "theirs") {
-    f.saved = f.text = latest.text;
-    store.remove(draftKey(f));
-    if (!isLocal(f.repo)) await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha);
-    afterOutsideChange(f);
-    toast(`Showing the version from ${savedOn(f.repo)}`, "ok");
-  } else {
-    f.saved = latest.text;
-    f.text = choice.mine;
-    afterOutsideChange(f);
-    save();
-  }
+  // Number the cards independently of the choices, which are still empty when the cards are built.
+  cards.forEach((card, i) => { card.querySelector("h3").textContent = `Overlapping section ${i + 1}`; });
+  update();
+  try { return await modal({ wide: true, cls: "combine-modal", title: "Combine both versions",
+    text: base == null ? "The original version isn't available. Compare both versions and choose before editing the result."
+      : merged.limited ? "This change is large. Some sections need your review rather than an automatic merge."
+        : "Edits on different lines are kept together. Nothing is saved until you choose Save combined version.",
+    body: [status, ...cards, h("section", { class: "field" }, h("b", {}, "Combined version"), preview)],
+    buttons: [{ label: "Decide later", kind: "ghost", value: null }, { spacer: true },
+      { label: "Save combined version", kind: "primary", onclick: () => resultEditor && merged.conflicts === chosen.size ? { mine: toLf(resultEditor.state.doc.toString()) } : false }],
+    onOpen: ({ buttons }) => { saveButton = buttons.at(-1); opened = true; update(); },
+  }); } finally { resultEditor?.destroy(); }
+}
+
+/** Someone else saved first: preserve the base, compare both versions, and check the revision again on save. */
+async function resolveConflict(f) {
+  if (f.resolving || app.file !== f) return;
+  f.resolving = true;
+  const client = gh, originalSha = f.sha, originalText = f.text, saved = f.saved;
+  const current = () => app.file === f && gh === client && f.sha === originalSha && f.text === originalText;
+  try {
+    const latest = await client.readText(f.repo, fullPath(f.repo, f.path), { fresh: true });
+    if (!current()) return;
+    const host = h("div", { class: "merge-host" });
+    let mv, choice;
+    try {
+      choice = await modal({
+        wide: true,
+        title: `This file changed on ${savedOn(f.repo)} since you opened it`,
+        text: "Nothing is lost until you choose. Edit your side, or Combine to keep edits from both versions.",
+        body: [h("div", { class: "merge-labels" }, h("span", {}, isLocal(f.repo) ? "On this device now" : "On GitHub now"), h("span", {}, "Yours")), host],
+        buttons: [
+          { label: "Decide later", kind: "ghost", value: null }, { spacer: true },
+          { label: isLocal(f.repo) ? "Use the saved version" : "Use the GitHub version", value: "theirs" },
+          { label: "Combine", onclick: () => ({ combine: mv.b.state.doc.toString() }) },
+          { label: "Save my version", kind: "primary", icon: "upload", onclick: () => ({ mine: mv.b.state.doc.toString() }) },
+        ],
+        onOpen: () => { mv = createMergeView(host, latest.text, originalText, { vault: f.repo.vault && f.kind === "md" }); },
+      });
+    } finally { mv?.destroy(); }
+    if (!choice || !current()) return;
+    if (typeof choice === "object" && "combine" in choice) {
+      let base = null;
+      if (originalSha && await blobSha(saved) === originalSha) base = saved;
+      else if (originalSha && !isLocal(f.repo)) {
+        try {
+          const original = await client.blobTextAt(f.repo, originalSha);
+          if (await blobSha(original) === originalSha) base = original;
+        }
+        catch { /* Without a verified original, Combine asks about the full versions instead. */ }
+      }
+      if (!current()) return;
+      choice = await combineConflict(base, choice.combine, latest.text, f);
+      if (!choice || !current()) return;
+    }
+    f.sha = latest.sha;
+    if (choice === "theirs") {
+      f.saved = f.text = latest.text;
+      store.remove(draftKey(f));
+      if (!isLocal(f.repo)) await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha);
+      afterOutsideChange(f);
+      toast(`Showing the version from ${savedOn(f.repo)}`, "ok");
+    } else {
+      f.saved = latest.text;
+      f.text = choice.mine;
+      afterOutsideChange(f);
+      flushDraft();
+      f.resolving = false;
+      await save();
+    }
+  } catch (e) {
+    toast(`Not saved, and the versions couldn't be compared: ${e.message}`, "error");
+  } finally { f.resolving = false; }
 }
 
 function afterOutsideChange(f) {

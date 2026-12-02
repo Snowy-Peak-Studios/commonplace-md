@@ -77,3 +77,13 @@ select.input { padding-right: 8px; }
 .merge-host .cm-content { padding: 8px 0 !important; }
 .cm-mergeView .cm-collapsedLines { background: var(--bg-soft); color: var(--muted); }
 .cm-mergeView .cm-collapsedLines::before, .cm-mergeView .cm-collapsedLines::after { display: none; }
+
+/* Combining a save conflict keeps overlaps readable above an editable, explicit final result. */
+.merge-options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.merge-overlap { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.merge-overlap h3 { margin: 0 0 10px; font-size: 15px; }
+.merge-options pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; padding: 8px; background: var(--code-bg); font-family: var(--mono); }
+.merge-options button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.combined-text { display: block; width: 100%; min-height: 200px; max-height: 45dvh; padding: 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg); color: var(--text); font: 14px/1.5 var(--mono); overflow: auto; }
+.combined-text .cm-editor { min-height: 180px; }
+@media (max-width: 600px) { .merge-options { grid-template-columns: minmax(0, 1fr); } }

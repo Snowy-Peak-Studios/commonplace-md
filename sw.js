@@ -59,6 +59,7 @@ const SHELL = [
   "src/issues.js",
   "src/local.js",
   "src/markdown.js",
+  "src/merge.js",
   "src/mirror.js",
   "src/print.css",
   "src/print.js",

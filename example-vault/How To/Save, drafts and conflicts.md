@@ -25,11 +25,14 @@ Moving away from a note with unsaved changes asks first: **Save**, **Keep as a d
 
 If someone saved the same note on GitHub after you opened it, GitHub refuses your save. The app then shows both versions side by side: theirs, and yours (which you can still change). Pick:
 
+- **Combine**: edits on different lines are kept together. For each overlapping section, choose **Keep mine** or **Keep saved**, then review or edit the combined result and press **Save combined version**. Nothing is saved while you compare.
 - **Save my version**: yours replaces theirs.
 - **Use the GitHub version**: theirs stays, and your changes go.
 - **Decide later**: nothing changes yet; your changes stay as a draft.
 
-Nothing is lost until you pick.
+Try this with a spare note: open it on two devices, edit its first line on one and its last line on the other, then save both. On the second device, choose **Combine**: the preview should contain both edits. Change the same line on both devices to try the overlap choices. **Decide later** leaves your note unsaved with its draft intact.
+
+The original version is needed to tell edits apart. When it cannot be read, both whole versions need a choice; large rewrites may also need more review. If the note changes again before you save the result, the app asks again instead of overwriting that newer save.
 
 ## Newer notes on GitHub
 
