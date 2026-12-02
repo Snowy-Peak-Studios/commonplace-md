@@ -20,6 +20,7 @@
 - **Fold as you read:** headings fold their section, and each block can fold on its own. Your device remembers per note; PDF export includes the full page.
 - **Tasks alongside the context:** boards, subtasks, relations, sprints and fields you choose.
 - **People and AI agents together:** your inbox, project rules and decisions live in the same files. Agents save their reports and handoffs there too, so you can [switch agents](example-vault/How%20To/Switch%20AI%20agents.md) and the next one carries on, or [run several at once](docs/ai-agents.md#several-agents-at-once), each in its own git worktree.
+- **Keep edits from both devices:** when a note changes in two places, Combine keeps edits on different lines and asks about overlapping changes before you save ([how](example-vault/How%20To/Save,%20drafts%20and%20conflicts.md#conflicts)).
 - **Free and open source:** no server or account of ours. GitHub saves are commits; local notes stay on your device.
 
 ## A look inside

@@ -1043,12 +1043,12 @@ check(await page.evaluate(() => document.querySelector("#save-btn").hidden && do
 const diagramCount = ((await realFile("Guide.md")).text.match(/^```mermaid/gm) || []).length;
 const diagramsDrawn = async () => {
   for (const end = Date.now() + 30000; Date.now() < end; await wait(150)) {
-    if (await page.evaluate((n) => document.querySelectorAll(".preview .mermaid-diagram svg:not([data-old])").length === n
+    if (await page.evaluate((n) => document.querySelectorAll(".preview .mermaid-diagram.drawn > svg:not([data-old])").length === n
       && !document.querySelector(".preview .diagram-error"), diagramCount).catch(() => false)) return true;
   }
   return false;
 };
-const markOld = () => page.evaluate(() => document.querySelectorAll(".preview .mermaid-diagram svg").forEach((svg) => { svg.dataset.old = "1"; }));
+const markOld = () => page.evaluate(() => document.querySelectorAll(".preview .mermaid-diagram.drawn > svg").forEach((svg) => { svg.dataset.old = "1"; }));
 const diagramFacts = () => page.evaluate(() => {
   const boxes = [...document.querySelectorAll(".preview .mermaid-diagram")];
   return {
@@ -1061,7 +1061,7 @@ const diagramFacts = () => page.evaluate(() => {
 const showDiagram = (n) => page.evaluate((i) => document.querySelectorAll(".preview .mermaid-diagram")[i].scrollIntoView(), n);
 await page.goto(at("Guide.md"), { waitUntil: "networkidle0" });
 check(await diagramsDrawn(), `the Guide's ${diagramCount} mermaid blocks are drawn as diagrams: `
-  + await page.$$eval(".preview .mermaid-diagram svg", (s) => s.length));
+  + await page.$$eval(".preview .mermaid-diagram.drawn > svg", (s) => s.length));
 const dDesk = await diagramFacts();
 check(dDesk.pageFits && dDesk.boxesFit && dDesk.labels && !dDesk.scrolls, "desktop: the diagrams have labels and fit the page, shrunk if need be: " + JSON.stringify(dDesk));
 await showDiagram(0);
