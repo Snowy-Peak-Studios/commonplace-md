@@ -1,5 +1,5 @@
 // Tags and star ratings on notes, and the Find page, in a local browser vault with fictional notes: stars set, cleared
-// and 0 (each saving only the rating line), the keyboard, tag chips that open Find, Find's tag and star filters
+// and 0 (each saving only the rating line) where a ```rating block is, the keyboard, tag chips that open Find, Find's tag and star filters
 // in the address (and Back), a tag no note has, and desktop/phone in light and dark. No token or remote calls.
 //   node tags-stars.mjs <screenshot directory>
 // Settings: BASE (the app's address), CHROME.
@@ -40,13 +40,14 @@ try {
     for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name);
     const { LocalSource } = await import('./src/local.js');
     const enc = (t) => new TextEncoder().encode(t);
-    const note = (props, title) => enc(`---\n${props}\n---\n\n# ${title}\n\nSome text.\n`);
+    const note = (props, title, body = '') => enc(`---\n${props}\n---\n\n# ${title}\n\nSome text.\n${body}`);
+    const stars = '\n```rating\n```\n'; // the stars show only where this block is written
     const r = { id: 'local-kitchen', local: 'browser', label: 'Kitchen', home: 'Home.md', notes: 'Recipes', vault: false };
     await new LocalSource().create(r, { seed: [
       { path: 'Home.md', bytes: enc('# Kitchen\n\nRecipes and notes.\n') },
-      { path: 'Recipes/Lentil soup.md', bytes: note('tags: [vegan, "#quick"]\nrating: 5', 'Lentil soup') },
+      { path: 'Recipes/Lentil soup.md', bytes: note('tags: [vegan, "#quick"]\nrating: 5', 'Lentil soup', stars) },
       { path: 'Recipes/Pasta bake.md', bytes: note('tags: [Vegetarian, quick]\nrating: 3', 'Pasta bake') },
-      { path: 'Recipes/Apple cake.md', bytes: note('tags:\n  - vegetarian\n  - sweet', 'Apple cake') },
+      { path: 'Recipes/Apple cake.md', bytes: note('tags:\n  - vegetarian\n  - sweet', 'Apple cake', stars) },
       { path: 'Notes/Shopping.md', bytes: note('rating: 2', 'Shopping') },
     ] });
     localStorage.setItem('commonplace:repos', JSON.stringify([r]));
@@ -65,7 +66,7 @@ try {
   check(await page.evaluate(() => document.activeElement?.dataset.stars === '3'), 'the arrow keys move between the stars');
   check(await save(), 'Save keeps it');
   const after = await fileText('Recipes/Apple cake.md');
-  check(after === '---\ntags:\n  - vegetarian\n  - sweet\nrating: 4\n---\n\n# Apple cake\n\nSome text.\n', 'only a rating line is added: ' + JSON.stringify(after));
+  check(after === '---\ntags:\n  - vegetarian\n  - sweet\nrating: 4\n---\n\n# Apple cake\n\nSome text.\n\n```rating\n```\n', 'only a rating line is added: ' + JSON.stringify(after));
   await page.click('.note-rating [data-stars="4"]');
   check(await page.$eval('.note-rating', (r) => r.getAttribute('aria-label') === 'Rating: Not rated'), 'the same star again takes it out');
   await page.click('.note-rating [data-stars="0"]');
@@ -100,6 +101,9 @@ try {
   await page.click('#side-find');
   check(await until(() => location.hash === '#/find?vault=local-kitchen' && document.querySelectorAll('.find-results li').length === 5), 'the file list\'s Find button opens it for the vault');
   await shot('find-desktop');
+  await page.goto(`${BASE}#/local-kitchen/Recipes/Pasta%20bake.md`, { waitUntil: 'networkidle0' });
+  check(await until(() => [...document.querySelectorAll('#main h1')].some((h) => h.textContent.trim() === 'Pasta bake'))
+    && !(await page.$('.note-rating')), 'a rated note with no ```rating block shows no stars');
 
   for (const scheme of ['light', 'dark']) {
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
