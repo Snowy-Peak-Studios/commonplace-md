@@ -1254,7 +1254,8 @@ const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
   app, md, mirror, h, fill, sanitize, isLocal, shownName, dirName, cleanDir, fullPath, hrefFor, linkEnv, loginFor,
   loadTree, redrawNote, readNotes, readMarker, baseCache, keepBaseCache, chunks, BLOBS_PER_QUERY, IS_SHA,
   notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes,
-  overviewPrefs, loadOverviewModule, reviewSummary,
+  overviewPrefs, loadOverviewModule, reviewSummary, taskBoard, suggestBox, attentionBox,
+  APP_NAME, toast, canWrite, renderHeader, renderPreview, applyPreviewEdit, fillImages, fillMedia, treeChanged, wroteCommit,
   get gh() { return gh; },
 }), render);
 
@@ -1274,19 +1275,6 @@ function renderPreview() {
   if (!canWrite(f.repo)) for (const box of body.querySelectorAll("input.task")) box.disabled = true;
   fillEmbeds(body, f.repo, f.path);
   fillBases(body, f.repo, f.path);
-  const previousBoards = [...f.dom.preview.querySelectorAll(".board-columns")].map((board) => board.scrollLeft);
-  fillBoards(body, f);
-  if (previousBoards.some(Boolean)) {
-    requestAnimationFrame(() => body.querySelectorAll(".board-columns").forEach((board, i) => {
-      board.scrollLeft = previousBoards[i] ?? 0;
-    }));
-  }
-  // The top tasks show only where a ```top-tasks block is, an inbox's too.
-  fillTopTasks(body, f);
-  // Inbox items show only where a ```needs-attention block is, like the top tasks.
-  fillAttention(body, f);
-  // New tasks and Comments get their inline forms where the note can be changed.
-  fillNewTasks(body, f);
   const commentFocus = fillComments(body, f);
   // A task shows its project's fields as a form, and the other properties in the box below it.
   const setup = usable(f.repo) ? taskSetupOf(f.repo) : null;
@@ -1313,6 +1301,13 @@ function renderPreview() {
   // The blocks in src/blocks/ draw their own boxes.
   const ctx = blockContext({ setup, isTask, props });
   for (const block of BLOCKS) block.fill?.(body, f, ctx);
+  // Boards keep where they were scrolled to.
+  const previousBoards = [...f.dom.preview.querySelectorAll(".board-columns")].map((board) => board.scrollLeft);
+  if (previousBoards.some(Boolean)) {
+    requestAnimationFrame(() => body.querySelectorAll(".board-columns").forEach((board, i) => {
+      board.scrollLeft = previousBoards[i] ?? 0;
+    }));
+  }
   fillFolds(body, f.repo, f.path);
   const aiEstimate = isTask ? aiEstimateField(f, setup) : null;
   fill(f.dom.preview, form, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo) : "", body);
@@ -2259,26 +2254,6 @@ async function suggestSprints(repo, tree) {
   return { prop: field.prop, now: active.length === 1 ? active[0] : null, next: list.find((s) => s.when === "next") ?? null };
 }
 
-/**
- * Each ```top-tasks block on the page becomes the box, with only the options written in it: `range`, `areas`,
- * `sprint` and `owner` (whom Claim claims for). The page can set `waiting_days` for deferrals. A page
- * without the block has no box, an inbox too. In a repo without tasks, the block's code stays.
- */
-function fillTopTasks(root, f) {
-  const blocks = root.querySelectorAll(".top-tasks-block");
-  if (!blocks.length) return;
-  const waitDays = waitingDays(noteProps(f.text).waiting_days);
-  for (const el of blocks) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    const shown = (el.dataset.areas || "").split(",").map((a) => a.trim()).filter(Boolean);
-    const box = suggestBox(f.repo, { areas: listProp(shown), shown, who: el.dataset.owner || "", waitDays,
-      count: Number(el.dataset.count) || TOP_TASKS_COUNT, countSet: !el.dataset.countDefault,
-      order: el.dataset.order || "priority-newest", orderSet: !el.dataset.orderDefault, sprintMode: el.dataset.sprint || "off",
-      fields: el.dataset.fieldsDefault ? [...TOP_TASKS_FIELDS] : (el.dataset.fields || "").split(",").filter(Boolean), fieldsSet: !el.dataset.fieldsDefault });
-    if (box) el.replaceWith(box);
-  }
-}
-
 /** One look-up per tree version and owner, so typing in the inbox doesn't redo it. */
 const questionLoads = new Map();
 function loadQuestions(repo, who, login) {
@@ -2433,141 +2408,6 @@ function hasCaptureDraft(f) {
   return [...(f?.newTaskDrafts?.values() ?? [])].some((draft) => draft.text.trim() && draft.text !== (draft.initial ?? ""));
 }
 
-function fillNewTasks(root, f) {
-  if (!canWrite(f.repo)) return;
-  const boxes = [...root.querySelectorAll("section.newtasks")].filter((el) => !el.closest(".embed-page"));
-  const boxAt = (n) => [...f.dom.preview.querySelectorAll("section.newtasks")].filter((el) => !el.closest(".embed-page"))[n];
-  f.newTaskDrafts ||= new Map();
-  boxes.forEach((el, n) => {
-    const start = Number(el.dataset.start), close = Number(el.dataset.close);
-    if (!(start >= 0 && close > start)) return;
-    const source = f.text.split("\n").slice(start + 1, close).join("\n");
-    const draft = f.newTaskDrafts.get(n) ?? { text: "", mode: "add", source };
-    f.newTaskDrafts.set(n, draft);
-    if (draft.mode === "add") draft.source = source;
-    const focus = () => boxAt(n)?.querySelector(".newtasks-add textarea")?.focus();
-    const begin = (mode, index = -1) => {
-      if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
-      if (draft.text.trim()) return toast("Add or clear your current draft before editing another item.", "info");
-      Object.assign(draft, { mode, source, index, text: mode === "list"
-        ? newTasksBlock(source).items.map((item) => "- " + item).join("\n") : newTasksBlock(source).items[index] });
-      draft.initial = draft.text;
-      renderPreview();
-      focus();
-    };
-    for (const [index, li] of [...el.querySelectorAll(".newtasks-list li[data-line]")].entries()) {
-      const line = Number(li.dataset.line), was = li.dataset.item;
-      li.append(h("span", { class: "newtasks-tools" },
-        h("button", { class: "icon-btn", type: "button", title: "Change this task", "aria-label": "Change this task", onclick: () => begin("item", index) }, icon("edit")),
-        h("button", { class: "icon-btn", type: "button", title: "Take this task out", "aria-label": "Take this task out", onclick: () => {
-          if (app.saving || f.imageUpload) return toast("Wait for the current save or upload to finish.", "info");
-          applyPreviewEdit(f, editNewTask(f.text, line, was, ""));
-        } }, icon("x"))));
-    }
-    const input = h("textarea", { class: "input", rows: 4, placeholder: "Write ideas here, one per line. Bullets are optional.",
-      "aria-label": draft.mode === "add" ? "New tasks" : draft.mode === "list" ? "Edit new tasks" : "Change this task",
-      oninput: () => { draft.text = input.value; },
-    }, draft.text);
-    const reset = () => {
-      if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
-      f.newTaskDrafts.delete(n);
-      renderPreview();
-      focus();
-    };
-    const attachments = h("div", { class: "newtasks-attachments" });
-    const status = h("p", { class: "newtasks-hint", role: "status" });
-    const paintAttachments = () => {
-      const links = (draft.files ?? []).filter((file) => input.value.includes(file.link)).map((file) => file.link);
-      attachments.innerHTML = sanitize(md.renderInline(links.join(" "), linkEnv(f.repo, f.path)));
-      fillImages(attachments, f.repo, f.path);
-      fillMedia(attachments, f.repo);
-      status.textContent = draft.upload ? "Uploading attachment…" : draft.error || "";
-      status.setAttribute("role", draft.error ? "alert" : "status");
-    };
-    const upload = async (file, at = input.selectionStart) => {
-      if (!file || app.file !== f || !canWrite(f.repo)) return;
-      if (app.saving || f.imageUpload) return toast("Wait for the current save or upload to finish.", "info");
-      if (!isLocal(f.repo) && navigator.onLine === false) {
-        draft.error = "Connect to GitHub before adding an attachment. Your text is kept.";
-        draft.failed = file;
-        renderPreview();
-        return;
-      }
-      draft.upload = true;
-      draft.error = "";
-      f.imageUpload = { at: 0, capture: true };
-      for (const control of form.querySelectorAll("textarea, button, input")) control.disabled = true;
-      paintAttachments();
-      renderHeader();
-      try {
-        const tree = app.trees.get(f.repo.id);
-        const attachment = captureAttachment(file, f.path, f.repo.attachments, tree?.files.keys() ?? []);
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        const saved = await gh.writeBytes(f.repo, fullPath(f.repo, attachment.path), bytes, `Add ${attachment.path} from ${APP_NAME}`);
-        wroteCommit(f.repo, saved);
-        treeChanged(f.repo, attachment.path, saved.sha);
-        const inserted = captureAttachmentText(draft.text, at, attachment.link);
-        draft.text = inserted.text;
-        (draft.files ||= []).push(attachment);
-        draft.failed = null;
-      } catch (e) {
-        draft.error = `Attachment not added: ${e.message} Your text is kept. Retry or choose another file.`;
-        draft.failed = file;
-      } finally {
-        draft.upload = false;
-        f.imageUpload = null;
-        renderHeader();
-        if (app.file === f) { renderPreview(); focus(); }
-      }
-    };
-    let attachmentAt = input.value.length;
-    const picker = h("input", { type: "file", hidden: true, "aria-label": "Choose an attachment", onchange: () => {
-      const file = picker.files[0];
-      picker.value = "";
-      upload(file, attachmentAt);
-    } });
-    input.addEventListener("paste", (event) => {
-      const transfer = event.clipboardData;
-      const file = transfer?.files?.[0] || [...(transfer?.items ?? [])].find((item) => item.kind === "file")?.getAsFile();
-      if (!file) return;
-      event.preventDefault();
-      upload(file);
-    });
-    input.addEventListener("input", paintAttachments);
-
-    const form = h("form", { class: "note-add newtasks-add", onsubmit: (e) => {
-      e.preventDefault();
-      if (app.file !== f || !canWrite(f.repo)) return;
-      if (app.saving || f.imageUpload) return toast("Wait for the current save or upload to finish.", "info");
-      const entered = newTaskItems(input.value);
-      if (draft.mode === "add" && !entered.length) return;
-      const current = f.text.split("\n").slice(start + 1, close).join("\n");
-      if (current !== draft.source) return toast("The list changed. Your text is kept; reopen the list before applying it.", "error");
-      const items = newTasksBlock(current).items;
-      if (draft.mode === "add") items.push(...entered);
-      else if (draft.mode === "list") items.splice(0, items.length, ...entered);
-      else items.splice(draft.index, 1, ...entered);
-      const next = replaceNewTasks(f.text, start, close, current, items);
-      if (next == null) {
-        return toast("Close the New tasks block in Edit before changing its list.", "error");
-      }
-      f.newTaskDrafts.delete(n);
-      if (!applyPreviewEdit(f, next)) renderPreview();
-      focus();
-    } }, input, picker, attachments, status, h("p", { class: "newtasks-hint" }, "One idea per line. Add or keep changes, then Save the note."),
-    h("div", { class: "newtasks-actions" },
-      h("button", { class: "btn small", type: "submit" }, icon(draft.mode === "add" ? "plus" : "check"), draft.mode === "add" ? "Add" : "Keep changes"),
-      h("button", { class: "btn small ghost", type: "button", onclick: () => { attachmentAt = input.selectionStart; picker.click(); } }, icon("image"), "Attach file"),
-      draft.failed ? h("button", { class: "btn small ghost", type: "button", onclick: () => upload(draft.failed) }, "Retry attachment") : null,
-      draft.mode === "add" ? h("button", { class: "btn small ghost", type: "button", onclick: () => begin("list") }, "Edit list") : null,
-      h("button", { class: "btn small ghost", type: "button", onclick: reset }, draft.mode === "add" ? "Clear" : "Cancel")));
-    if (draft.mode === "list") el.querySelector(".newtasks-list").hidden = true;
-    if (draft.upload) for (const control of form.querySelectorAll("textarea, button, input")) control.disabled = true;
-    paintAttachments();
-    el.append(form);
-  });
-}
-
 
 // ---- comments: inline posting in a Markdown note ----
 
@@ -2712,18 +2552,6 @@ window.addEventListener("storage", (event) => {
 });
 
 // ---- needs your attention: questions and mentions ----
-
-/** Puts the box where each ```needs-attention block is (the top of an inbox), but not inside an embed. */
-function fillAttention(root, f) {
-  for (const el of root.querySelectorAll(".attention-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    const show = (el.dataset.show || "questions,mentions").split(",").filter(Boolean);
-    let reviewStatuses = ["Testing"];
-    try { reviewStatuses = JSON.parse(el.dataset.reviewStatuses || '["Testing"]'); } catch { /* use Testing for an older block */ }
-    const box = attentionBox(f.repo, { owner: el.dataset.owner || "", login: el.dataset.login || "", show, showSet: !el.dataset.showDefault, reviewStatuses, note: f });
-    if (box) el.replaceWith(box);
-  }
-}
 
 /** Each kind of box: its name, and the icon in its head. */
 function assignmentEdits(value) {
@@ -3807,29 +3635,6 @@ function fillBases(root, repo, fromPath = "") {
     const p = el.parentElement;
     if (p?.tagName === "P" && p.childNodes.length === 1) p.replaceWith(view);
     else el.replaceWith(view);
-  }
-}
-
-/** A board shares the task and sprint property caches with the rest of the note. */
-function fillBoards(root, f) {
-  const blocks = root.querySelectorAll(".board-block");
-  const setup = taskSetupOf(f.repo);
-  const tree = app.trees.get(f.repo.id);
-  if (!blocks.length || !setup || !tree) return;
-  const tasks = taskNotes(f.repo, setup);
-  const resolve = (target, from) => tree.index.resolve(target, from);
-  for (const [index, el] of [...blocks].entries()) {
-    let options;
-    try { options = boardOptions(el.querySelector("code").textContent); } catch (e) { el.replaceWith(h("p", { class: "bad", role: "status" }, e.message)); continue; }
-    const sprintList = options.sprint ? sprintNotes(f.repo, setup).notes : [];
-    if (!tasks.notes || !sprintList) {
-      fill(el, h("p", { class: "board-muted", role: "status" }, "Loading board…"));
-      continue;
-    }
-    const sprint = options.sprint ? pickSprint(sprints(sprintList, isoDate()), options.sprint, (target) => resolve(target, f.path)) : null;
-    const identity = f.myBoards?.get(index) ?? null;
-    const columns = boardColumns(tasks.notes, options, setup, { sprint, resolve, identity });
-    el.replaceWith(taskBoard(f, columns, setup, options, index, identity));
   }
 }
 

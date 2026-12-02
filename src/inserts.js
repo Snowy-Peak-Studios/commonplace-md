@@ -49,16 +49,8 @@ export const INSERTS = [
     sample: "**Stars** · 4 of 5 ★★★★☆" },
   { id: "base", group: "Views", label: "Base table", about: "A table of notes with filters, formulas and views.", text: "```base\nfilters: 'file.inFolder(\"Notes\")'\nviews:\n  - type: table\n    name: Notes\n```", select: "Notes",
     sample: "| Name | Modified |\n| --- | --- |\n| First note | 2026-01-02 |\n| Second note | 2026-01-01 |" },
-  { id: "top-tasks", group: "Views", label: "Top tasks", about: "Tasks to work on next, with Claim.", text: "```top-tasks\nrange: 3\nowner: Your name\n```", select: "Your name",
-    sample: "**Tasks for today**\n\n1. Write the guide · High · Docs\n2. Fix the save button · Medium · Bugs\n3. Add a reading list · Low · Features" },
-  { id: "needs-attention", group: "Views", label: "Needs attention", about: "Reviews, questions and mentions for a person.", text: "```needs-attention\nshow: reviews, questions, mentions\nowner: Your name\n```", select: "Your name",
-    sample: "**For review** · Write the guide\n\n**Questions** · Which colour for the logo?\n\n**Mentions** · @you on Fix the save button" },
-  { id: "new-tasks", group: "Views", label: "New tasks", about: "A box for ideas, one per line, for a person's agent to turn into tasks.", text: "```new-tasks\nowner: Your name\n```", select: "Your name",
-    sample: "**New tasks** · sorted by Your name's agent\n\n- Add a reading list\n\n*Add an idea…*" },
   { id: "sprint", group: "Views", label: "Sprint", about: "The current sprint's progress and tasks.", text: "```sprint\n```",
     sample: "**Sprint 3** · 4 of 9 tasks done · 6 of 14 days gone\n\n- [x] Write the outline\n- [ ] Write the guide" },
-  { id: "board", group: "Views", label: "Board", about: "Task cards in status columns.", text: "```board\ncolumns: To Do, In Progress, Done\n```", select: "To Do, In Progress, Done",
-    sample: "| To Do | In Progress | Done |\n| --- | --- | --- |\n| Write the guide | Fix the save button | Write the outline |" },
   // ---- the blocks in src/blocks/ ----
   ...BLOCKS.flatMap((block) => block.inserts ?? []),
 ];

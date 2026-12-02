@@ -7,11 +7,16 @@
 //   className    the class of the placeholder src/markdown.js writes: <div class="…"><pre><code>its text</code></pre></div>
 //   boxClasses   other classes the drawn box has, so it folds as one block (optional)
 //   nameWhenEmpty  an empty block's placeholder holds the fence name, so its code shows the block (optional)
-//   placeholder  (token, { lang, esc }) => html, when the default placeholder isn't enough (optional)
+//   placeholder  (token, { lang, esc, md, env }) => html, when the default placeholder isn't enough; null leaves
+//                the fence to the next rule, so it shows as code (optional)
 //   inserts      its Insert menu entries (see src/inserts.js for the fields)
 //   fill         (body, f, ctx) => draws every placeholder of this block in a rendered note; ctx holds the app's
 //                helpers and this render's task setup (blockContext in src/app.js). Runs in the browser only.
 // Modules here may import the app's other modules, but not src/app.js or src/markdown.js.
+import board from "./board.js";
+import topTasks from "./top-tasks.js";
+import needsAttention from "./needs-attention.js";
+import newTasks from "./new-tasks.js";
 import pageLists from "./page-lists.js";
 import inboxOverview from "./inbox-overview.js";
 import sprintChart from "./sprint-chart.js";
@@ -21,6 +26,10 @@ import occupied from "./occupied.js";
 import aiWorkTime from "./ai-work-time.js";
 
 export const BLOCKS = [
+  board,
+  topTasks,
+  needsAttention,
+  newTasks,
   pageLists,
   inboxOverview,
   sprintChart,
@@ -37,8 +46,9 @@ export const BLOCK_FOR_FENCE = new Map(BLOCKS.flatMap((block) => block.fences.ma
 export const BLOCK_CLASSES = [...new Set(BLOCKS.flatMap((block) => [block.className, ...(block.boxClasses ?? [])]))];
 
 /** The placeholder for a block's fence: its own, or the block's code in an element with its class. */
-export function blockPlaceholder(block, token, lang, esc) {
-  if (block.placeholder) return block.placeholder(token, { lang, esc });
+export function blockPlaceholder(block, token, render) {
+  if (block.placeholder) return block.placeholder(token, render);
+  const { lang, esc } = render;
   const code = block.nameWhenEmpty ? token.content || lang : token.content;
   return `<div class="${block.className}"><pre><code>${esc(code)}</code></pre></div>\n`;
 }

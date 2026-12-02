@@ -5,6 +5,9 @@
 
 import { MarkdownIt } from "../vendor/vendor.js";
 import { BLOCK_FOR_FENCE, blockPlaceholder } from "./blocks/index.js";
+export { TOP_TASKS_COUNT, TOP_TASKS_SPRINTS, TOP_TASKS_FIELDS, topTasksOptions } from "./blocks/top-tasks.js";
+export { ATTENTION_SHOWS, attentionOptions } from "./blocks/needs-attention.js";
+export { boardOptions } from "./blocks/board.js";
 import { parseWikilink, isImagePath, mediaKind, prepareForPreview, TASK_BLOCKS, SPRINT_BLOCKS, ASSET_BLOCKS, RATING_BLOCKS, taskOrder, MENTION, newTasksBlock, NOTE_SECTIONS, fenceLanguage, commentHeader, PAGE_LIST_BLOCKS, reviewLists } from "./vault.js";
 
 /** The blocks the app draws a box in, besides ```top-tasks and ```mermaid: each box shows only where its block is. */
@@ -193,9 +196,10 @@ export function createMarkdown() {
   md.renderer.rules.fence = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
     const lang = fenceLanguage(token.info);
-    // A block from src/blocks/: its placeholder, which the app fills.
+    // A block from src/blocks/: its placeholder, which the app fills (or its code, if the block says so).
     const block = BLOCK_FOR_FENCE.get(lang);
-    if (block) return blockPlaceholder(block, token, lang, esc);
+    const placeholder = block && blockPlaceholder(block, token, { lang, esc, md, env });
+    if (placeholder != null) return placeholder;
     if (token.level === 0 && !env.inNoteSection && Object.hasOwn(NOTE_SECTIONS, lang)) {
       const title = NOTE_SECTIONS[lang];
       const lineOffset = (env.lineOffset ?? 0) + (token.map?.[0] ?? -1) + 1;
@@ -205,39 +209,6 @@ export function createMarkdown() {
       if (lang === "work-history") return `<details ${attrs}><summary>${title}</summary>\n${body}</details>\n`;
       const lines = inComments && token.map ? ` data-start="${token.map[0]}" data-close="${token.map[1] - 1}"` : "";
       return `<section ${attrs}${lines}><h2>${title}</h2>\n${body}</section>\n`;
-    }
-    if (lang === "board" && !env.depth) {
-      return '<div class="board-block"><pre><code>' + esc(token.content) + '</code></pre></div>\n';
-    }
-    if (lang === "top-tasks") {
-      const { areas, count, countSet, order, orderSet, sprint, owner, fields, fieldsSet } = topTasksOptions(token.content);
-      return `<div class="top-tasks-block" data-areas="${esc(areas.join(", "))}" data-count="${count}"`
-        + `${countSet ? "" : ' data-count-default="1"'} data-order="${order}"${orderSet ? "" : ' data-order-default="1"'}`
-        + ` data-sprint="${sprint}" data-owner="${esc(owner)}" data-fields="${esc(fields.join(","))}"${fieldsSet ? "" : ' data-fields-default="1"'}>`
-        + `<pre><code>${esc(token.content)}</code></pre></div>\n`;
-    }
-    // A ```new-tasks block: a box with its items, rendered like any line; the app adds the Add field, and Edit
-    // and Remove on each item. `data-close` is its closing fence's line, where Add puts a new item; each item
-    // has its own line and text (`data-line`, `data-item`).
-    if (lang === "new-tasks") {
-      const { owner, items, lines } = newTasksBlock(token.content);
-      const offset = env.lineOffset ?? 0;
-      const close = token.map ? offset + token.map[1] - 1 : -1;
-      const said = owner ? `For ${owner} · ${items.length} item${items.length === 1 ? "" : "s"} · Your agent turns them into tasks`
-        : "No owner: line, so no agent sorts these";
-      const at = (i) => (token.map ? ` data-line="${offset + token.map[0] + 1 + lines[i]}" data-item="${esc(items[i])}"` : "");
-      const list = items.length ? items.map((item, i) => `<li${at(i)}><span class="newtasks-text">${md.renderInline(item, env)}</span></li>`).join("")
-        : '<li class="muted">Nothing yet.</li>';
-      return `<section class="newtasks" aria-label="New tasks" data-owner="${esc(owner)}" data-start="${token.map ? offset + token.map[0] : -1}" data-close="${close}">`
-        + `<div class="suggest-head"><span data-icon="todo"></span><strong>New tasks</strong><small class="muted">${esc(said)}</small></div>`
-        + `<ul class="newtasks-list">${list}</ul></section>\n`;
-    }
-    // A ```needs-attention block: the app puts the questions and mentions box (or one of them) there.
-    if (lang === "needs-attention") {
-      const { owner, login, show, showSet, reviewStatuses } = attentionOptions(token.content);
-      return `<div class="attention-block" data-owner="${esc(owner)}" data-login="${esc(login)}" data-show="${show.join(",")}"`
-        + `${show.includes("reviews") ? ` data-review-statuses="${esc(JSON.stringify(reviewStatuses))}"` : ""}`
-        + `${showSet ? "" : ' data-show-default="1"'}><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
     }
     // A ```base block: a base view written in the page (what a .base file holds); the app draws its table there.
     // Its source stays the code's text, not an attribute, like a Mermaid diagram's.
@@ -262,61 +233,6 @@ export function createMarkdown() {
   return md;
 }
 
-/** How many tasks a ```top-tasks block shows when it doesn't say (and the box says so), and the most it can ask for. */
-export const TOP_TASKS_COUNT = 3;
-const TOP_TASKS_MAX = 20;
-
-/**
- * Which sprint a ```top-tasks block takes its tasks from: only the current one, the current one and then the
- * next when it has none left, or every task (`off`, also when the line is left out or not known).
- */
-export const TOP_TASKS_SPRINTS = ["current-only", "current-then-next", "off"];
-const SPRINT_WORDS = { current: "current-only", "current-and-next": "current-then-next", next: "current-then-next", none: "off", no: "off", all: "off" };
-
-/**
- * What each task in a top tasks box shows besides its name and Claim, when the block has no `fields:` line:
- * whether it can be started now, its priority and its area. `state` and `parent` are the box's own; any other
- * name is a task property (or a Task field, kept in the property the project's setup names).
- */
-export const TOP_TASKS_FIELDS = ["state", "priority", "area"];
-
-/**
- * The options of a ```top-tasks block, one per line, all written in the block, nothing taken from elsewhere:
- * `range: 3` (how many tasks; `count` in older blocks), `areas: Features, Docs` (or `[Features, Docs]`),
- * `order: priority-newest` (see `TASK_ORDERS`), `sprint: current-only` (see `TOP_TASKS_SPRINTS`),
- * `owner: Your Name` (whom Claim claims for) and `fields: parent, state, priority, area` (what each task shows
- * besides its name and Claim, in that order; lower case, each once; an empty line shows nothing more). Other lines
- * are ignored. A missing or odd range is three, a missing or odd order `priority-newest`, and missing fields
- * `TOP_TASKS_FIELDS`, with `countSet`, `orderSet` or `fieldsSet` false so the box can say so.
- */
-export function topTasksOptions(src) {
-  const out = { areas: [], count: TOP_TASKS_COUNT, countSet: false, order: "priority-newest", orderSet: false, sprint: "off", owner: "",
-    fields: [...TOP_TASKS_FIELDS], fieldsSet: false };
-  const unquote = (s) => s.trim().replace(/^["']|["']$/g, "").trim();
-  for (const line of String(src ?? "").split("\n")) {
-    const m = line.match(/^\s*(areas|count|range|order|sprint|owner|fields)\s*:\s*(.*?)\s*$/i);
-    if (!m) continue;
-    const key = m[1].toLowerCase();
-    if (key === "fields") {
-      const names = m[2].replace(/^\[|\]$/g, "").split(",").map((f) => unquote(f).toLowerCase()).filter((f) => f && f !== "name" && f !== "claim");
-      Object.assign(out, { fields: [...new Set(names)], fieldsSet: true });
-    } else if (key === "areas") {
-      out.areas = m[2].replace(/^\[|\]$/g, "").split(",").map(unquote).filter(Boolean);
-    } else if (key === "sprint") {
-      const v = unquote(m[2]).toLowerCase().replace(/[\s_]+/g, "-");
-      out.sprint = TOP_TASKS_SPRINTS.includes(v) ? v : SPRINT_WORDS[v] ?? "off";
-    } else if (key === "order") {
-      const order = taskOrder(unquote(m[2]));
-      if (order) Object.assign(out, { order, orderSet: true });
-    } else if (key === "owner") {
-      out.owner = unquote(m[2]);
-    } else if (/^\d+$/.test(m[2])) {
-      out.count = Math.min(TOP_TASKS_MAX, Math.max(1, Number(m[2])));
-      out.countSet = true;
-    }
-  }
-  return out;
-}
 
 /**
  * The options of a task's or a sprint's block (```subtasks, ```relations, ```commits, ```sprint), one per line:
@@ -336,39 +252,6 @@ export function appBlockOptions(src) {
   return out;
 }
 
-/** What a ```needs-attention block can show, in the order the box lists them. */
-const DEFAULT_ATTENTION = ["questions", "mentions"];
-export const ATTENTION_SHOWS = ["reviews", ...DEFAULT_ATTENTION, "assignments"];
-
-/**
- * The options of a ```needs-attention block, one per line, all written in the block: `show: questions, mentions`
- * (plus "reviews" and "assignments"; "both" means questions and mentions, "all" shows every kind; omitted, both, with `showSet` false so the box can
- * say so), `owner: Your Name` (whose questions: the tasks they asked for, review or whose agent has them) and
- * `login: your-login` (whose mentions: `@` and that GitHub login; the `@` may be written too). Other lines are
- * ignored. `review-statuses` is a comma-separated list, defaulting to Testing.
- */
-export function attentionOptions(src) {
-  const out = { owner: "", login: "", show: [...DEFAULT_ATTENTION], showSet: false, reviewStatuses: ["Testing"] };
-  const unquote = (s) => s.trim().replace(/^["']|["']$/g, "").trim();
-  for (const line of String(src ?? "").split("\n")) {
-    const m = line.match(/^\s*(owner|login|show|review-statuses)\s*:\s*(.*?)\s*$/i);
-    if (!m) continue;
-    const key = m[1].toLowerCase();
-    if (key === "owner") out.owner = unquote(m[2]);
-    else if (key === "login") out.login = unquote(m[2]).replace(/^@/, "");
-    else if (key === "review-statuses") {
-      const values = m[2].trim().replace(/^\[|\]$/g, "").split(",").map(unquote).filter(Boolean);
-      if (values.length) out.reviewStatuses = [...new Set(values)];
-    } else {
-      const words = m[2].toLowerCase().replace(/^\[|\]$/g, "").split(/[\s,]+/).map(unquote).filter(Boolean);
-      const picked = words.includes("all") ? [...ATTENTION_SHOWS]
-        : ATTENTION_SHOWS.filter((kind) => words.some((word) => word === kind || word + "s" === kind
-          || (word === "both" && DEFAULT_ATTENTION.includes(kind))));
-      if (picked.length) Object.assign(out, { show: picked, showSet: true });
-    }
-  }
-  return out;
-}
 
 /** Renders a whole note. Returns unsanitized HTML and the raw front matter. */
 export function renderNote(md, text, env) {
@@ -383,40 +266,6 @@ export function renderNote(md, text, env) {
 }
 
 
-/** A board's columns and optional filters, written one per line. */
-export function boardOptions(src) {
-  const fields = {};
-  for (const line of src.split(/\r?\n/)) {
-    const match = /^\s*(columns|areas|assignee|sprint|type|swimlanes|limits)\s*:\s*(.*?)\s*$/i.exec(line);
-    if (match) fields[match[1].toLowerCase()] = match[2];
-  }
-  const list = (key) => {
-    const seen = new Set();
-    return (fields[key] ?? "").split(",").map((value) => value.trim()).filter((value) => {
-      const lower = value.toLowerCase();
-      if (!lower || seen.has(lower)) return false;
-      seen.add(lower);
-      return true;
-    });
-  };
-  const options = { columns: list("columns"), areas: list("areas"), assignee: fields.assignee ?? "",
-    sprint: fields.sprint ?? "", types: list("type") };
-  if (fields.swimlanes !== undefined) {
-    if (!["assignee", "area", "type", "epic"].includes(fields.swimlanes)) throw Error("Swimlanes must be assignee, area, type or epic.");
-    options.swimlanes = fields.swimlanes;
-  }
-  if (fields.limits !== undefined) {
-    options.limits = {};
-    for (const item of fields.limits.split(",").map(x=>x.trim()).filter(Boolean)) {
-      const m = /^(.*\S)\s+(\d+)$/.exec(item);
-      if (!m || !Number.isSafeInteger(Number(m[2]))) throw Error("Limits need a column name and a nonnegative whole number, such as In Progress 5.");
-      const key = m[1].trim().toLowerCase();
-      if (Object.hasOwn(options.limits, key)) throw Error("A column limit is repeated.");
-      Object.defineProperty(options.limits,key,{value:Number(m[2]),enumerable:true});
-    }
-  }
-  return options;
-}
 
 /**
  * A task's ```review block as Markdown for its Review section: *What changed* and *What to test*, each a list; an
