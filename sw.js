@@ -22,6 +22,8 @@ const SHELL = [
   "src/ai-time.js",
   "src/app.js",
   "src/bases.js",
+  "src/blocks/index.js",
+  "src/blocks/sprint-chart.js",
   "src/csv.js",
   "src/editor.js",
   "src/github.js",

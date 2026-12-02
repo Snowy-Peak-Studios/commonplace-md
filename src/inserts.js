@@ -1,6 +1,7 @@
 // The editor's Insert menu: the Markdown and the app blocks it offers, and where each one goes in the note.
 
 import { splitFrontMatter } from "./vault.js";
+import { BLOCKS } from "./blocks/index.js";
 
 /** The menu's groups, in the order they show. */
 export const INSERT_GROUPS = ["Markdown", "Task sections", "Views"];
@@ -61,7 +62,6 @@ export const INSERTS = [
     sample: "**New tasks** · sorted by Your name's agent\n\n- Add a reading list\n\n*Add an idea…*" },
   { id: "inbox-overview", group: "Views", label: "Inbox overview", about: "A private overview of chosen inboxes, on this device.", text: "```inbox-overview\ncontext: My inbox\nrefresh: manual\n```", select: "My inbox",
     sample: "**My inbox** · 3 items\n\n- For review · Write the guide\n- Question · Which colour for the logo?" },
-  { id: "sprint-chart", group: "Views", label: "Sprint chart", about: "Burndown or velocity from saved GitHub task history.", text: "```sprint-chart\nshow: burndown\nsprint: current\n```", sample: "**Burndown** · open tasks\n\nStart: 8 · Today: 5 · Ideal: 4" },
   { id: "sprint", group: "Views", label: "Sprint", about: "The current sprint's progress and tasks.", text: "```sprint\n```",
     sample: "**Sprint 3** · 4 of 9 tasks done · 6 of 14 days gone\n\n- [x] Write the outline\n- [ ] Write the guide" },
   { id: "board", group: "Views", label: "Board", about: "Task cards in status columns.", text: "```board\ncolumns: To Do, In Progress, Done\n```", select: "To Do, In Progress, Done",
@@ -72,6 +72,8 @@ export const INSERTS = [
     sample: "**Occupied assets**\n\n- `Wiki/Page.md` · Write the guide\n- ⚠ `src/app.js` · two tasks" },
   { id: "ai-work-time", group: "Views", label: "AI work time", about: "Recorded AI work time, as a chart by area and type.", text: "```ai-work-time\n```",
     sample: "**AI work time**\n\n| Area | Minutes |\n| --- | --- |\n| Features | 120 |\n| Docs | 45 |" },
+  // ---- the blocks in src/blocks/ ----
+  ...BLOCKS.flatMap((block) => block.inserts ?? []),
 ];
 
 /** The entries whose name or description has every word of `query` (any case). */

@@ -25,7 +25,8 @@ test("every file SHELL names exists", () => {
 });
 
 test("every app file in src/ and every local file index.html names is cached", () => {
-  const src = readdirSync(new URL("src/", root)).filter((f) => /\.(js|css)$/.test(f)).map((f) => `src/${f}`);
+  const src = readdirSync(new URL("src/", root), { recursive: true }).map((f) => `src/${f.replaceAll("\\", "/")}`)
+    .filter((f) => /\.(js|css)$/.test(f));
   const page = [...html.matchAll(/(?:href|src)="([^"#:]+)"/g)].map((m) => m[1]);
   for (const f of [...src, ...page]) assert.ok(shell.includes(f), `${f} is missing from SHELL in sw.js`);
 });

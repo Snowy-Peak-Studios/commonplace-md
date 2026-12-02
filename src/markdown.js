@@ -4,6 +4,7 @@
 // `.mermaid-diagram`, `.top-tasks-block`, `.app-block`) for the app to fill.
 
 import { MarkdownIt } from "../vendor/vendor.js";
+import { BLOCK_FOR_FENCE, blockPlaceholder } from "./blocks/index.js";
 import { parseWikilink, isImagePath, mediaKind, prepareForPreview, TASK_BLOCKS, SPRINT_BLOCKS, ASSET_BLOCKS, RATING_BLOCKS, taskOrder, MENTION, newTasksBlock, NOTE_SECTIONS, fenceLanguage, commentHeader, PAGE_LIST_BLOCKS, reviewLists } from "./vault.js";
 
 /** The blocks the app draws a box in, besides ```top-tasks and ```mermaid: each box shows only where its block is. */
@@ -192,6 +193,9 @@ export function createMarkdown() {
   md.renderer.rules.fence = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
     const lang = fenceLanguage(token.info);
+    // A block from src/blocks/: its placeholder, which the app fills.
+    const block = BLOCK_FOR_FENCE.get(lang);
+    if (block) return blockPlaceholder(block, token, lang, esc);
     if (token.level === 0 && !env.inNoteSection && Object.hasOwn(NOTE_SECTIONS, lang)) {
       const title = NOTE_SECTIONS[lang];
       const lineOffset = (env.lineOffset ?? 0) + (token.map?.[0] ?? -1) + 1;
@@ -239,7 +243,6 @@ export function createMarkdown() {
     // Its source stays the code's text, not an attribute, like a Mermaid diagram's.
     if (lang === "inbox-overview") return `<div class="inbox-overview-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
     if (lang === "github-issue") return `<div class="github-issue-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
-    if (lang === "sprint-chart") return `<div class="sprint-chart-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
     if (lang === "ai-work-time") return `<div class="ai-time-block"><pre><code>${esc(token.content)}</code></pre></div>\n`;
     // A ```occupied block: the app lists the assets that tasks in progress occupy now, and where two tasks overlap.
     if (lang === "occupied") return `<div class="occupied-block"><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
