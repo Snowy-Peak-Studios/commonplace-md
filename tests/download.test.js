@@ -14,7 +14,7 @@ test("the download's page runs plain, deferred scripts and allows no network", (
   assert.match(page, /connect-src 'none';/);
   assert.ok(!page.includes("api.github.com"));
   assert.ok(!page.includes('rel="manifest"'));
-  assert.ok(page.includes('href="src/styles.css"'), "the rest stays as it is");
+  assert.ok(page.includes('href="src/styles/tokens.css"') && page.includes('href="src/styles/phone.css"'), "the rest stays as it is");
 });
 
 test("the page build stops when index.html changes under it", () => {

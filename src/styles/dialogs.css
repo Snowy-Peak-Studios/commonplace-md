@@ -1,0 +1,79 @@
+/* ================================================================
+   Dialogs
+   ================================================================ */
+dialog.modal {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-raise);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+dialog.modal.wide { width: min(1240px, calc(100vw - 32px)); }
+dialog.modal::backdrop { background: rgba(15, 12, 30, 0.42); backdrop-filter: blur(2px); }
+dialog.modal[open] { display: flex; flex-direction: column; animation: pop 0.14s ease-out; }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.985); } }
+/* Keep actions visible while long forms, including expanded vault details, scroll independently. */
+.modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 20px 22px 6px; }
+.modal-body h2 { margin: 0 0 6px; font-size: 17px; font-weight: 650; }
+.modal-body p { margin: 0 0 14px; color: var(--text-2); font-size: 14px; }
+.modal-foot { flex: none; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 22px 18px; }
+.modal-foot .spacer { flex: 1; }
+/* The editor's Insert menu: a search, the list, and a read-mode preview of the chosen entry. */
+dialog.modal.insert-modal { width: min(860px, calc(100vw - 32px)); }
+.insert-search { margin-bottom: 12px; }
+.insert-panes { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 14px; height: min(440px, calc(100dvh - 300px)); min-height: 220px; }
+.insert-list { overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; }
+.insert-group + .insert-group { margin-top: 6px; }
+.insert-group-name { padding: 6px 8px 2px; font-size: 11.5px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.insert-option { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.insert-option:hover { background: var(--bg-soft); }
+.insert-option[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+.insert-kind { margin-left: auto; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+.insert-none { padding: 8px; }
+.insert-preview { min-width: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; background: var(--bg); }
+.insert-label { font-size: 11.5px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.modal-body p.insert-about { margin: 4px 0 6px; font-size: 13.5px; }
+.preview.insert-sample { padding: 4px 0 8px; font-size: 15px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.preview.insert-sample > .note-body > :first-child { margin-top: 0.3em; }
+.preview.insert-sample h2 { margin-top: 0.3em; }
+.insert-source { margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--code-bg); font-family: var(--mono); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .insert-panes { grid-template-columns: 1fr; height: auto; min-height: 0; }
+  .insert-list { max-height: 34dvh; }
+  .insert-option { min-height: 40px; }
+  .insert-preview { max-height: 36dvh; }
+}
+.field { display: block; margin: 0 0 14px; }
+.field > span { display: block; font-size: 13px; font-weight: 550; margin-bottom: 6px; color: var(--text-2); }
+.field small { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.field small.bad { color: var(--danger); }
+.input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  font-size: 15px;
+  outline: none;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+select.input { padding-right: 8px; }
+.choice { display: inline-flex; padding: 3px; gap: 2px; border-radius: 9px; background: var(--bg-soft); }
+.choice button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-weight: 500; font-size: 14px; }
+.choice button.on { background: var(--bg-raise); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); }
+.choice button .icon { width: 16px; height: 16px; }
+
+.merge-labels { display: grid; grid-template-columns: 1fr 1fr; font-size: 12.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; margin: 4px 0 6px; }
+.merge-labels span:last-child { padding-left: 14px; }
+.merge-host { border: 1px solid var(--line); border-radius: 10px; max-height: 58vh; overflow: auto; }
+.merge-host .cm-editor { font-size: 14px; }
+.merge-host .cm-content { padding: 8px 0 !important; }
+.cm-mergeView .cm-collapsedLines { background: var(--bg-soft); color: var(--muted); }
+.cm-mergeView .cm-collapsedLines::before, .cm-mergeView .cm-collapsedLines::after { display: none; }

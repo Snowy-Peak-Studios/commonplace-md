@@ -1,0 +1,145 @@
+/* ================================================================
+   Work area and toolbar
+   ================================================================ */
+.work { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
+.bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--bar-h);
+  padding: 0 12px;
+  padding-top: env(safe-area-inset-top);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 14.5px;
+}
+.title .crumbs { color: var(--muted); overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.title .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.title .badge {
+  flex: none;
+  align-self: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--bg-soft);
+  color: var(--muted);
+}
+.title .dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; align-self: center; }
+/* the Inbox dot: something in your own inbox needs you */
+#inbox-btn { position: relative; }
+#inbox-btn.has-dot::after {
+  content: ""; position: absolute; top: 5px; left: 22px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--danger); box-shadow: 0 0 0 2px var(--bg);
+}
+.row .inbox-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; }
+/* a file saved on this device and not on GitHub yet */
+.row .wait-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; margin-left: auto; }
+.bar-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+/* Insert and Add image sit right after the title while a note is edited; the title then gives up its spare room. */
+.edit-tools { display: flex; align-items: center; gap: 2px; flex: none; margin-right: auto; }
+.edit-tools[hidden] { display: none; }
+.bar:has(.edit-tools:not([hidden])) .title { flex: 0 1 auto; }
+.edit-tools .btn.busy .icon { animation: spin 0.8s linear infinite; }
+
+/* newer notes on GitHub */
+.nudge {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 12px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-soft);
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+.nudge[hidden] { display: none; }
+.nudge > span { display: inline-flex; align-items: center; gap: 7px; }
+.nudge .icon { width: 16px; height: 16px; color: var(--accent); }
+/* a local vault: only on this device */
+.local-note { background: var(--bg-soft); }
+.local-note > span { text-align: center; }
+.choices { display: grid; gap: 4px; }
+.choices .check-line { margin-bottom: 4px; }
+
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--bg-soft);
+}
+.seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.seg button .icon { width: 16px; height: 16px; }
+.version-pick { display: flex; width: fit-content; }
+/* Which version this is, beside the Settings button at the foot of the sidebar: "main" (released) or "dev". */
+.version-tag { flex: none; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--muted); background: var(--bg-soft); }
+.version-tag.dev { color: var(--warn); background: var(--warn-soft); }
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--bg-raise); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); }
+
+.save { min-width: 86px; }
+.save:disabled { background: none; border-color: transparent; color: var(--muted); }
+.save.busy .icon { animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.more { position: relative; }
+.more > summary { list-style: none; }
+.more > summary::-webkit-details-marker { display: none; }
+.menu, .popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 210px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-raise);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+}
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  font-size: 14px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.menu button .icon { width: 17px; height: 17px; flex: none; color: var(--muted); }
+.menu button:hover { background: var(--bg-hover); }
+
+main { flex: 1; overflow: auto; min-height: 0; scroll-padding-top: 16px; }

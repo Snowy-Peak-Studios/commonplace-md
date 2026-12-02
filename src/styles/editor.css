@@ -1,0 +1,25 @@
+/* ================================================================
+   The editor
+   ================================================================ */
+.editor-pane { padding-top: 14px; }
+.cm-editor { font-size: 16px; }
+.cm-editor.cm-focused { outline: none; }
+.cm-scroller { font-family: var(--font) !important; line-height: 1.7 !important; }
+.cm-content { padding: 10px 0 40vh !important; }
+.cm-line { padding: 0 2px !important; }
+.cm-wikilink { color: var(--link); }
+.cm-missing { color: var(--danger); text-decoration: underline wavy var(--danger); text-underline-offset: 3px; }
+.cm-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: default;
+}
+.cm-nav .icon { width: 15px; height: 15px; }

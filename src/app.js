@@ -37,14 +37,13 @@ import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "
 // Helpers
 // ================================================================
 
-// Each block's own stylesheet (src/blocks/*.css), linked right after src/styles.css so src/print.css still comes last.
+// Each block's own stylesheet (src/blocks/*.css), linked after the shared ones in src/styles/ and before src/print.css.
 // The app starts once they are in (or failed), so a block never shows without its look.
 const blockStylesLoaded = (() => {
-  let after = document.querySelector('link[href="src/styles.css"]');
+  const print = document.querySelector('link[href="src/print.css"]');
   return Promise.all(BLOCK_STYLESHEETS.map((href) => new Promise((done) => {
     const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href, onload: done, onerror: done });
-    if (after) after.after(link); else document.head.append(link);
-    after = link;
+    if (print) print.before(link); else document.head.append(link);
   })));
 })();
 

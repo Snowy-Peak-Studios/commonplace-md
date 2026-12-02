@@ -1,0 +1,78 @@
+/* ================================================================
+   CSV tables
+   ================================================================ */
+.table-tools { display: flex; align-items: center; gap: 6px; margin: 18px 0 12px; }
+.table-tools .note { margin-left: 6px; }
+.table-scroll {
+  overflow: auto;
+  max-width: 100%;
+  max-height: calc(100vh - 180px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-raise);
+}
+table.csv { border-collapse: separate; border-spacing: 0; font-size: 14px; }
+table.csv td {
+  min-width: 110px;
+  max-width: 420px;
+  padding: 7px 10px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  white-space: pre-wrap;
+  vertical-align: top;
+  line-height: 1.45;
+  outline: none;
+}
+table.csv td:focus { box-shadow: inset 0 0 0 2px var(--accent); background: var(--bg); }
+table.csv tr.header-row td { position: sticky; top: 31px; z-index: 1; background: var(--bg-soft); font-weight: 600; }
+table.csv thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 31px;
+  background: var(--bg-side);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+table.csv th.rownum {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 46px;
+  background: var(--bg-side);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+  vertical-align: middle;
+}
+table.csv thead th.rownum { z-index: 3; }
+.cellhead { display: flex; align-items: center; justify-content: center; gap: 2px; padding: 0 4px; }
+table.csv .x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  opacity: 0;
+}
+table.csv .x .icon { width: 14px; height: 14px; }
+table.csv th:hover .x, table.csv tr:hover .x, table.csv .x:focus-visible { opacity: 1; }
+table.csv .x:hover { background: var(--danger-soft); color: var(--danger); }
+table.csv th.rownum .num { display: inline; }
+table.csv.readonly tr:hover th.rownum .num { display: inline; }
+table.csv tr:hover th.rownum .num { display: none; }
+@media (hover: none) {
+  table.csv .x { opacity: 0.6; }
+  table.csv th.rownum .num { display: none; }
+  table.csv.readonly th.rownum .num { display: inline; }
+}

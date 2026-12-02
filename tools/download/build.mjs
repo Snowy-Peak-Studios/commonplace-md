@@ -48,7 +48,8 @@ await writeFile(join(out, "vault-data.js"), packedScript(files));
 
 // The page and what it loads as it is.
 await writeFile(join(out, "index.html"), downloadIndex(await readFile(join(root, "index.html"), "utf8")));
-for (const file of ["src/styles.css", ...BLOCK_STYLESHEETS, "src/print.css", "vendor/mermaid.min.js", "LICENSE"]) {
+const sharedStyles = (await readdir(join(root, "src/styles"))).map((f) => `src/styles/${f}`);
+for (const file of [...sharedStyles, ...BLOCK_STYLESHEETS, "src/print.css", "vendor/mermaid.min.js", "LICENSE"]) {
   await mkdir(dirname(join(out, file)), { recursive: true });
   await copyFile(join(root, file), join(out, file));
 }

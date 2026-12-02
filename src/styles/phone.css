@@ -1,0 +1,56 @@
+/* ================================================================
+   Narrow screens
+   ================================================================ */
+@media (max-width: 860px) {
+  #side {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(86vw, 330px);
+    transform: translateX(-102%);
+    transition: transform 0.2s ease;
+    box-shadow: var(--shadow-lg);
+  }
+  body.side-open #side { transform: none; }
+  body.side-open #scrim { display: block; position: fixed; inset: 0; z-index: 45; background: rgba(15, 12, 30, 0.4); }
+  body.side-closed #side { display: flex; }
+  #side-resize { display: none; }
+  .phone-only { display: inline-flex !important; }
+  .bar { padding: 0 6px; padding-top: env(safe-area-inset-top); gap: 4px; }
+  .bar .label { display: none; }
+  .bar .btn.ghost { width: 30px; padding: 0; }
+  .bar .icon-btn { width: 30px; }
+  .bar-actions { gap: 2px; }
+  .seg button { padding: 0 7px; }
+  .save { min-width: 0; padding: 0 12px; }
+  .save .label { display: inline; }
+  /* Saved needs no word on a phone: the tick says it, and the title keeps its room. */
+  .save:disabled:not(.busy) { padding: 0 9px; }
+  .save:disabled:not(.busy) .label { display: none; }
+  .title .crumbs { display: none; }
+  .doc { padding: 4px 18px 120px; }
+  .doc.kind-csv { padding-left: 12px; padding-right: 12px; }
+  .preview { font-size: 16px; }
+  .preview h1 { font-size: 1.75em; }
+  .page { padding: 16px 14px 100px; }
+  .card { padding: 16px; }
+  .repo-fields { grid-template-columns: 1fr; }
+  .modal-foot .btn { flex: 1; }
+}
+@media (max-width: 380px) {
+  .save:disabled { display: none; }
+}
+
+/* Tokens for other owners: each with its Remove at the end of its line */
+.owner-tokens li .btn { margin-left: auto; }
+.owner-tokens-add { margin: 14px 0 4px; font-size: 15px; }
+
+/* the add-a-vault dialog: a picked folder beside its button */
+.pick-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pick-line .picked { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; }
+.pick-line .picked .icon { width: 16px; height: 16px; color: var(--accent); }
+
+/* The page title's menu (right-click or a long press on the title): copy its link or path. */
+.title-menu { position: fixed; right: auto; top: 0; z-index: 60; min-width: 200px; }
+.title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+@media (pointer: coarse) { .title { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }

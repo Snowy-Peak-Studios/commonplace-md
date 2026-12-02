@@ -1,4 +1,4 @@
-/* The ```new-tasks block (the shared box and list are in src/styles.css). */
+/* The ```new-tasks block (the shared box and list are in src/styles/preview.css). */
 
 .preview .newtasks-list li[data-line] { flex-wrap: nowrap; }
 .newtasks-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }

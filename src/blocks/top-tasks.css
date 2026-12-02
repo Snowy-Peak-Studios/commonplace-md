@@ -1,4 +1,4 @@
-/* The ```top-tasks block (the shared box, list and chips are in src/styles.css). */
+/* The ```top-tasks block (the shared box, list and chips are in src/styles/preview.css). */
 
 .suggest-name { flex: 1 1 200px; min-width: 0; font-weight: 550; text-decoration: none; overflow-wrap: anywhere; }
 .suggest-tags { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; max-width: 100%; }

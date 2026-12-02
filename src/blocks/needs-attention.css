@@ -1,4 +1,4 @@
-/* The ```needs-attention block (the shared box, list and chips are in src/styles.css). */
+/* The ```needs-attention block (the shared box, list and chips are in src/styles/preview.css). */
 
 .attention-list .attention-seen-btn { margin-left: auto; }
 .attention .attention-all { margin-left: auto; }

@@ -39,7 +39,8 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 
 | Path | What it holds |
 |---|---|
-| `index.html`, `src/styles.css` | The page and its shared look (light and dark): tokens, layout, and what several blocks use |
+| `index.html` | The page; it links the shared stylesheets in order |
+| `src/styles/` | The shared look (light and dark), one file per area: `tokens.css`, `page.css`, `sidebar.css`, `toolbar.css`, `document.css`, `editor.css`, `preview.css`, `csv.css`, `dialogs.css`, `settings.css`, `toast.css`, `base-files.css`, and `phone.css` (the phone layout) last |
 | `src/app.js` | Routing, the file tree, the views, saving, drafts, new notes, settings, invite links |
 | `src/print.js`, `src/print.css` | A light print/PDF copy of the rendered note, with expanded folds and no app controls |
 | `src/inbox-overview.js`, `src/inbox-overview-view.js` | Optional selected-source overview: strict bindings, source-scoped rows, lazy view and private setup |

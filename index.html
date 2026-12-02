@@ -12,7 +12,21 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="src/styles.css">
+  <!-- The shared look, one file per area of the app, in this order (phone.css last); each block's own stylesheet
+       in src/blocks/ is linked after them by src/app.js. -->
+  <link rel="stylesheet" href="src/styles/tokens.css">
+  <link rel="stylesheet" href="src/styles/page.css">
+  <link rel="stylesheet" href="src/styles/sidebar.css">
+  <link rel="stylesheet" href="src/styles/toolbar.css">
+  <link rel="stylesheet" href="src/styles/document.css">
+  <link rel="stylesheet" href="src/styles/editor.css">
+  <link rel="stylesheet" href="src/styles/preview.css">
+  <link rel="stylesheet" href="src/styles/csv.css">
+  <link rel="stylesheet" href="src/styles/dialogs.css">
+  <link rel="stylesheet" href="src/styles/settings.css">
+  <link rel="stylesheet" href="src/styles/toast.css">
+  <link rel="stylesheet" href="src/styles/base-files.css">
+  <link rel="stylesheet" href="src/styles/phone.css">
   <link rel="stylesheet" href="src/print.css" media="print">
   <script type="module" src="src/app.js"></script>
 </head>

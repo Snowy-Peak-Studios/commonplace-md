@@ -1,0 +1,134 @@
+/* ================================================================
+   Settings and the first-run screen
+   ================================================================ */
+.page { max-width: 680px; margin: 0 auto; padding: 24px 24px 100px; }
+.page-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 18px; }
+.page-head h1 { margin: 0; font-size: 22px; letter-spacing: -0.015em; }
+.card {
+  background: var(--bg-raise);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 20px;
+  margin: 0 0 16px;
+}
+.card h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 15.5px; font-weight: 650; }
+.card h2 .icon { color: var(--muted); }
+.card > p { margin: 0 0 14px; color: var(--text-2); font-size: 14px; }
+.inline-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.inline-form .input { flex: 1 1 260px; }
+.checks { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.checks li { display: flex; align-items: center; gap: 8px; }
+.checks .ok .icon { color: var(--ok); }
+.checks .bad { color: var(--danger); }
+.fine { font-size: 13px; color: var(--muted); margin: 14px 0 0; line-height: 1.5; }
+.steps { margin: 0 0 16px; padding: 0; list-style: none; counter-reset: s; display: flex; flex-direction: column; gap: 10px; font-size: 14.5px; }
+.steps li { counter-increment: s; display: flex; gap: 12px; align-items: baseline; }
+.steps li::before {
+  content: counter(s);
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: translateY(-1px);
+}
+.repo-card { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 10px; }
+.repo-card > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; }
+.repo-card > summary::-webkit-details-marker { display: none; }
+.repo-card > summary .icon { color: var(--muted); }
+.repo-card > summary .chev { margin-left: auto; transition: transform 0.15s; width: 16px; height: 16px; }
+.repo-card[open] > summary .chev { transform: rotate(90deg); }
+.repo-card .repo-name { font-weight: 600; }
+.repo-card .repo-where { font-size: 13px; color: var(--muted); }
+.repo-fields { padding: 4px 14px 14px; display: grid; gap: 0 12px; grid-template-columns: 1fr 1fr; }
+.repo-fields .full { grid-column: 1 / -1; }
+.repo-fields .field { margin-bottom: 12px; }
+.check-line { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--text-2); margin-bottom: 12px; }
+
+/* A task's fields as a form, above its other properties */
+.task-form { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raise); }
+.tf-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+.tf-label { font-size: 13px; font-weight: 550; color: var(--text-2); white-space: nowrap; }
+.tf-grid .input { min-width: 0; width: 100%; padding-top: 5px; padding-bottom: 5px; font-size: 14px; }
+.tf-grid .input:disabled { opacity: 0.6; cursor: progress; }
+@media (max-width: 860px) { .tf-grid { grid-template-columns: max-content minmax(0, 1fr); } }
+
+/* Start the next sprint: the dialog's dates and the tasks to move */
+.sprint-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.sprint-move { max-height: 220px; overflow: auto; padding: 8px 10px 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.sprint-move .check-line { margin-bottom: 8px; }
+
+/* Task fields: one row per field, in the repo's task setup */
+.task-fields { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }
+.task-field { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(110px, 0.8fr) minmax(160px, 2fr) 34px; gap: 8px; align-items: center; }
+.task-field.head { font-size: 12.5px; font-weight: 550; color: var(--muted); }
+.task-field.off .task-extra, .task-field.off > .input { opacity: 0.5; }
+.task-field .input { min-width: 0; padding-top: 6px; padding-bottom: 6px; }
+.task-field .mono { font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
+.task-on { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; }
+.task-on .input { flex: 1; }
+.task-extra { display: flex; gap: 6px; min-width: 0; }
+.task-extra > * { flex: 1 1 0; min-width: 0; }
+.task-days { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.task-days .input { width: 64px; flex: none; }
+.task-problem { color: var(--danger); font-size: 14px; margin: 10px 0 0; min-height: 1em; }
+@media (max-width: 720px) {
+  .task-field { grid-template-columns: 1fr 34px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .task-field.head { display: none; }
+  .task-field > .task-on, .task-field > .input, .task-field > .task-extra { grid-column: 1; }
+  .task-field > :last-child { grid-column: 2; grid-row: 1; }
+  .task-extra { flex-wrap: wrap; }
+  .task-extra > * { flex: 1 1 140px; }
+}
+.check-line input { margin-top: 3px; accent-color: var(--accent); width: 16px; height: 16px; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+.welcome { max-width: 480px; margin: 0 auto; padding: 9vh 24px 60px; }
+.welcome .logo { width: 56px; height: 56px; border-radius: 14px; box-shadow: var(--shadow); display: block; margin-bottom: 18px; }
+.welcome h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -0.02em; }
+.welcome .lead { color: var(--text-2); margin: 0 0 26px; font-size: 15.5px; }
+/* The first page's two equal choices: on this device, or on GitHub. */
+.welcome.wide { max-width: 760px; }
+.welcome-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.welcome-choices .card.choice { display: flex; flex-direction: column; margin: 0; }
+.welcome-choices .choice p { margin: 0 0 8px; }
+.choice-facts { margin: 0 0 16px; padding-left: 1.2em; color: var(--text-2); font-size: 14px; flex: 1; }
+.choice-facts li { margin: 4px 0; }
+.welcome-choices .choice > .btn { align-self: flex-start; }
+
+/* Tags and star ratings (any note), and the Find page. */
+.tag-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-soft); color: var(--text-2); font-size: 12.5px; line-height: 1.6; text-decoration: none; cursor: pointer; font-family: inherit; }
+.tag-chip .icon { width: 12px; height: 12px; color: var(--muted); }
+.tag-chip:hover { border-color: var(--accent); color: var(--text); text-decoration: none; }
+.tag-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 550; }
+.tag-chip.on .icon { color: var(--accent); }
+.tag-chip .count { color: var(--muted); font-size: 11.5px; }
+.prop-vals .tag-chip { margin: 1px 4px 1px 0; }
+.note-rating .star.on, .stars-shown .icon.on { color: var(--star); }
+.note-rating .star.on .icon, .stars-shown .icon.on { fill: currentColor; }
+.stars-shown { display: inline-flex; gap: 1px; align-items: center; font-size: 12.5px; }
+.stars-shown .icon { width: 14px; height: 14px; color: var(--line-strong); }
+.page.find .page-head h1 { display: flex; align-items: center; gap: 8px; }
+.page.find .page-head .muted { margin-left: auto; }
+.find-filter h2 { font-size: 13px; font-weight: 650; color: var(--text-2); margin: 14px 0 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+.find-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.find-tags .tag-chip { font-size: 13.5px; padding: 3px 10px; }
+.find-stars { flex-wrap: wrap; }
+.find-stars button .icon { width: 13px; height: 13px; color: var(--star); fill: currentColor; }
+.find-count { margin: 18px 0 6px; color: var(--muted); font-size: 13.5px; }
+.find-results { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.find-results li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.find-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 550; }
+.find-name .icon { width: 15px; height: 15px; color: var(--muted); }
+.find-folder { font-size: 12.5px; }
+.find-note-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.choice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.welcome-choices .btn.on { box-shadow: 0 0 0 3px var(--accent-soft); }
+#welcome-github[hidden] { display: none; }
+@media (max-width: 640px) { .welcome-choices { grid-template-columns: 1fr; } }

@@ -60,15 +60,29 @@ test("a block's own stylesheet sits beside it, is named by that block alone and 
   assert.equal(new Set(named).size, named.length, "no stylesheet belongs to two blocks");
   assert.deepEqual(BLOCK_STYLESHEETS, named.map((f) => `src/blocks/${f}`));
   const sw = read("sw.js"), app = read("src/app.js"), html = read("index.html");
+  assert.ok(app.includes(`link[href="src/print.css"]`), "src/app.js links them after the shared ones, before src/print.css");
   for (const f of named) {
     assert.ok(sw.includes(`  "src/blocks/${f}",\n`), `sw.js caches src/blocks/${f}`);
-    assert.ok(!app.includes(f) && !html.includes(f), `src/app.js and index.html don't name ${f}`);
+    assert.ok(!app.includes(f) && !html.includes(`src/blocks/${f}`), `src/app.js and index.html don't name ${f}`);
   }
 });
 
-test("src/styles.css folds blocks without naming them, so a new block leaves it alone", () => {
-  const folding = read("src/styles.css").split("\n").filter((line) => line.includes(".folded"));
+test("the shared stylesheets fold blocks without naming them, so a new block leaves them alone", () => {
+  const shared = readdirSync(new URL("../src/styles/", import.meta.url)).map((f) => read(`src/styles/${f}`)).join("\n");
+  const folding = shared.split("\n").filter((line) => line.includes(".folded"));
+  assert.ok(folding.length, "the fold rules are there");
   for (const c of BLOCK_CLASSES) {
     for (const line of folding) assert.ok(!new RegExp(`\\.${c}(?![\\w-])`).test(line), `the fold rule doesn't name .${c}: ${line}`);
   }
+});
+
+test("index.html links each shared stylesheet in src/styles/ once, phone.css last, before src/print.css", () => {
+  const html = read("index.html"), sw = read("sw.js");
+  const files = readdirSync(new URL("../src/styles/", import.meta.url)).filter((f) => f.endsWith(".css")).sort();
+  const linked = [...html.matchAll(/<link rel="stylesheet" href="src\/styles\/([\w-]+\.css)">/g)].map((m) => m[1]);
+  assert.deepEqual([...linked].sort(), files, "every file in src/styles/ is linked, once");
+  assert.equal(linked.at(-1), "phone.css", "the phone overrides come after every area");
+  assert.ok(html.lastIndexOf("src/styles/") < html.indexOf('href="src/print.css"'), "src/print.css comes after them");
+  assert.ok(!html.includes("src/styles.css"));
+  for (const f of files) assert.ok(sw.includes(`  "src/styles/${f}",\n`), `sw.js caches src/styles/${f}`);
 });
