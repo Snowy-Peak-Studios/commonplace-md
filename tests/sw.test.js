@@ -44,3 +44,16 @@ test("the service worker never takes app files from the browser's HTTP cache", (
   assert.match(sw, /fetch\(new Request\(e\.request, \{ cache: "no-cache" \}\)\)/, "each fetch asks the server");
   assert.doesNotMatch(sw, /fetch\(e\.request\)/, "no fetch that may answer from the HTTP cache");
 });
+
+test("every file a stylesheet loads (fonts) is cached", () => {
+  // A font left out of SHELL would show only with a connection; the app's name would fall back offline.
+  const dir = new URL("src/styles/", root);
+  for (const f of readdirSync(dir)) {
+    const css = readFileSync(new URL(f, dir), "utf8");
+    for (const [, url] of css.matchAll(/url\("([^"]+)"\)/g)) {
+      const path = new URL(url, new URL(f, dir)).href.slice(root.href.length);
+      assert.ok(existsSync(new URL(path, root)), `${f} loads ${url}, which isn't in the repo`);
+      assert.ok(shell.includes(path), `${path} (loaded by ${f}) is missing from SHELL in sw.js`);
+    }
+  }
+});

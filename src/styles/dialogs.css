@@ -19,7 +19,7 @@ dialog.modal[open] { display: flex; flex-direction: column; animation: pop 0.14s
 @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.985); } }
 /* Keep actions visible while long forms, including expanded vault details, scroll independently. */
 .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 20px 22px 6px; }
-.modal-body h2 { margin: 0 0 6px; font-size: 17px; font-weight: 650; }
+.modal-body h2 { margin: 0 0 6px; font-family: var(--pixel-font); font-size: 16px; font-weight: 500; font-synthesis: none; }
 .modal-body p { margin: 0 0 14px; color: var(--text-2); font-size: 14px; }
 .modal-foot { flex: none; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 22px 18px; }
 .modal-foot .spacer { flex: 1; }

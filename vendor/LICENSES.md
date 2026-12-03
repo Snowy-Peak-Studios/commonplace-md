@@ -17,4 +17,10 @@
 |---|---|
 | Mermaid (`mermaid`) | MIT |
 
+`fonts/` holds Pixelify Sans (weight 500, its Latin and Latin Extended parts as served by Google Fonts), used only for the app's name and a few titles. Its license text is `fonts/OFL.txt`.
+
+| Font | License |
+|---|---|
+| Pixelify Sans (The Pixelify Sans Project Authors) | SIL Open Font License 1.1 |
+
 Each package's full license text is in its folder under `tools/vendor/node_modules/` after `npm install`.

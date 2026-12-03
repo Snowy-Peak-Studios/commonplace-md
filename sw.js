@@ -82,6 +82,8 @@ const SHELL = [
   "src/styles/toolbar.css",
   "src/task-history.js",
   "src/vault.js",
+  "vendor/fonts/pixelify-sans-latin-ext.woff2",
+  "vendor/fonts/pixelify-sans-latin.woff2",
   "vendor/vendor.js",
 ];
 // vendor/mermaid.min.js (~3.5 MB) is left out on purpose: the fetch handler below caches it the first time a diagram needs it.
