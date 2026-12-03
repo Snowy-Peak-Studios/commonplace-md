@@ -56,7 +56,7 @@
   transition: background 0.12s, border-color 0.12s;
 }
 .preview input.task:hover { border-color: var(--accent); }
-.preview input.task:checked { background: var(--accent); border-color: var(--accent); }
+.preview input.task:checked { background: var(--accent-fill); border-color: var(--accent-fill); }
 .preview input.task:checked::after {
   content: "";
   position: absolute;

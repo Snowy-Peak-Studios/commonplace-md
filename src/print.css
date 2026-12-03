@@ -5,7 +5,7 @@
     color-scheme: light;
     --bg: white; --bg-side: white; --bg-soft: #f5f5f5; --bg-raise: white;
     --text: #161616; --text-2: #333; --muted: #555; --line: #ccc; --line-strong: #aaa;
-    --accent: #333; --accent-soft: #eee; --accent-text: white; --link: #222;
+    --accent: #333; --accent-soft: #eee; --accent-fill: #333; --accent-fill-hover: #333; --accent-text: white; --link: #222;
     --code: #333; --code-bg: #f5f5f5; --warn: #533b00; --warn-soft: #faf5e8;
     --shadow: none; --shadow-lg: none;
   }

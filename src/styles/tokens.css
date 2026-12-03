@@ -1,43 +1,51 @@
 /* ================================================================
    Tokens
    ================================================================ */
+/* The Snowy Peak Studios look: the studio site's night, snow and mist, with the window amber as the one accent.
+   Light is snow (white page, night text); dark is the night sky. --accent is for text, rings and lines and is
+   readable on the page; --accent-fill is the amber behind --accent-text (primary buttons, a ticked box). */
 :root {
   --bg: #ffffff;
-  --bg-side: #f7f7f5;
-  --bg-soft: #f1f0f4;
-  --bg-hover: rgba(60, 50, 110, 0.06);
+  --bg-side: #f3f5fb;
+  --bg-soft: #eef2fb;
+  --bg-hover: rgba(16, 22, 58, 0.05);
   --bg-raise: #ffffff;
-  --text: #1f1e24;
-  --text-2: #4a4854;
-  --muted: #8a8795;
-  --line: #ebe9f0;
-  --line-strong: #dcd9e4;
-  --star: #d97706;
-  --accent: #6352d9;
-  --accent-hover: #5443c9;
-  --accent-soft: rgba(99, 82, 217, 0.1);
-  --accent-text: #ffffff;
-  --link: #5a48d4;
-  --danger: #d03c3c;
-  --danger-soft: rgba(208, 60, 60, 0.09);
-  --warn: #9a6512;
-  --warn-soft: #fcf4e2;
-  --ok: #23885a;
+  --text: #10163a;
+  --text-2: #3a4470;
+  --muted: #5e6894;
+  --line: #e3e8f4;
+  --line-strong: #cdd5ea;
+  --star: #b5681a;
+  --accent: #94500f;
+  --accent-hover: #7a3f0a;
+  --accent-soft: rgba(217, 130, 43, 0.13);
+  --accent-fill: #f4b555;
+  --accent-fill-hover: #e8a040;
+  --accent-text: #10163a;
+  --link: #94500f;
+  --danger: #b83232;
+  --danger-soft: rgba(184, 50, 50, 0.08);
+  --warn: #8a5a0e;
+  --warn-soft: #fdf3e1;
+  --ok: #1e7a50;
   --code: #b03a6f;
-  --code-bg: #f4f2f8;
+  --code-bg: #eef2fb;
   /* Colours for code and other text files (each at least 4.5:1 on --bg and --code-bg) */
   --syn-keyword: #7a3ec2;
   --syn-string: #23794e;
   --syn-number: #a65208;
-  --syn-comment: #6f6c7a;
+  --syn-comment: #5e6894;
   --syn-property: #1f5fbf;
   --syn-type: #a1356a;
   --syn-function: #0e7490;
-  --shadow: 0 1px 2px rgba(20, 16, 40, 0.06), 0 8px 24px rgba(20, 16, 40, 0.08);
-  --shadow-lg: 0 2px 6px rgba(20, 16, 40, 0.08), 0 24px 60px rgba(20, 16, 40, 0.18);
-  --active-line: rgba(100, 90, 170, 0.045);
-  --selection: rgba(99, 82, 217, 0.2);
-  --selection-match: rgba(99, 82, 217, 0.1);
+  --shadow: 0 1px 2px rgba(16, 22, 58, 0.06), 0 8px 24px rgba(16, 22, 58, 0.08);
+  --shadow-lg: 0 2px 6px rgba(16, 22, 58, 0.08), 0 24px 60px rgba(16, 22, 58, 0.2);
+  --active-line: rgba(16, 22, 58, 0.035);
+  --selection: rgba(244, 181, 85, 0.38);
+  --selection-match: rgba(244, 181, 85, 0.2);
+  --scrim: rgba(16, 22, 58, 0.42);
+  --toast-bg: #10163a;
+  --toast-text: #eef2fb;
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
   /* The fonts a note is read and edited in: Settings › This device › Fonts sets them on <html> (src/fonts.js). */
@@ -45,47 +53,52 @@
   --edit-font: var(--font);
   --side-w: 280px;
   --bar-h: 52px;
-  --radius: 8px;
+  --radius: 10px;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1b1b1f;
-    --bg-side: #212126;
-    --bg-soft: #2a2a31;
-    --bg-hover: rgba(255, 255, 255, 0.05);
-    --bg-raise: #26262c;
-    --text: #e9e8ee;
-    --text-2: #c3c1cc;
-    --muted: #8f8c9b;
-    --line: #2e2e36;
-    --line-strong: #3b3b45;
-    --star: #fbbf24;
-    --accent: #9d92ff;
-    --accent-hover: #b1a8ff;
-    --accent-soft: rgba(157, 146, 255, 0.14);
-    --accent-text: #16151b;
-    --link: #aaa0ff;
-    --danger: #ff7b73;
-    --danger-soft: rgba(255, 123, 115, 0.12);
+    --bg: #141b45;
+    --bg-side: #10163a;
+    --bg-soft: #1a2250;
+    --bg-hover: rgba(238, 242, 251, 0.06);
+    --bg-raise: #1a2250;
+    --text: #eef2fb;
+    --text-2: #b8c2e0;
+    --muted: #8f9ac6;
+    --line: #262e5c;
+    --line-strong: #343e78;
+    --star: #f4b555;
+    --accent: #f4b555;
+    --accent-hover: #f7c676;
+    --accent-soft: rgba(244, 181, 85, 0.14);
+    --accent-fill: #f4b555;
+    --accent-fill-hover: #f7c676;
+    --accent-text: #10163a;
+    --link: #f4b555;
+    --danger: #ff8a80;
+    --danger-soft: rgba(255, 138, 128, 0.12);
     --warn: #f0c46c;
-    --warn-soft: #352d1c;
-    --ok: #55c993;
+    --warn-soft: #2e2b40;
+    --ok: #5fd49c;
     --code: #f09ac0;
-    --code-bg: #26252d;
+    --code-bg: #1d2655;
     --syn-keyword: #c59bff;
     --syn-string: #8fd6a4;
     --syn-number: #f2b46d;
-    --syn-comment: #9a97a6;
+    --syn-comment: #97a2cc;
     --syn-property: #8cb8ff;
     --syn-type: #f09ac0;
     --syn-function: #6fd3e0;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.3);
-    --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.35), 0 24px 60px rgba(0, 0, 0, 0.5);
-    --active-line: rgba(255, 255, 255, 0.035);
-    --selection: rgba(157, 146, 255, 0.28);
-    --selection-match: rgba(157, 146, 255, 0.14);
+    --shadow: 0 1px 2px rgba(4, 7, 24, 0.35), 0 8px 24px rgba(4, 7, 24, 0.35);
+    --shadow-lg: 0 2px 6px rgba(4, 7, 24, 0.4), 0 24px 60px rgba(4, 7, 24, 0.55);
+    --active-line: rgba(238, 242, 251, 0.035);
+    --selection: rgba(244, 181, 85, 0.26);
+    --selection-match: rgba(244, 181, 85, 0.13);
+    --scrim: rgba(4, 7, 24, 0.55);
+    --toast-bg: #252f66;
+    --toast-text: #eef2fb;
     color-scheme: dark;
   }
 }

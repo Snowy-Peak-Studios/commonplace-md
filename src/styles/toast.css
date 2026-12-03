@@ -12,8 +12,8 @@
   max-width: calc(100vw - 32px);
   padding: 10px 16px 10px 13px;
   border-radius: 10px;
-  background: #24232b;
-  color: #f4f3f8;
+  background: var(--toast-bg);
+  color: var(--toast-text);
   font-size: 14px;
   box-shadow: var(--shadow-lg);
   opacity: 0;
@@ -25,4 +25,3 @@
 #toast .icon { width: 17px; height: 17px; }
 #toast.ok .icon { color: #5fd49c; }
 #toast.error .icon { color: #ff8b84; }
-@media (prefers-color-scheme: dark) { #toast { background: #34333d; } }

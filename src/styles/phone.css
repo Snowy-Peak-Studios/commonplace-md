@@ -12,7 +12,7 @@
     box-shadow: var(--shadow-lg);
   }
   body.side-open #side { transform: none; }
-  body.side-open #scrim { display: block; position: fixed; inset: 0; z-index: 45; background: rgba(15, 12, 30, 0.4); }
+  body.side-open #scrim { display: block; position: fixed; inset: 0; z-index: 45; background: var(--scrim); }
   body.side-closed #side { display: flex; }
   #side-resize { display: none; }
   .phone-only { display: inline-flex !important; }
