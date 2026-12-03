@@ -37,3 +37,10 @@ test("VERSION is the placeholder the Pages workflow stamps", () => {
   assert.equal(found[0], 'const VERSION = "commonplace-local";', "don't raise VERSION by hand: the deploy sets it");
   assert.ok(pages.includes('s/^const VERSION = \\"[^\\"]*\\";$/const VERSION = \\"$v\\";/'), "the workflow still stamps it");
 });
+
+test("the service worker never takes app files from the browser's HTTP cache", () => {
+  // An old file from the HTTP cache beside a new one (old vendor.js, new editor.js) stops the app after a deploy.
+  assert.match(sw, /c\.addAll\(SHELL\.map\(\(f\) => new Request\(f, \{ cache: "reload" \}\)\)\)/, "install fills the cache from the server");
+  assert.match(sw, /fetch\(new Request\(e\.request, \{ cache: "no-cache" \}\)\)/, "each fetch asks the server");
+  assert.doesNotMatch(sw, /fetch\(e\.request\)/, "no fetch that may answer from the HTTP cache");
+});

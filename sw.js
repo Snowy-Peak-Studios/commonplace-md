@@ -86,8 +86,14 @@ const SHELL = [
 ];
 // vendor/mermaid.min.js (~3.5 MB) is left out on purpose: the fetch handler below caches it the first time a diagram needs it.
 
+// The browser's own HTTP cache is skipped on purpose (cache: "reload" here, "no-cache" below). GitHub Pages lets
+// it keep each file for about 10 minutes, so right after a deploy it could hand over an old vendor/vendor.js
+// beside a new src/editor.js, and the app would not start. Asking the server each time costs a short
+// "not changed" answer for most files.
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(SHELL.map((f) => new Request(f, { cache: "reload" }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -102,7 +108,7 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || url.origin !== self.location.origin) return;
   // The development app under dev/ is its own, with its own service worker.
   if (url.pathname.startsWith(`${SCOPE}dev/`)) return;
-  e.respondWith(fetch(e.request).then((res) => {
+  e.respondWith(fetch(new Request(e.request, { cache: "no-cache" })).then((res) => {
     if (res.ok) {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copy));
