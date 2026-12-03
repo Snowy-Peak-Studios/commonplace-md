@@ -23,7 +23,7 @@ import {
   keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref
 } from "./vault.js";
 import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions } from "./markdown.js";
-import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage } from "./editor.js";
+import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor } from "./editor.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, reviveDates } from "./bases.js";
 import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
@@ -32,6 +32,7 @@ import { createPrintView, clearPrintView, printNote } from "./print.js";
 import { aiTimeSamples, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
+import { FORMAT_ACTIONS } from "./formatting.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 
 // ================================================================
@@ -698,10 +699,13 @@ function renderHeader() {
       b.title = modes[i][1];
     });
   }
-  // Insert and Add media: in the top bar, next to the title, while a note is edited.
+  // Editing controls stay in their own row, without taking room from the title.
   $("#edit-tools").hidden = !(f?.kind === "md" && f.editor && app.mode === "edit" && writable);
   const image = $("#image-btn");
   image.disabled = !!f?.imageUpload;
+  const formatControls = [...$("#edit-tools").querySelectorAll("button, select")].filter((b) => !b.disabled);
+  if (!formatControls.some((b) => b.tabIndex === 0) && formatControls.length) formatControls[0].tabIndex = 0;
+
   image.classList.toggle("busy", !!f?.imageUpload);
   fill(image, icon(f?.imageUpload ? "spinner" : "image"), h("span", { class: "label" }, f?.imageUpload ? "Uploading…" : "Add media"));
   image.title = f?.imageUpload ? "Uploading the file…" : "Add an image, audio or video at the cursor";
@@ -1138,6 +1142,44 @@ async function addImage(f, file, at = f.editor?.state.selection.main.head) {
     f.imageUpload = null;
     renderHeader();
   }
+}
+
+// ---- Markdown formatting ----
+
+/** A stable row of selection-aware formatting, beside Insert and Add media. */
+function setupFormattingTools() {
+  const tools = $("#edit-tools"), controls = [];
+  for (const a of FORMAT_ACTIONS) {
+    controls.push(h("button", { type: "button", class: `icon-btn format-control format-${a.id}`, "data-format": a.id,
+      title: a.label + (a.shortcut ? ` (Ctrl/Cmd+${a.id === "bold" ? "B" : "I"})` : ""), "aria-label": a.label },
+    a.mark ? h("span", { "aria-hidden": "true" }, a.mark) : icon(a.icon)));
+    if (a.id === "italic") controls.push(h("select", { class: "format-heading", "aria-label": "Heading style", title: "Heading style",
+      onchange: (e) => { applyFormatting(e.target.value); e.target.value = ""; } },
+    h("option", { value: "" }, "Heading"), h("option", { value: "paragraph" }, "Paragraph"),
+    h("option", { value: "h1" }, "Heading 1"), h("option", { value: "h2" }, "Heading 2"), h("option", { value: "h3" }, "Heading 3")));
+  }
+  tools.prepend(...controls, h("span", { class: "format-separator", role: "separator", "aria-orientation": "vertical" }));
+  tools.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+  tools.addEventListener("click", (e) => { const b = e.target.closest("[data-format]"); if (b) applyFormatting(b.dataset.format); });
+  const items = () => [...tools.querySelectorAll("button, select")].filter((b) => !b.disabled && !b.hidden);
+  const activate = (item) => { for (const b of items()) b.tabIndex = b === item ? 0 : -1; };
+  activate(items()[0]);
+  tools.addEventListener("focusin", (e) => { if (e.target.matches("button, select")) activate(e.target); });
+  tools.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.matches("select") && ["Home", "End"].includes(e.key)) return;
+    const list = items(), i = list.indexOf(e.target);
+    if (i < 0) return;
+    e.preventDefault();
+    const next = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length;
+    activate(list[next]); list[next].focus();
+  });
+}
+
+function applyFormatting(action) {
+  const f = app.file;
+  if (!f?.editor || f.kind !== "md" || app.mode !== "edit" || !canWrite()) return;
+  if (!formatEditor(f.editor, action)) toast("Move the cursor into note text outside properties and the navigation box.", "info");
 }
 
 // ---- the Insert menu ----
@@ -5925,6 +5967,7 @@ function start() {
     if (i >= 0) setMode(i ? "edit" : "read");
   });
   $("#save-btn").addEventListener("click", save);
+  setupFormattingTools();
   $("#insert-btn").addEventListener("click", () => { if (app.file) openInsertMenu(app.file); });
   const imageInput = $("#image-input");
   imageInput.accept = `${IMAGE_ACCEPT},${MEDIA_ACCEPT}`;

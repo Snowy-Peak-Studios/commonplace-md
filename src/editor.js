@@ -10,6 +10,7 @@ import {
 } from "../vendor/vendor.js";
 import { findNavBlock, parseWikilink } from "./vault.js";
 import { icon } from "./icons.js";
+import { formattingChange, FORMAT_ACTIONS } from "./formatting.js";
 
 class NavWidget extends WidgetType {
   eq() { return true; }
@@ -198,6 +199,9 @@ export function createEditor(parent, text, { onChange, resolve, isMarkdown = tru
     state: EditorState.create({
       doc: text,
       extensions: [
+        isMarkdown && !readOnly ? keymap.of(FORMAT_ACTIONS.filter((a) => a.shortcut).map((a) => ({
+          key: a.shortcut, run: (view) => { formatEditor(view, a.id); return true; },
+        }))) : [],
         baseExtensions(),
         isMarkdown ? [yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }), linkMarks(resolve)] : [],
         !isMarkdown && language ? [language.extension, EditorView.contentAttributes.of({ spellcheck: "false", autocapitalize: "off" })] : [],
@@ -209,6 +213,18 @@ export function createEditor(parent, text, { onChange, resolve, isMarkdown = tru
       ],
     }),
   });
+}
+
+/** Format the selection through CodeMirror's normal history and navigation guards. */
+export function formatEditor(view, action) {
+  if (!view || view.state.readOnly) return false;
+  const { from, to } = view.state.selection.main;
+  const c = formattingChange(view.state.doc.toString(), from, to, action, { vault: !!view.state.field(navField, false) });
+  if (!c) return false;
+  if (c.insert === view.state.sliceDoc(c.from, c.to)) { view.focus(); return true; }
+  view.dispatch({ changes: { from: c.from, to: c.to, insert: c.insert }, selection: { anchor: c.anchor, head: c.head }, scrollIntoView: true, userEvent: "input.format" });
+  view.focus();
+  return true;
 }
 
 /** The compact comment field uses the note editor's people picker. */

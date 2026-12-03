@@ -63,11 +63,6 @@
       <button id="back-btn" class="icon-btn" data-icon="back" hidden title="Back" aria-label="Back"></button>
       <button id="up-btn" class="icon-btn" data-icon="up" hidden title="Up" aria-label="Up"></button>
       <div id="title" class="title"></div>
-      <div id="edit-tools" class="edit-tools" hidden role="group" aria-label="Add to the note">
-        <button id="insert-btn" class="btn ghost" data-icon="plus" title="Insert Markdown or an app block at the cursor" aria-haspopup="dialog"><span class="label">Insert</span></button>
-        <button id="image-btn" class="btn ghost" title="Add an image, audio or video at the cursor"><span class="label">Add media</span></button>
-        <input id="image-input" type="file" hidden aria-label="Choose an image, audio or video">
-      </div>
       <div class="bar-actions">
         <button id="inbox-btn" class="btn ghost" data-icon="inbox" hidden title="Inbox"><span class="label">Inbox</span></button>
         <div id="mode" class="seg" hidden role="group" aria-label="Mode">
@@ -87,6 +82,11 @@
         </details>
       </div>
     </header>
+    <div id="edit-tools" class="edit-tools" hidden role="toolbar" aria-label="Markdown formatting and insert">
+      <button id="insert-btn" class="btn ghost" data-icon="plus" title="Insert Markdown or an app block at the cursor" aria-haspopup="dialog"><span class="label">Insert</span></button>
+      <button id="image-btn" class="btn ghost" title="Add an image, audio or video at the cursor"><span class="label">Add media</span></button>
+      <input id="image-input" type="file" hidden aria-label="Choose an image, audio or video">
+    </div>
     <div id="nudge" class="nudge" hidden role="status">
       <span data-icon="history">There are newer notes on GitHub than the ones you have open.</span>
       <button id="nudge-reload" class="btn small" data-icon="reload">Reload</button>

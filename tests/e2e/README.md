@@ -120,3 +120,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Combining save conflicts
 
 `node save-conflicts.mjs <screenshots-folder>` uses fictional notes and intercepts every GitHub request. `BASE` defaults to port 8784. It checks automatic saves of disjoint lines and front-matter fields, real-clash preview/save and cancellation, immutable originals for restored drafts, missing-original fallback, bounded repeated remote saves, typing during an accepted retry and offline queue fallback. Desktop/phone light/dark screenshots show the overlap review. No real repository is changed.
+
+## Markdown formatting toolbar
+
+`node formatting.mjs <screenshots-folder>` uses fictional local notes and refuses external requests. It checks selection/caret formatting, line transforms, independent undo/redo, keyboard shortcuts and toolbar focus, property/navigation protection, read-only editors, Read-mode hiding and desktop/phone/narrow light/dark layouts. `BASE` defaults to port 8833.

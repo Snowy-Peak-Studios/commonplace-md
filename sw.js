@@ -50,6 +50,7 @@ const SHELL = [
   "src/blocks/top-tasks.js",
   "src/csv.js",
   "src/editor.js",
+  "src/formatting.js",
   "src/github.js",
   "src/icons.js",
   "src/inbox-overview-view.js",

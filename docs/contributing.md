@@ -52,6 +52,7 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 | `src/markdown.js` | The Markdown preview (markdown-it with wikilinks, embeds, callouts, checkboxes, Mermaid placeholders) |
 | `src/blocks/` | The app's blocks (board, top tasks, sprint charts, …), one module each: placeholder, Insert entries and drawing, and its own stylesheet beside it (`board.css` beside `board.js`). `index.js` lists them |
 | `src/bases.js` | Bases: the `.base` file, its filter and formula expressions, a table view's rows, sort and groups |
+| `src/formatting.js` | Pure selection-aware Markdown replacements for the formatting toolbar, with property/navigation guards |
 | `src/inserts.js` | The editor's Insert menu: its Markdown and block entries, their preview samples, and where each goes in the note |
 | `src/editor.js` | CodeMirror setup: the protected navigation box, link marks, the merge view, colours for code and other text files |
 | `src/csv.js` | CSV and TSV parsing and writing |

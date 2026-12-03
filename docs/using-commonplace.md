@@ -84,8 +84,9 @@ Each block's options, with examples: the [block reference](blocks.md).
 - **Tags and stars:** a note's `tags` show as chips, and a ` ```rating ` block shows 0 to 5 stars (the note's `rating`) to press in Read mode; a note without the block shows no stars. **Find**, beside New note in the file list, filters the vault's notes by tags and by at least N stars, the best rated first; the filter is in the address, so it can be linked.
 - **Markdown:**
   - Read and Edit modes. On a wide screen, Edit shows the preview beside the editor (CodeMirror 6).
+  - In Edit, the formatting row above the note applies bold, italic, headings, lists, checklists, quotes, code and web links to selected text or the cursor. Ctrl/Cmd+B and Ctrl/Cmd+I work in the editor; Undo restores the previous text. Insert and Add media stay beside these controls. Properties and generated navigation remain protected.
   - `[[Wikilinks]]` work, with headings and aliases. A bare name finds the page in any folder.
-  - `![[image.png]]` embeds show, and so do callouts and the front matter as properties. In **Edit**, paste or drop an image, or use **Add media** in the top bar on a phone. `![[lesson.mp3]]` or `![[clip.mp4]]` shows a small player for audio or video kept in Attachments: play and pause, 5 seconds back and on, the speed and Repeat.
+  - `![[image.png]]` embeds show, and so do callouts and the front matter as properties. In **Edit**, paste or drop an image, or use **Add media** in the editing row on a phone. `![[lesson.mp3]]` or `![[clip.mp4]]` shows a small player for audio or video kept in Attachments: play and pause, 5 seconds back and on, the speed and Repeat.
   - `@login` mentions a person (typing `@` offers everyone with an inbox).
   - `![[Page]]` and `![[Page#Heading]]` show that page, or that heading's section, inside the note.
   - Checkboxes can be ticked in Read mode.

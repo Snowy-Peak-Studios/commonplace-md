@@ -21,6 +21,12 @@
   .bar .btn.ghost { width: 30px; padding: 0; }
   .bar .icon-btn { width: 30px; }
   .bar-actions { gap: 2px; }
+  .edit-tools { padding: 5px 8px; gap: 2px; }
+  .edit-tools .format-control, .edit-tools .btn { min-height: 44px; }
+  .edit-tools .format-control { width: 44px; }
+  .edit-tools .format-heading { height: 44px; width: 100px; }
+  .edit-tools .format-separator { display: none; }
+
   .seg button { padding: 0 7px; }
   .save { min-width: 0; padding: 0 12px; }
   .save .label { display: inline; }
