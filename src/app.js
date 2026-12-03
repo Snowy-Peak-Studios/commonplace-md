@@ -1075,7 +1075,7 @@ function onTextChanged(text, changes) {
 }
 
 /**
- * The chooser (**Add media** in the top bar), the clipboard and an editor drop all go through the same action,
+ * The chooser (**Add media** in the editing row), the clipboard and an editor drop all go through the same action,
  * for an image, an audio or a video file. Here: the paste and the drop on the editor.
  */
 function setupImageTools(f) {

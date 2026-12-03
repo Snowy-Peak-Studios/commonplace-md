@@ -41,4 +41,4 @@ Keep the recording in **Attachments** and put only its link in the note, as for 
 - **Repeat** plays it again and again until you press it once more.
 - **Download** keeps a copy on your device.
 
-Starting one recording pauses any other on the page. `![[lesson.mp3|Lesson 3]]` shows *Lesson 3* as its name. If your browser can't play a file (some browsers have no `.mov` or `.flac`), the player says so, and **Download** still works. In **Edit**, paste or drop the file, or press **Add media** in the top bar: it goes into **Attachments**, up to 25 MiB.
+Starting one recording pauses any other on the page. `![[lesson.mp3|Lesson 3]]` shows *Lesson 3* as its name. If your browser can't play a file (some browsers have no `.mov` or `.flac`), the player says so, and **Download** still works. In **Edit**, paste or drop the file, or press **Add media** in the editing row: it goes into **Attachments**, up to 25 MiB.
