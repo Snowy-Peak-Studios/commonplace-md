@@ -33,6 +33,7 @@ import { aiTimeSamples, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
+import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled } from "./fonts.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 
 // ================================================================
@@ -72,6 +73,17 @@ const TO_DEV = "commonplace:to-dev";
 function switchVersion(dev) {
   store.set("version", dev ? "dev" : "main");
   if (dev !== DEV_BUILD) location.assign(versionHref(dev));
+}
+
+// ---- the fonts notes are read and edited in: this device's choice (Settings › This device › Fonts) ----
+
+const fontPrefs = () => upgradeFonts(store.get("fonts"));
+/** Puts this device's fonts on the page (tokens.css --read-font and --edit-font); a note's text never changes. */
+function applyFonts(prefs = fontPrefs()) {
+  const root = document.documentElement.style;
+  root.setProperty("--read-font", fontStack(prefs.read));
+  root.setProperty("--edit-font", fontStack(prefs.edit));
+  app.file?.editor?.requestMeasure?.();
 }
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2514,6 +2526,66 @@ function overviewSettings() {
       prefs.enabled && prefs.repo ? h("a", { class: "btn small", href: hrefFor({ id: prefs.repo }, prefs.path) }, "Open overview") : null));
 }
 
+// ---- Settings › This device › Fonts ----
+
+/** Fonts many devices have, offered while typing a font of your own; any installed font's name works. */
+const COMMON_FONTS = ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Garamond", "Georgia", "Helvetica",
+  "Palatino Linotype", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
+let fontCanvas = null;
+const fontFound = (name) => fontInstalled(name, (fontCanvas ||= document.createElement("canvas")).getContext("2d"));
+
+/** The reading and editing fonts, each with its own choice, a font of your own, and a sample in that font. */
+function fontSettings() {
+  let prefs = fontPrefs();
+  const VIEWS = [
+    { view: "read", label: "Reading", sample: () => h("div", { class: "font-sample preview" },
+      h("p", {}, h("strong", {}, "Notes for the week"), ": the quick brown fox jumps over the lazy dog. ",
+        h("em", {}, "Italic"), ", ", h("code", {}, "code"), " and 0123456789.")) },
+    { view: "edit", label: "Editing", sample: () => h("div", { class: "font-sample font-sample-edit" },
+      "## Notes for the week\nThe quick brown fox jumps over the lazy dog. **Bold**, *italic*, `code`, 0123456789.") },
+  ];
+  const rows = VIEWS.map(({ view, label, sample: makeSample }) => {
+    const now = prefs[view];
+    const select = h("select", { class: "input", "aria-label": `${label} font` },
+      ...FONT_CHOICES.map((c) => h("option", { value: c.id, selected: c.id === now.choice }, c.label)));
+    const custom = h("input", { class: "input font-custom", type: "text", value: now.custom, list: "font-names",
+      placeholder: "Font name, as installed", autocomplete: "off", spellcheck: "false", "aria-label": `${label}: the name of a font on this device`,
+      hidden: now.choice !== "custom" });
+    const sample = makeSample();
+    const hint = h("small", { class: "hint font-found", "aria-live": "polite" });
+    const show = () => {
+      const typed = custom.value.trim();
+      const pick = select.value === "custom" ? { choice: "custom", custom: typed } : { choice: select.value, custom: "" };
+      sample.style.fontFamily = fontStack(pick);
+      hint.classList.remove("bad");
+      if (select.value !== "custom") { hint.textContent = ""; hint.hidden = true; return; }
+      hint.hidden = false;
+      if (!typed) hint.textContent = "Type the name of a font installed on this device. Until then, the app's default font shows.";
+      else if (fontFound(typed)) hint.textContent = `${typed} is on this device.`;
+      else { hint.textContent = `${typed} isn't on this device, so the app's default font shows instead.`; hint.classList.add("bad"); }
+    };
+    const save = () => {
+      const value = select.value === "custom" ? { choice: "custom", custom: custom.value } : { choice: select.value, custom: custom.value };
+      const next = upgradeFonts({ ...prefs, [view]: value });
+      if (!store.set("fonts", next)) { toast("Can't keep this setting in this browser.", "error"); return; }
+      prefs = next;
+      applyFonts(prefs);
+    };
+    select.addEventListener("change", () => {
+      custom.hidden = select.value !== "custom";
+      if (!custom.hidden && !custom.value.trim()) custom.focus();
+      save(); show();
+    });
+    const typed = debounce(() => { save(); show(); }, 250);
+    custom.addEventListener("input", () => { show(); typed(); });
+    show();
+    return h("div", { class: "font-view" }, h("div", { class: "font-view-head" }, h("b", {}, label), select, custom), sample, hint);
+  });
+  return h("div", { class: "field font-setting" }, h("span", {}, "Fonts"), ...rows,
+    h("datalist", { id: "font-names" }, ...COMMON_FONTS.map((n) => h("option", { value: n }))),
+    h("small", { class: "hint" }, "Kept on this device only. Your notes don't change: only how they look here."));
+}
+
 async function openOverviewSetup() {
   const mod = await loadOverviewModule();
   return mod.showOverviewSetup({ h, fill, modal, preferences: overviewPrefs, repos: () => app.repos, login: loginFor,
@@ -2577,6 +2649,7 @@ async function openOverviewSetup() {
 }
 
 window.addEventListener("storage", (event) => {
+  if (event.key === "commonplace:fonts") applyFonts();
   if (["commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) { app.token = store.get("token", ""); gh = client(app.token, tokenMap()); }
   if (["commonplace:inboxOverview", "commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) {
     if (!overviewPrefs().enabled) store.remove("inboxOverviewSourceSettings");
@@ -5726,6 +5799,7 @@ function showSettings(adding = false, tokenOwner = "") {
   const device = h("section", { class: "card" },
     h("h2", {}, icon("history"), "This device"),
     overviewSettings(),
+    fontSettings(),
     waitingBox,
     copyRepos.length ? h("div", { class: "field" }, h("span", {}, "Copies of the vaults"),
       h("small", { class: "hint" }, "Each vault on GitHub is kept on this device too, so it opens with no connection. GitHub keeps the main copy: dropping one here loses nothing."),
@@ -5941,6 +6015,7 @@ function sideLayout() {
 }
 
 function start() {
+  applyFonts();
   fillIcons(document.body);
   renderWho();
   renderRepoPicker();

@@ -40,6 +40,9 @@
   --selection-match: rgba(99, 82, 217, 0.1);
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  /* The fonts a note is read and edited in: Settings › This device › Fonts sets them on <html> (src/fonts.js). */
+  --read-font: var(--font);
+  --edit-font: var(--font);
   --side-w: 280px;
   --bar-h: 52px;
   --radius: 8px;

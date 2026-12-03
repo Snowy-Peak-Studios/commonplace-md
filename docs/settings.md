@@ -23,6 +23,21 @@ A local vault has only Name shown and the fields from Start page down: it has no
 
 Settings live in this browser's storage, so each device has its own. An invite link copies them to another device, and so does a repo's `.commonplace.json` (see [Sharing](collaboration.md#sharing)).
 
+### Fonts
+
+**Settings › This device › Fonts** sets the font a note is read in (**Reading**) and the font it's edited in (**Editing**), each on its own. Both start as the app's default.
+
+| Choice | What it uses |
+|---|---|
+| App default | Inter, else the system's own font |
+| System | The system's own font (Segoe UI, San Francisco, Roboto, …) |
+| Serif | Charter, Iowan Old Style, Palatino, Georgia or another serif font |
+| Easy to read | Atkinson Hyperlegible if it's installed, else Verdana or Tahoma |
+| Monospace | Cascadia Code, SF Mono, Menlo, Consolas or another fixed-width font |
+| A font on this device… | Any font installed on the device, typed by its name (common ones are offered as you type). The app's default stays behind it, so a font that's missing, or missing letters, falls back safely. Settings says whether the font was found. |
+
+The choice is kept in this browser's storage, so each device has its own, and it's not in invite links or .commonplace.json. It changes only how notes look on this device: the note's text is never changed. The rest of the app (the file list, the bars, Settings) keeps its own font.
+
 
 ### Task fields
 
