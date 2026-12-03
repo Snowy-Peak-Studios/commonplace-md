@@ -3,7 +3,7 @@
 import {
   EditorState, EditorView, StateField, keymap, Decoration, ViewPlugin, WidgetType, MatchDecorator,
   drawSelection, highlightActiveLine, placeholder, defaultKeymap, history, historyKeymap, indentWithTab,
-  searchKeymap, highlightSelectionMatches, autocompletion, syntaxHighlighting, HighlightStyle, markdown, markdownLanguage,
+  searchKeymap, highlightSelectionMatches, autocompletion, syntaxHighlighting, syntaxTree, HighlightStyle, markdown, markdownLanguage,
   MergeView, tags as t, yamlFrontmatter, yamlLanguage, StreamLanguage, jsonLanguage, javascriptLanguage,
   typescriptLanguage, jsxLanguage, tsxLanguage, cssLanguage, htmlLanguage, xmlLanguage, pythonLanguage, shell, toml,
   properties, powerShell, standardSQL, diff, go, rust, lua, ruby, dockerFile, c, cpp, java, csharp, kotlin,
@@ -71,13 +71,85 @@ function linkMarks(resolve) {
   }), { decorations: (v) => v.decorations });
 }
 
+// ---- bold and italic that stay steady while you type (steadyEmphasis) ----
+
+/** The class each kind of run gets (editor.css). Bold and italic are drawn here, not by the highlight style below. */
+const EMPHASIS = { StrongEmphasis: "cm-strong", Emphasis: "cm-em" };
+const DELIMITER = Decoration.mark({ class: "cm-emphasis-mark" });
+
+/** The bold and italic runs of a Markdown document between from and to: { from, to, cls }, delimiters included. */
+export function emphasisRuns(state, from = 0, to = state.doc.length) {
+  const runs = [];
+  syntaxTree(state).iterate({ from, to, enter: (n) => {
+    const cls = EMPHASIS[n.name];
+    if (cls) runs.push({ from: n.from, to: n.to, cls });
+  } });
+  return runs;
+}
+
+/** The delimiter a run starts and still ends with (`__`, `**`, `_`, `*`, up to three), or "" when they don't match. */
+function runMarker(doc, from, to) {
+  const ch = doc.sliceString(from, from + 1);
+  if (ch !== "*" && ch !== "_") return "";
+  let n = 1;
+  while (n < 3 && doc.sliceString(from + n, from + n + 1) === ch) n++;
+  const mark = ch.repeat(n);
+  return to - from > 2 * mark.length && doc.sliceString(to - mark.length, to) === mark ? mark : "";
+}
+
+/**
+ * The runs to keep drawing although the parser just dropped them: the caret is inside, the same delimiters are still
+ * at both ends, and the text between them now starts or ends with a space. That's how `__a word__` looks for a
+ * moment while the next word is typed (`__a word __`): Markdown doesn't count it, so the run would be unwrapped and
+ * wrapped again a key later. The browser drops its spelling and grammar marks whenever that happens, so they never
+ * showed while you typed in bold or italic text.
+ */
+export function steadyRuns(previous, state, fresh) {
+  const head = state.selection.main.head;
+  return previous.filter((r) => {
+    if (head <= r.from || head >= r.to) return false;
+    if (fresh.some((f) => f.cls === r.cls && f.from < r.to && f.to > r.from)) return false;
+    const mark = runMarker(state.doc, r.from, r.to);
+    if (!mark) return false;
+    const inner = state.doc.sliceString(r.from + mark.length, r.to - mark.length);
+    return /^\s|\s$/.test(inner) && !/\n\s*\n/.test(inner);
+  });
+}
+
+/**
+ * Draws bold and italic from the syntax tree, keeping a run steady while you type at its edge (steadyRuns). Each run's
+ * delimiters get a span of their own too, so the words' text never shares a node with them: when the delimiters lose
+ * their colour for a moment, only their own span changes, and the words keep their marks.
+ */
+const steadyEmphasis = ViewPlugin.fromClass(class {
+  constructor(view) { this.runs = []; this.draw(view, []); }
+  update(u) {
+    if (!u.docChanged && !u.viewportChanged && !u.selectionSet && syntaxTree(u.startState) === syntaxTree(u.state)) return;
+    const previous = u.docChanged
+      ? this.runs.map((r) => ({ ...r, from: u.changes.mapPos(r.from, 1), to: u.changes.mapPos(r.to, -1) })).filter((r) => r.to > r.from)
+      : this.runs;
+    this.draw(u.view, previous);
+  }
+  draw(view, previous) {
+    const seen = new Set();
+    const fresh = view.visibleRanges.flatMap(({ from, to }) => emphasisRuns(view.state, from, to))
+      .filter((r) => { const k = `${r.from}:${r.to}:${r.cls}`; return seen.has(k) ? false : (seen.add(k), true); });
+    this.runs = [...fresh, ...steadyRuns(previous, view.state, fresh)];
+    const marks = [];
+    for (const r of this.runs) {
+      marks.push(Decoration.mark({ class: r.cls }).range(r.from, r.to));
+      const mark = runMarker(view.state.doc, r.from, r.to);
+      if (mark) marks.push(DELIMITER.range(r.from, r.from + mark.length), DELIMITER.range(r.to - mark.length, r.to));
+    }
+    this.decorations = Decoration.set(marks, true);
+  }
+}, { decorations: (v) => v.decorations });
+
 const highlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: "1.45em", fontWeight: "700" },
   { tag: t.heading2, fontSize: "1.25em", fontWeight: "700" },
   { tag: t.heading3, fontSize: "1.1em", fontWeight: "700" },
   { tag: [t.heading4, t.heading5, t.heading6], fontWeight: "700" },
-  { tag: t.strong, fontWeight: "700" },
-  { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strikethrough, textDecoration: "line-through" },
   { tag: [t.link, t.url], color: "var(--accent)" },
   { tag: t.monospace, fontFamily: "var(--mono)", color: "var(--code)" },
@@ -203,7 +275,7 @@ export function createEditor(parent, text, { onChange, resolve, isMarkdown = tru
           key: a.shortcut, run: (view) => { formatEditor(view, a.id); return true; },
         }))) : [],
         baseExtensions(),
-        isMarkdown ? [yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }), linkMarks(resolve)] : [],
+        isMarkdown ? [yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }), linkMarks(resolve), steadyEmphasis] : [],
         !isMarkdown && language ? [language.extension, EditorView.contentAttributes.of({ spellcheck: "false", autocapitalize: "off" })] : [],
         vault ? protectNavBox : [],
         isMarkdown && people && !readOnly ? mentionPicker(people) : [],
