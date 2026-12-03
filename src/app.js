@@ -86,6 +86,16 @@ function applyFonts(prefs = fontPrefs()) {
   app.file?.editor?.requestMeasure?.();
 }
 
+// ---- how wide a note is on this device (Settings › This device › Note width) ----
+
+/** "full": a note uses the whole width beside the side list (the default); "column": the old column in the middle. */
+const noteWidth = () => (store.get("noteWidth", "full") === "column" ? "column" : "full");
+/** Puts this device's note width on the page (document.css: html.note-column keeps the middle column). */
+function applyNoteWidth(width = noteWidth()) {
+  document.documentElement.classList.toggle("note-column", width === "column");
+  app.file?.editor?.requestMeasure?.();
+}
+
 const $ = (sel, root = document) => root.querySelector(sel);
 
 function h(tag, attrs = {}, ...children) {
@@ -2586,6 +2596,27 @@ function fontSettings() {
     h("small", { class: "hint" }, "Kept on this device only. Your notes don't change: only how they look here."));
 }
 
+/** Whole width or the middle column, for every note, text file and base file on this device. */
+function noteWidthSettings() {
+  const CHOICES = [["full", "Whole width"], ["column", "Middle column"]];
+  const hint = h("small", { class: "hint" });
+  const buttons = CHOICES.map(([value, label]) => h("button", { type: "button", "data-width": value }, label));
+  const show = (now) => {
+    for (const b of buttons) { const on = b.dataset.width === now; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    hint.textContent = now === "full"
+      ? "A note uses all the room beside the file list. Kept on this device only."
+      : "A note stays in a column in the middle, with shorter lines. Kept on this device only.";
+  };
+  for (const b of buttons) b.addEventListener("click", () => {
+    if (!store.set("noteWidth", b.dataset.width)) { toast("Can't keep this setting in this browser.", "error"); return; }
+    applyNoteWidth(b.dataset.width);
+    show(b.dataset.width);
+  });
+  show(noteWidth());
+  return h("div", { class: "field note-width-setting" }, h("span", {}, "Note width"),
+    h("div", { class: "seg note-width-pick", role: "group", "aria-label": "Note width" }, ...buttons), hint);
+}
+
 async function openOverviewSetup() {
   const mod = await loadOverviewModule();
   return mod.showOverviewSetup({ h, fill, modal, preferences: overviewPrefs, repos: () => app.repos, login: loginFor,
@@ -2650,6 +2681,7 @@ async function openOverviewSetup() {
 
 window.addEventListener("storage", (event) => {
   if (event.key === "commonplace:fonts") applyFonts();
+  if (event.key === "commonplace:noteWidth") applyNoteWidth();
   if (["commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) { app.token = store.get("token", ""); gh = client(app.token, tokenMap()); }
   if (["commonplace:inboxOverview", "commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) {
     if (!overviewPrefs().enabled) store.remove("inboxOverviewSourceSettings");
@@ -5799,6 +5831,7 @@ function showSettings(adding = false, tokenOwner = "") {
   const device = h("section", { class: "card" },
     h("h2", {}, icon("history"), "This device"),
     overviewSettings(),
+    noteWidthSettings(),
     fontSettings(),
     waitingBox,
     copyRepos.length ? h("div", { class: "field" }, h("span", {}, "Copies of the vaults"),
@@ -6016,6 +6049,7 @@ function sideLayout() {
 
 function start() {
   applyFonts();
+  applyNoteWidth();
   fillIcons(document.body);
   renderWho();
   renderRepoPicker();

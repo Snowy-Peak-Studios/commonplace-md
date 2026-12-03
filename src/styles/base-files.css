@@ -1,5 +1,5 @@
 /* ================================================================
    Base views: .base tables, with their views as tabs
    ================================================================ */
-.doc.kind-base { max-width: 1400px; }
+.note-column .doc.kind-base { max-width: 1400px; }
 .panes > * { min-width: 0; }

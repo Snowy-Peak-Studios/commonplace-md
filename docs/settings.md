@@ -23,6 +23,10 @@ A local vault has only Name shown and the fields from Start page down: it has no
 
 Settings live in this browser's storage, so each device has its own. An invite link copies them to another device, and so does a repo's `.commonplace.json` (see [Sharing](collaboration.md#sharing)).
 
+### Note width
+
+**Settings › This device › Note width** sets how wide a note is on a computer: **Whole width** (the default) uses all the room beside the file list, in Read and in Edit, for notes, text files and base files; **Middle column** keeps a note in a column in the middle, with shorter lines (760 px; text files 900 px, base files 1400 px, Edit with the preview beside it 1500 px). On a phone a note always uses the whole width. The choice is kept in this browser's storage, so each device has its own.
+
 ### Fonts
 
 **Settings › This device › Fonts** sets the font a note is read in (**Reading**) and the font it's edited in (**Editing**), each on its own. Both start as the app's default.

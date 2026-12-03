@@ -1,14 +1,17 @@
 /* ================================================================
    A document
    ================================================================ */
-.doc { max-width: 760px; margin: 0 auto; padding: 8px 32px 120px; }
-.doc.kind-csv { max-width: none; padding-left: 24px; padding-right: 24px; }
-.doc.kind-text { max-width: 900px; }
+/* A note uses the whole width beside the side list; Settings › This device › Note width › Middle column
+   (html.note-column, set by applyNoteWidth in src/app.js) keeps the old widths below. */
+.doc { max-width: none; margin: 0 auto; padding: 8px 32px 120px; }
+.note-column .doc { max-width: 760px; }
+.doc.kind-csv, .note-column .doc.kind-csv { max-width: none; padding-left: 24px; padding-right: 24px; }
+.note-column .doc.kind-text { max-width: 900px; }
 .editor-pane { display: none; }
 .doc.editing .editor-pane { display: block; }
 .doc.editing .preview, .doc.editing .table-pane { display: none; }
 @media (min-width: 1180px) {
-  .doc.kind-md.editing { max-width: 1500px; }
+  .note-column .doc.kind-md.editing { max-width: 1500px; }
   .doc.kind-md.editing .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
   .doc.kind-md.editing .preview { display: block; padding-left: 40px; border-left: 1px solid var(--line); }
 }
@@ -45,7 +48,8 @@
 .empty .big { width: 44px; height: 44px; color: var(--muted); stroke-width: 1.5; margin-bottom: 10px; }
 .empty h2 { font-size: 18px; margin: 0 0 6px; color: var(--text); }
 .empty p { margin: 0 0 18px; }
-.skeleton { max-width: 760px; margin: 0 auto; padding: 40px 32px; }
+.skeleton { margin: 0 auto; padding: 40px 32px; }
+.note-column .skeleton { max-width: 760px; }
 .sk { height: 13px; border-radius: 6px; background: var(--bg-soft); margin: 14px 0; animation: pulse 1.3s ease-in-out infinite; }
 .sk.h { height: 28px; width: 45%; margin-bottom: 28px; }
 .sk:nth-child(3) { width: 92%; }
