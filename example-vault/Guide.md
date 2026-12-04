@@ -121,3 +121,7 @@ flowchart LR
 ## The navigation box
 
 The box at the top of this page, between `%% nav: ... %%` and `%% /nav %%`, is made by a script you run yourself (any script that writes that block will do). With the repo's **Vault rules** setting on, the app shows it folded and won't let you edit it, so the script stays in charge of it.
+
+## Moving between pages
+
+Use Back and Forward in the top bar to retrace the pages you opened. Forward is disabled at the newest page; opening a new page after going back starts a new path. Up opens the parent page. The buttons work with Tab and Enter on a keyboard and by touch on a phone.

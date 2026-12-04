@@ -137,3 +137,6 @@
 .menu button:hover { background: var(--bg-hover); }
 
 main { flex: 1; overflow: auto; min-height: 0; scroll-padding-top: 16px; }
+
+/* Reuse the navigation arrow, pointing towards the forward history. */
+#forward-btn .icon { transform: rotate(180deg); }

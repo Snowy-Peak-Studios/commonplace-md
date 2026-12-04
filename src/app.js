@@ -761,21 +761,28 @@ function renderHeader() {
  * browser's own `history.length` can't tell this app's pages from other sites', or back from forward.
  */
 let navDepth = 0;
+let navTop = 0;
 let navSeen = false;
 function trackHistory() {
   const n = history.state?.navDepth;
-  if (Number.isInteger(n) && n >= 0) navDepth = n;
-  else {
+  if (Number.isInteger(n) && n >= 0) {
+    navDepth = n;
+    // Only the current entry's saved bound is needed after reload. Older entries may describe a discarded branch.
+    if (!navSeen) navTop = Number.isInteger(history.state?.navTop) ? Math.max(n, history.state.navTop) : n;
+    else navTop = Math.max(navTop, n);
+  } else {
     navDepth = navSeen ? navDepth + 1 : 0;
-    try { history.replaceState({ ...(history.state ?? {}), navDepth }, ""); } catch { /* Back just stays hidden */ }
+    navTop = navDepth; // a new page discards the browser's forward branch
   }
+  try { history.replaceState({ ...(history.state ?? {}), navDepth, navTop }, ""); } catch { /* navigation still works for the entries known in this view */ }
   navSeen = true;
   $("#back-btn").hidden = navDepth === 0;
+  $("#forward-btn").disabled = navDepth >= navTop;
 }
 
 /** Goes to `href` in place of the current page (no new history entry), keeping its place in the history. */
 function redirect(href) {
-  try { history.replaceState({ ...(history.state ?? {}), navDepth }, "", href); } catch { return void location.replace(href); }
+  try { history.replaceState({ ...(history.state ?? {}), navDepth, navTop }, "", href); } catch { return void location.replace(href); }
   return route();
 }
 
@@ -942,7 +949,7 @@ function restoreNoteRoute(f, depthBefore) {
     if (navDepth > depthBefore) history.back();
     else history.forward();
   } else {
-    try { history.replaceState({ ...(history.state ?? {}), navDepth }, "", hrefFor(f.repo, f.path)); } catch { /* the address stays */ }
+    try { history.replaceState({ ...(history.state ?? {}), navDepth, navTop }, "", hrefFor(f.repo, f.path)); } catch { /* the address stays */ }
   }
   return false;
 }
@@ -6161,6 +6168,7 @@ function start() {
     if (repo) location.hash = hrefFor(repo);
   });
   $("#back-btn").addEventListener("click", goBack);
+  $("#forward-btn").addEventListener("click", () => { if (navDepth < navTop) history.forward(); });
   $("#up-btn").addEventListener("click", () => {
     const up = parentPath(app.file);
     if (up) location.hash = hrefFor(app.file.repo, up);
