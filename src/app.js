@@ -3306,6 +3306,13 @@ function listItemKey(li, fromPath) {
   return `${fromPath}\n${own.textContent.replace(/\s+/g, " ").trim().slice(0, 120)}`;
 }
 
+/** A block with nothing in it but buttons and fold arrows: no text, picture, table or control to fold away. */
+function emptyBlock(block) {
+  const copy = block.cloneNode(true);
+  for (const el of copy.querySelectorAll("button")) el.remove();
+  return !copy.textContent.trim() && !copy.querySelector("img, svg, table, canvas, iframe, video, audio, input, select, textarea");
+}
+
 /**
  * Each list item with subpoints gets an arrow that folds them all away, or shows them again. It only changes
  * the view: the note's text stays as it is. A bullet's arrow takes the bullet's place; a numbered or task
@@ -3328,6 +3335,16 @@ function fillFolds(root, repo, fromPath) {
   // The blocks in src/blocks/ and the note's own parts each fold as one piece.
   const blockSelector = [...BLOCK_CLASSES.map((c) => `.${c}`), ".note-section", ".mermaid-diagram", ".callout", "pre", ".base-view"].join(", ");
   const blocks = [...root.querySelectorAll(blockSelector)].filter((el) => !el.parentElement.closest(blockSelector));
+  // One arrow a section: a block that opens with its own heading (a task's Description, its Comments), or that is all
+  // there is under a heading, folds with that heading's arrow, so it gets none of its own. A block with nothing in it
+  // but buttons (an empty Subtasks) gets none either. A <details> block keeps its arrow: it opens on its own.
+  const quiet = new Set(blocks.filter((block) => block.tagName !== "DETAILS" && emptyBlock(block)));
+  for (const row of headingRows) {
+    const parent = row.heading.parentElement;
+    const own = parent !== root && blocks.includes(parent) && parent.firstElementChild === row.heading ? parent : null;
+    const only = row.hidden.length === 1 && blocks.includes(row.hidden[0]) ? row.hidden[0] : null;
+    for (const block of [own, only]) if (block && block.tagName !== "DETAILS") quiet.add(block);
+  }
   const blockCounts = new Map();
   const blockRows = blocks.map((block) => {
     const type = [...block.classList].sort().join(".") || block.tagName.toLowerCase();
@@ -3362,6 +3379,7 @@ function fillFolds(root, repo, fromPath) {
     row.heading.prepend(buttonFor(row.key, `section ${row.text}`, row.hidden.length, (folded) => row.heading.classList.toggle("folded", folded)));
   }
   for (const row of blockRows) {
+    if (quiet.has(row.block)) continue;
     if (row.block.tagName === "DETAILS" && !folds.has(row.key) && !folds.has(`open:${row.key}`) && !row.block.open) folds.add(row.key);
     const count = [...row.block.children].length;
     row.block.classList.add("has-fold", "fold-block");
