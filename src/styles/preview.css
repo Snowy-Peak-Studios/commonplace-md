@@ -21,6 +21,8 @@
 .preview h3 { font-size: 1.18em; margin: 1.4em 0 0.4em; }
 .preview h4, .preview h5, .preview h6 { font-size: 1em; margin: 1.2em 0 0.3em; }
 .preview h1.inline-title { margin-top: 0.5em; }
+/* A task's title, above its fields */
+.preview h1.task-title { margin: 0.3em 0 0.5em; }
 .preview details.note-section {
   margin-top: 1.6em;
   padding: 0.65em 0.9em;

@@ -1149,6 +1149,18 @@ check(await until(() => document.querySelectorAll(".task-form .tf-grid > .input"
   "a task shows the setup's ten fields as a form");
 check(await page.$eval("#tf-status", (s) => s.value).catch(() => null) === "To Do", "with its status picked");
 check(!(await page.$$eval(".props .prop-key", (k) => k.map((x) => x.textContent))).includes("status"), "and the Properties box leaves out what the form shows");
+// A task page opens with its title, then its fields, the AI estimate and its Properties, closed (C-270).
+const taskTop = await page.evaluate(() => [...document.querySelector(".preview")?.children || []]
+  .slice(0, 4).map((el) => (el.matches("h1.task-title") ? `title:${el.textContent.trim()}` : el.matches(".task-form") ? "form"
+    : el.matches(".ai-time-estimate") ? "estimate" : el.matches("details.props") ? `props:${el.open ? "open" : "closed"}` : el.className || el.tagName)));
+check(taskTop[0] === "title:Invite a friend" && taskTop[1] === "form" && taskTop.slice(2).includes("props:closed")
+  && taskTop.indexOf("estimate") < taskTop.indexOf("props:closed"), "a task page shows its title, its fields, the estimate and closed Properties, in that order: " + taskTop.join(", "));
+check(await page.evaluate(() => [...document.querySelectorAll(".preview > .note-body > p")].some((p) => p.textContent.trim() && p.getBoundingClientRect().top < innerHeight)),
+  "and its description starts on the first screen");
+await page.focus(".preview > details.props > summary");
+await page.keyboard.press("Enter");
+check(await page.$eval(".preview > details.props", (d) => d.open), "Properties open with the keyboard");
+await page.keyboard.press("Enter");
 await shot("8d-task-form");
 await page.setViewport({ width: 375, height: 812 }); // not isMobile: switching it reloads the page
 await wait(300);

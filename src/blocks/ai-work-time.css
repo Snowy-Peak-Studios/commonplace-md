@@ -1,8 +1,10 @@
 /* The ```ai-work-time block, and the estimate beside the task fields. */
 
 /* Derived AI history is read-only, beside task fields and in an explicit chart block. */
-.ai-time-estimate { margin: 12px 0; padding: 12px 0; border-block: 1px solid var(--border); overflow-wrap: anywhere; }
-.ai-time-note { display: block; margin-top: 5px; }
+.ai-time-estimate { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; cursor: help; }
+.ai-time-estimate strong { font-weight: 600; color: var(--text-2); }
+/* What the estimate counts: in its tooltip, and read out by screen readers. */
+.ai-time-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ai-time-chart { margin: 20px 0; overflow-wrap: anywhere; }
 
 .preview .ai-time-groups { list-style: none; padding: 0; display: grid; gap: 16px; }

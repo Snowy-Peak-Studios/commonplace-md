@@ -1381,11 +1381,23 @@ function renderPreview() {
       board.scrollLeft = previousBoards[i] ?? 0;
     }));
   }
+  // A task opens with its title, then its fields, the AI estimate and its Properties, closed until opened.
+  const title = isTask ? taskTitle(body) : null;
   fillFolds(body, f.repo, f.path);
   const aiEstimate = isTask ? aiEstimateField(f, setup) : null;
-  fill(f.dom.preview, form, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo) : "", body);
+  const propsOpen = isTask ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
+  fill(f.dom.preview, title, form, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo, propsOpen) : "", body);
   commentFocus?.focus();
   fitWide(f);
+}
+
+/** Takes a task's title out of its body, to show above its fields: the note's first heading, when it's an h1. */
+function taskTitle(body) {
+  const first = body.querySelector(":scope > :is(h1, h2, h3, h4, h5, h6)");
+  if (first?.tagName !== "H1") return null;
+  first.classList.add("task-title");
+  first.remove();
+  return first;
 }
 
 // AI history stays in this vault and shares the existing task-property cache.
@@ -1397,10 +1409,12 @@ function aiEstimateField(f, setup) {
   if (!samples.length && !setup.fields.some((field) => field.prop === "work_time")) return null;
   const estimate = aiTimeEstimate(samples, noteProps(f.text), setup, f.path);
   if (!estimate) return null;
-  return h("div", { class: "ai-time-estimate", "aria-label": "AI time estimate" },
+  // One small line; what it counts is in its tooltip, and read out after it.
+  const note = "Recorded AI work only, never human time. A guide, not a promised finish time.";
+  return h("div", { class: "ai-time-estimate", "aria-label": "AI time estimate", title: note },
     h("strong", {}, "AI time estimate: "), estimate.reason || `${aiTimeLabel(estimate.mean)} average`,
-    estimate.count ? h("small", { class: "muted" }, ` · ${estimate.count} completed task${estimate.count === 1 ? "" : "s"} · observed ${aiTimeLabel(estimate.min)}–${aiTimeLabel(estimate.max)}${estimate.count === 1 ? " · provisional: one sample" : ""}`) : null,
-    h("small", { class: "muted ai-time-note" }, "Recorded AI work only, never human time. A guide, not a promised finish time."));
+    estimate.count ? ` · ${estimate.count} completed task${estimate.count === 1 ? "" : "s"} · observed ${aiTimeLabel(estimate.min)}–${aiTimeLabel(estimate.max)}${estimate.count === 1 ? " · provisional: one sample" : ""}` : null,
+    h("span", { class: "ai-time-note" }, ` ${note}`));
 }
 
 /** How wide a table or base view may grow on a big screen. */
@@ -3407,7 +3421,8 @@ function fillDiagrams(root) {
 }
 
 /** The front matter as a Properties box; `skip` (lower-case keys) leaves out what a task's form already shows. */
-function propertiesBox(raw, env, skip = null, repo = null) {
+/** The note's properties, folded open or closed: as last left on notes, or `open` when given (a task's start closed). */
+function propertiesBox(raw, env, skip = null, repo = null, open = undefined) {
   let data;
   try { data = yamlLoad(raw); } catch { return h("pre", { class: "props-raw" }, raw); }
   if (!data || typeof data !== "object" || Array.isArray(data)) return h("pre", { class: "props-raw" }, raw);
@@ -3425,9 +3440,9 @@ function propertiesBox(raw, env, skip = null, repo = null) {
       .map((v) => `<span class="prop-val">${md.renderInline(show(v), env)}</span>`).join(""));
     return [h("div", { class: "prop-key" }, key), vals];
   });
-  const box = h("details", { class: "props", open: store.get("propsOpen", true) },
+  const box = h("details", { class: "props", open: open ?? store.get("propsOpen", true) },
     h("summary", {}, icon("chevron"), "Properties"), h("div", { class: "prop-list" }, cells));
-  box.addEventListener("toggle", () => store.set("propsOpen", box.open));
+  if (open === undefined) box.addEventListener("toggle", () => store.set("propsOpen", box.open));
   return box;
 }
 
@@ -4047,7 +4062,7 @@ function onPreviewClick(e) {
 function scrollToHeading(heading) {
   if (!heading || !app.file?.dom) return;
   const want = norm(heading);
-  const el = [...app.file.dom.preview.querySelectorAll(".note-body > [data-heading]")].find((x) => norm(x.dataset.heading) === want);
+  const el = [...app.file.dom.preview.querySelectorAll(":scope > [data-heading], .note-body > [data-heading]")].find((x) => norm(x.dataset.heading) === want);
   el?.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
