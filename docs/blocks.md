@@ -23,6 +23,7 @@ In **Edit**, **Insert** in the editing row beside the formatting controls, lists
 | [sprint-chart](#sprint-chart) | Historical burndown or velocity, with a data table |
 | [sprint](#sprint) | A sprint's progress and tasks |
 | [board](#board) | Task cards in status columns |
+| [delivery-plan](#delivery-plan) | Tasks on a timeline of sprints, one row per epic or area |
 | [ai-work-time](#ai-work-time) | Recorded AI work time grouped as a chart |
 | [base](#base) | Tables with filters, formulas and views |
 | [rating](#rating) | The note's 0 to 5 stars, to press |
@@ -307,6 +308,30 @@ Swimlanes use the configured property names. Assignee lanes keep the saved assig
 A red column border and **Over limit** mean the visible column total exceeds its limit. Counts cover all lanes and count each task once, even when it appears in several area lanes. Filters and Assigned to me reduce the visible total; this is not a repository-wide limit. Nothing blocks moving a card over the limit.
 
 Drag to another lane and/or status column to save both changes in one note commit. On a phone, or with a keyboard, use the card’s lane and status selectors. A move to an area replaces its source area while preserving other areas; moving to No area clears all areas. No assignee, No type and No epic clear that field. Moving to an epic writes the parent link directly to that epic. Cycles, stale fields and save conflicts are refused without applying half a move. Other properties and body text are preserved. Read-only boards show the same lanes and limits without change controls.
+
+## delivery-plan
+
+A delivery plan, like Azure DevOps' Delivery Plans: the sprints are columns on a timeline, oldest first, and each epic (or area) is a row. Each card shows the task's ID, title, status and assignee, and opens the task. The running sprint is marked, with a **Today** line where today falls in it, and each sprint's end is marked as its release.
+
+```delivery-plan
+rows: epic
+sprints: 4
+past: 1
+```
+
+| Option | Values and default |
+| --- | --- |
+| `rows` | `epic` (a row per epic, found by following parent links up; tasks under none go to No epic) or `area` (a task with two areas shows in both rows). Default: `epic`. |
+| `sprints` | How many sprints to show, 1 to 12. Default: 4. |
+| `past` | How many sprints before the running one (or the next one, when none runs) to show, 0 to 12. Default: 1. With no sprint running or planned, the latest sprints show. |
+| `areas` | Comma-separated areas, to show only their tasks. Empty or omitted: any area. |
+| `unplanned` | `yes` adds an Unplanned column of open tasks with no sprint, to plan from. Default: `no`. |
+
+Sprints are the notes in the sprints folder, with `start` and `end` dates ([sprint](#sprint)). A task sits in the sprint its sprint property links to. A task with no sprint but a due date sits in the sprint that holds that day, and its card says so. Epics are rows, not cards. A sprint without a start date isn't on the timeline, and the block says how many tasks are planned in sprints outside the view.
+
+A card is flagged when a task in its `blocked_by` is still open and lands in a later sprint, or isn't planned at all.
+
+To change the plan, drag a card to another sprint in the same row, or pick a sprint in the card's menu (on a phone, or with a keyboard). The new sprint saves in one commit; **No sprint** (or Unplanned) clears it. A task in progress stays in the running sprint: change its status first to plan it elsewhere. A task that changed since the plan was drawn isn't moved. Read-only plans show the same timeline without the menus. Put this block directly in a note, outside embeds, with sprints turned on in the task fields.
 
 ## ai-work-time
 

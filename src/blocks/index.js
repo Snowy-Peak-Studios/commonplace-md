@@ -25,6 +25,7 @@ import newTasks from "./new-tasks.js";
 import inboxOverview from "./inbox-overview.js";
 import sprintChart from "./sprint-chart.js";
 import board from "./board.js";
+import deliveryPlan from "./delivery-plan.js";
 import localOnlyLinks from "./local-only-links.js";
 import occupied from "./occupied.js";
 import aiWorkTime from "./ai-work-time.js";
@@ -41,6 +42,7 @@ export const BLOCKS = [
   inboxOverview,
   sprintChart,
   board,
+  deliveryPlan,
   localOnlyLinks,
   occupied,
   aiWorkTime,

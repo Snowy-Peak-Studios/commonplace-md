@@ -1335,7 +1335,7 @@ const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
   app, md, mirror, h, fill, sanitize, isLocal, shownName, dirName, cleanDir, fullPath, hrefFor, linkEnv, loginFor,
   loadTree, redrawNote, readNotes, readMarker, baseCache, keepBaseCache, chunks, BLOBS_PER_QUERY, IS_SHA,
   notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes,
-  overviewPrefs, loadOverviewModule, reviewSummary, taskBoard, suggestBox, attentionBox,
+  overviewPrefs, loadOverviewModule, reviewSummary, taskBoard, moveTaskSprint, suggestBox, attentionBox,
   baseView, subtasksBox, relationsBox, commitsBox, taskHistoryBox, sprintBox, assetsBox, ratingRow, otherTaskBox, otherSprintBox,
   APP_NAME, toast, canWrite, renderHeader, renderPreview, applyPreviewEdit, fillImages, fillMedia, treeChanged, wroteCommit,
   get gh() { return gh; },
@@ -3874,6 +3874,20 @@ function taskBoard(f, columns, setup, options, index, identity) {
     !options.columns.length && h("p", { class: "board-muted" }, "Columns use the statuses from Task fields."),
     options.limits && h("p", { class: "board-muted" }, "Limits count visible tasks once across all lanes. Over-limit moves are allowed."),
     mine && h("label", { class: "board-mine" }, mine, "Assigned to me"), rows);
+}
+
+/**
+ * Saves one task's sprint from a block (the delivery plan), in one commit, only if its sprint and status are still
+ * what the block drew (`card.sprintRaw`, `card.status`). `edits` come from deliveryMoveEdits in src/vault.js.
+ */
+async function moveTaskSprint(repo, card, edits, control, said) {
+  const setup = taskSetupOf(repo), field = sprintField(setup), status = fieldProp(setup, "status");
+  const [[prop, value] = []] = edits;
+  if (!field || prop !== field.prop) { toast("Sprints are off in this repo's Task fields.", "error"); return false; }
+  const saved = await changeTask(repo, card.path, prop, value, control, { fresh: true, said,
+    allow: (now) => linkName(String(now[prop] ?? "")) === linkName(String(card.sprintRaw ?? "")) && String(now[status] ?? "").trim() === card.status });
+  if (control.isConnected) redrawNote();
+  return saved;
 }
 
 /** Keep both fields in one card action; each field saves independently. */

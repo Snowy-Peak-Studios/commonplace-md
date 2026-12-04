@@ -1996,6 +1996,139 @@ export function boardLaneEdits(card, mode, from, to, setup, notes, resolve) {
   return [[prop, value]];
 }
 
+/** A ```delivery-plan block's options, one per line: rows, sprints, past, areas, unplanned. */
+export function deliveryPlanOptions(src) {
+  const options = { rows: "epic", sprints: 4, past: 1, areas: [], unplanned: false };
+  const seen = new Set();
+  for (const line of String(src ?? "").split(/\r?\n/)) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const m = /^\s*([a-z]+)\s*:\s*(.*?)\s*$/i.exec(line);
+    const key = m?.[1].toLowerCase();
+    if (!m || !["rows", "sprints", "past", "areas", "unplanned"].includes(key)) throw Error("Use rows, sprints, past, areas or unplanned in a delivery-plan block.");
+    if (seen.has(key)) throw Error(`The delivery-plan option ${key} is repeated.`);
+    seen.add(key);
+    const value = m[2];
+    if (key === "rows") {
+      if (!["epic", "area"].includes(value.toLowerCase())) throw Error("Rows must be epic or area.");
+      options.rows = value.toLowerCase();
+    } else if (key === "sprints" || key === "past") {
+      const n = Number(value), [low, high] = key === "sprints" ? [1, 12] : [0, 12];
+      if (!/^\d+$/.test(value) || n < low || n > high) throw Error(key === "sprints" ? "Sprints must be a whole number from 1 to 12." : "Past must be a whole number from 0 to 12.");
+      options[key] = n;
+    } else if (key === "areas") {
+      const areas = new Map();
+      for (const v of value.split(",").map((x) => x.trim()).filter(Boolean)) if (!areas.has(foldName(v))) areas.set(foldName(v), v);
+      options.areas = [...areas.values()];
+    } else {
+      if (!/^(yes|no|show|hide)$/i.test(value)) throw Error("Unplanned must be yes or no.");
+      options.unplanned = /^(yes|show)$/i.test(value);
+    }
+  }
+  return options;
+}
+
+/**
+ * A delivery plan: the sprints in view as columns, oldest first, and one row per epic (or area) with the tasks each
+ * sprint holds. `sprintList` is from `sprints()`. A task is in the sprint its sprint property links to; one with no
+ * sprint but a due date is in the dated sprint that holds that day. A card is flagged when a task in its `blocked_by`
+ * is open and lands in a later sprint (or in none). Epics are rows, not cards. Sprints without a start date are left
+ * out of the timeline; `undated` counts them. `hidden` counts the planned tasks outside the sprints in view.
+ */
+export function deliveryPlan(notes, sprintList, options, setup, { resolve, today }) {
+  const key = Object.fromEntries(["status", "assignee", "area", "type", "part_of", "sprint", "due", "blocked_by"]
+    .map((k) => [k, fieldProp(setup, k)]));
+  const term = (v) => String(v ?? "").trim();
+  const dated = sprintList.filter((s) => s.start)
+    .sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const order = new Map(dated.map((s, i) => [s.path, i]));
+  const byPath = new Map(notes.map((n) => [n.path, n]));
+  const isEpic = (n) => foldName(n?.props[key.type]) === "epic";
+  // Where a task lands: its sprint link, else the dated sprint holding its due day.
+  const lands = (n) => {
+    const target = linkTarget(n.props[key.sprint]);
+    if (target) {
+      const path = resolve?.(target, n.path);
+      const linked = dated.find((s) => s.path === path) ?? dated.find((s) => s.name.toLowerCase() === linkName(target).toLowerCase());
+      if (linked) return { sprint: linked, via: "sprint" };
+      if (sprintList.some((s) => s.path === path)) return { sprint: null, via: "undated" };
+    }
+    const due = isoDay(n.props[key.due]);
+    const holder = due ? dated.find((s) => s.start <= due && (s.end || s.start) >= due) : null;
+    return holder ? { sprint: holder, via: "due", due } : { sprint: null, via: "" };
+  };
+  const anchor = Math.max(0, [dated.findIndex((s) => s.when === "now"), dated.findIndex((s) => s.when === "next")].find((i) => i >= 0) ?? dated.length - 1);
+  const first = Math.max(0, Math.min(anchor - options.past, dated.length - options.sprints));
+  const columns = dated.slice(first, first + options.sprints).map((s) => ({ ...s, release: s.end || "" }));
+  const shown = new Set(columns.map((s) => s.path));
+  if (options.unplanned) columns.push({ path: "", name: "Unplanned", start: "", end: "", goal: "", when: "", release: "" });
+  const areaOf = (n) => {
+    const raw = n.props[key.area];
+    return (Array.isArray(raw) ? raw : term(raw).split(",")).map(linkName).filter(Boolean);
+  };
+  const wanted = options.areas.map(foldName);
+  const epicOf = (n) => {
+    const seen = new Set([n.path]);
+    let from = n.path, target = linkTarget(n.props[key.part_of]);
+    while (target) {
+      const path = resolve?.(target, from), parent = byPath.get(path);
+      if (!parent || seen.has(path)) return "";
+      if (isEpic(parent)) return path;
+      seen.add(path); from = path; target = linkTarget(parent.props[key.part_of]);
+    }
+    return "";
+  };
+  const rows = new Map();
+  const row = (value, label) => {
+    const k = value.toLowerCase();
+    if (!rows.has(k)) rows.set(k, { key: k, label, value, cells: columns.map(() => []) });
+    return rows.get(k);
+  };
+  let hidden = 0;
+  for (const n of notes) {
+    if (isEpic(n)) continue;
+    const area = areaOf(n);
+    if (wanted.length && !area.some((a) => wanted.includes(foldName(a)))) continue;
+    const status = term(n.props[key.status]), done = isDoneStatus(status, setup);
+    const where = lands(n);
+    const column = where.sprint ? (shown.has(where.sprint.path) ? columns.findIndex((c) => c.path === where.sprint.path) : -1)
+      : options.unplanned && !done && where.via !== "undated" ? columns.length - 1 : -1;
+    if (column < 0) { if (where.sprint) hidden++; continue; }
+    const at = where.sprint ? order.get(where.sprint.path) : Infinity;
+    const blockers = [];
+    for (const target of (Array.isArray(n.props[key.blocked_by]) ? n.props[key.blocked_by] : [n.props[key.blocked_by]]).map(linkTarget).filter(Boolean)) {
+      const blocker = byPath.get(resolve?.(target, n.path));
+      if (!blocker || isDoneStatus(blocker.props[key.status], setup)) continue;
+      const there = lands(blocker), when = there.sprint ? order.get(there.sprint.path) : Infinity;
+      if (when > at || (when === Infinity && at !== Infinity)) blockers.push({ path: blocker.path, id: term(blocker.props.id), sprint: there.sprint?.name ?? "" });
+    }
+    const card = { path: n.path, id: term(n.props.id), status, assignee: term(n.props[key.assignee]), done,
+      sprint: where.sprint?.path ?? "", sprintRaw: n.props[key.sprint] ?? "", via: where.via, due: where.due ?? "", blockers };
+    const values = options.rows === "epic" ? [epicOf(n)].filter(Boolean) : area;
+    for (const value of new Map(values.map((v) => [v.toLowerCase(), v])).values()) {
+      const epic = byPath.get(value);
+      row(value, options.rows === "epic" ? [term(epic?.props.id), noteName(value)].filter(Boolean).join(" ") : value).cells[column].push(card);
+    }
+    if (!values.length) row("", options.rows === "epic" ? "No epic" : "No area").cells[column].push(card);
+  }
+  const rank = (c) => (c.done ? 1 : 0);
+  for (const r of rows.values()) for (const cell of r.cells) cell.sort((a, b) => rank(a) - rank(b) || idNum({ props: { id: a.id } }) - idNum({ props: { id: b.id } }) || a.path.localeCompare(b.path));
+  return {
+    columns, hidden, undated: sprintList.length - dated.length, today,
+    rows: [...rows.values()].sort((a, b) => !a.key ? 1 : !b.key ? -1 : a.label.localeCompare(b.label, undefined, { numeric: true })),
+  };
+}
+
+/**
+ * The edit that moves a delivery-plan card to another sprint (`target` a sprint from the plan, or the Unplanned
+ * column, whose path is empty). Work in progress stays in the current sprint: saving it puts it back there anyway.
+ */
+export function deliveryMoveEdits(card, target, setup, current = null) {
+  if ((target?.path ?? "") === card.sprint) return [];
+  if (foldName(card.status) === "in progress" && current && target?.path !== current.path)
+    throw Error(`${card.id || "This task"} is in progress, so it stays in ${current.name}. Change its status first to plan it elsewhere.`);
+  return [[fieldProp(setup, "sprint"), target?.path ? `[[${target.name}]]` : ""]];
+}
+
 /** Tasks waiting for this person's review. A declared reviewer takes precedence over the assignee. */
 export function reviewTasks(notes, setup, identity, statuses = ["Testing"]) {
   const status = fieldProp(setup, "status"), type = fieldProp(setup, "type");

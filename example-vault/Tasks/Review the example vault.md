@@ -7,6 +7,7 @@ reviewer: Your name
 requested_by: Your name
 area: Setup
 priority: Medium
+due: 2026-11-20
 ---
 
 # Review the example vault

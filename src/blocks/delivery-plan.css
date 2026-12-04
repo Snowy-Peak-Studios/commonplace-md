@@ -1,0 +1,112 @@
+/* The ```delivery-plan block: sprints as columns, epics (or areas) as rows. */
+
+.delivery-plan { margin-block: 1rem 1.5rem; min-width: 0; }
+.note-body .delivery-plan > p { margin: .4rem 0 0; }
+.dp-muted, .dp-meta { color: var(--text-2); font-size: .8rem; }
+.dp-scroll { overflow-x: auto; padding-bottom: .4rem; border-radius: .7rem; }
+.dp-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dp-grid {
+  display: grid;
+  grid-template-columns: minmax(9rem, 12rem) repeat(var(--dp-columns), minmax(13rem, 1fr));
+  gap: .5rem;
+  min-width: max-content;
+}
+/* Each row's children sit straight in the grid, so a row lines up with the sprint heads. */
+.dp-row { display: contents; }
+.dp-corner, .dp-row-head {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg);
+  padding: .55rem .5rem;
+  font-size: .85rem;
+  font-weight: 600;
+}
+.dp-corner { color: var(--text-2); align-self: end; }
+.dp-row-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; overflow-wrap: anywhere; border-top: 1px solid var(--line); }
+.dp-sprint {
+  position: relative;
+  display: grid;
+  gap: .15rem;
+  align-content: start;
+  padding: .55rem .65rem;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: .7rem .7rem .3rem .3rem;
+  font-size: .9rem;
+}
+.dp-sprint > a, .dp-sprint > strong { font-weight: 700; }
+.dp-sprint.dp-now { border-color: var(--accent); box-shadow: inset 0 3px 0 var(--accent-fill); }
+.dp-release { color: var(--text-2); font-size: .75rem; }
+.dp-release::before { content: "⚑ "; color: var(--accent); }
+/* Where today falls in the running sprint: a marker on a track under its dates, and a faint line down its cells. */
+.dp-track { position: relative; height: 1.35rem; margin-top: .3rem; border-bottom: 3px solid var(--line-strong); }
+.dp-today { position: absolute; bottom: -3px; width: 3px; height: .9rem; margin-left: -1px; background: var(--accent); border-radius: 2px; }
+.dp-today-label {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  padding: 0 .3rem;
+  font-size: .7rem;
+  font-weight: 600;
+  line-height: 1.1rem;
+  color: var(--accent-text);
+  background: var(--accent-fill);
+  border-radius: .3rem;
+  white-space: nowrap;
+}
+.dp-cell.dp-now { position: relative; }
+.dp-cell.dp-now::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--dp-today, -10px);
+  width: 2px;
+  background: var(--accent-fill);
+  opacity: .55;
+  pointer-events: none;
+}
+.dp-cell.dp-now > .dp-card { position: relative; }
+.dp-cell {
+  min-height: 4.5rem;
+  padding: .4rem;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  min-width: 0;
+}
+.dp-cell.dp-now { border-color: var(--accent-fill); }
+.dp-card {
+  display: grid;
+  gap: .3rem;
+  padding: .55rem;
+  background: var(--bg-raise);
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  overflow-wrap: anywhere;
+}
+.dp-card + .dp-card { margin-top: .4rem; }
+.dp-card[draggable="true"] { cursor: grab; }
+.dp-card > a { font-size: .88rem; font-weight: 600; }
+.dp-card > a > span { display: block; font-weight: 400; }
+.dp-done { opacity: .65; }
+.dp-done > a { text-decoration: line-through; text-decoration-color: var(--text-2); }
+.dp-flagged { border-color: var(--danger); border-left-width: 3px; }
+.note-body .dp-blocked { margin: 0; padding: .2rem .35rem; font-size: .78rem; color: var(--danger); background: var(--danger-soft); border-radius: .3rem; }
+.dp-card select {
+  min-width: 0;
+  min-height: 2rem;
+  width: 100%;
+  font: inherit;
+  font-size: .8rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: .35rem;
+  padding-inline: .3rem;
+}
+@media (max-width: 700px) {
+  .dp-grid { grid-template-columns: minmax(6.5rem, 8rem) repeat(var(--dp-columns), minmax(11.5rem, 1fr)); }
+  .dp-card select { min-height: 2.75rem; font-size: 1rem; }
+}
