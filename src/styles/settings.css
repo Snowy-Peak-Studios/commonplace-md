@@ -154,3 +154,5 @@
 .font-sample.preview p { margin: 0; }
 .font-sample-edit { white-space: pre-wrap; overflow-wrap: break-word; font-size: 15px; line-height: 1.7; }
 @media (max-width: 640px) { .welcome-choices { grid-template-columns: 1fr; } }
+
+.task-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; font-size: 13px; }

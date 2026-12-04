@@ -87,6 +87,7 @@ const SHELL = [
   "src/styles/tokens.css",
   "src/styles/toolbar.css",
   "src/task-history.js",
+  "src/task-pause.js",
   "src/vault.js",
   "vendor/fonts/pixelify-sans-latin-ext.woff2",
   "vendor/fonts/pixelify-sans-latin.woff2",

@@ -29,7 +29,8 @@ import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, reviveDat
 import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView, printNote } from "./print.js";
-import { aiTimeSamples, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
+import { aiTimeSamples, aiTimeEstimate, aiTimeLabel, aiMinutes } from "./ai-time.js";
+import { isPaused, pauseEdits, pausedMinutes, epicPaused } from "./task-pause.js";
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
@@ -1404,7 +1405,8 @@ function renderPreview() {
   fillFolds(body, f.repo, f.path);
   const aiEstimate = isTask ? aiEstimateField(f, setup) : null;
   const propsOpen = isTask ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
-  fill(f.dom.preview, title, form, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo, propsOpen) : "", body);
+  const pauseInfo = isTask && !form ? taskPauseControls(f, setup, props ?? {}) : null;
+  fill(f.dom.preview, title, form, pauseInfo, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo, propsOpen) : "", body);
   commentFocus?.focus();
   fitWide(f);
 }
@@ -1975,6 +1977,7 @@ function sprintBox(f, setup, path = null, opts = {}) {
       h("span", { class: `sprint-when ${me.when}` }, WHEN[me.when]),
       h("span", { class: "st-count" }, dates), start),
     me.goal ? h("p", { class: "sprint-goal" }, h("strong", {}, "Goal: "), me.goal) : null,
+    s.paused ? h("p", { class: "muted sprint-paused" }, `${s.paused} paused ${s.paused === 1 ? "task" : "tasks"} excluded from progress`) : null,
     s.total ? [
       h("div", { class: "st-count sprint-done" }, done),
       h("div", { class: "st-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(s.total), "aria-valuenow": String(s.done),
@@ -2175,7 +2178,67 @@ function taskForm(f, setup) {
     return [h("label", { class: "tf-label", for: id }, field.label, unit), control];
   });
   if (!cells.length) return null;
-  return h("section", { class: "task-form", "aria-label": "Task fields" }, h("div", { class: "tf-grid" }, cells), lists);
+  return h("section", { class: "task-form", "aria-label": "Task fields" }, h("div", { class: "tf-grid" }, cells), taskPauseControls(f, setup, props), lists);
+}
+
+/** Pause is task-field chrome. It records a single note, keeping its assignee and child notes as saved. */
+function taskPauseControls(f, setup, props) {
+  const statusKey = fieldProp(setup, "status"), status = String(props[statusKey] ?? "").trim().toLowerCase();
+  const paused = isPaused(props, statusKey), active = status === "in progress";
+  const children = taskNotes(f.repo, setup).notes ?? [];
+  const tree = app.trees.get(f.repo.id);
+  const derived = !paused && String(props[fieldProp(setup, "type")] ?? "").toLowerCase() === "epic" && epicPaused(
+    [{ path: f.path, props }, ...children.filter(n => n.path !== f.path)], f.path,
+    { statusKey, typeKey: fieldProp(setup, "type"), parentKey: fieldProp(setup, "part_of"), target: linkTarget,
+      resolve: (target, from) => tree.index.resolve(target, from), done: value => isDoneStatus(value, setup) });
+  let total;
+  try { total = pausedMinutes(props); } catch (e) { total = e.message; }
+  const recorded = aiMinutes(props.work_time);
+  if (!paused && !active && !derived && !total && recorded == null) return null;
+  return h("div", { class: "task-pause" },
+    derived ? h("span", { class: "chip task-effective-status" }, "Paused: all open parts are paused") : null,
+    derived ? h("small", { class: "muted" }, "Resume a part to restart that work; this epic keeps its own saved status.") : null,
+    canWrite(f.repo) && (paused || active) ? h("button", { class: "btn small task-pause-action", type: "button",
+      disabled: !!f.dirty || !!f.imageUpload, onclick: event => saveTaskPause(f, setup, event.currentTarget, paused ? "resume" : "pause") }, paused ? "Resume" : "Pause") : null,
+    paused || total ? h("span", { class: "muted task-paused-time" }, typeof total === "number" ? `Paused time: ${aiTimeLabel(total)}` : total) : null,
+    recorded != null ? h("span", { class: "muted task-active-time" }, `Recorded AI work: ${aiTimeLabel(recorded)}`) : null);
+}
+
+/** A fresh revision and one write keep pause fields atomic; typing while a write finishes stays in the editor. */
+async function saveTaskPause(f, setup, control, action, targetStatus = null) {
+  if (!canWrite(f.repo) || app.file !== f) return;
+  if (f.dirty || f.imageUpload || hasCaptureDraft(f)) return toast("Save your edits and ideas before changing the pause state.", "info");
+  control.disabled = true;
+  try {
+    const data = await gh.readText(f.repo, fullPath(f.repo, f.path), { fresh: true, readOnly: true });
+    if (app.file !== f || f.dirty) return;
+    if (data.sha !== f.sha || toLf(data.text) !== toLf(f.saved)) throw Error("This task changed. Reload it before changing the pause state.");
+    const statusKey = fieldProp(setup, "status");
+    const entries = pauseEdits(noteProps(data.text), { statusKey, action });
+    if (targetStatus != null) entries[0] = [statusKey, targetStatus];
+    const next = await withWorkSprint(f.repo, f.path, withProps(data.text, entries));
+    const sprintKey = fieldProp(setup, "sprint");
+    if (noteProps(next)[sprintKey] !== noteProps(data.text)[sprintKey]) entries.push([sprintKey, noteProps(next)[sprintKey]]);
+    if (app.file !== f || f.dirty) return;
+    const id = String(noteProps(data.text).id ?? "").trim();
+    const result = await gh.writeText(f.repo, fullPath(f.repo, f.path), next, data.sha,
+      `${id ? id + ": " : ""}${action === "pause" ? "paused" : "pause ended"} from ${APP_NAME}`);
+    wroteCommit(f.repo, result);
+    baseCache("baseProps", f.repo)[result.sha] = noteProps(next);
+    treeChanged(f.repo, f.path, result.sha);
+    if (app.file === f) {
+      f.sha = result.sha; f.saved = next;
+      f.text = f.dirty ? withProps(f.text, entries) : next;
+      if (f.editor) setEditorText(f.editor, f.text);
+      updateDirty();
+      if (!f.dirty) store.remove(draftKey(f));
+      renderPreview();
+    }
+    checkInboxDot(f.repo);
+    toast(action === "pause" ? "Task paused." : "Pause ended.", "ok");
+  } catch (e) {
+    toast(e.isConflict ? "This task changed. Reload it before changing the pause state." : `Not changed: ${e.message}`, "error");
+  } finally { if (control.isConnected) { control.disabled = false; if (control.tagName === "SELECT") control.value = String(noteProps(f.text)[fieldProp(setup, "status")] ?? ""); } }
 }
 
 /**
@@ -2204,6 +2267,11 @@ const saidValue = (v, none) => (Array.isArray(v) ? (v.length ? v.map(linkName).j
  * with some, the line changes in the text and Save keeps it with the rest.
  */
 async function setTaskField(f, field, input, control) {
+  if (field.key === "status") {
+    const setup = taskSetupOf(f.repo), current = noteProps(f.text), status = String(input).trim().toLowerCase();
+    if (status === "paused" && !isPaused(current, field.prop)) return saveTaskPause(f, setup, control, "pause");
+    if (isPaused(current, field.prop) && status !== "paused") return saveTaskPause(f, setup, control, "resume", input);
+  }
   // A parent task is picked by its ID or name, and can't be the task itself or one under it.
   if (field.kind === "task" && String(input ?? "").trim()) {
     const setup = taskSetupOf(f.repo);
@@ -3246,7 +3314,13 @@ async function changeTask(repo, path, key, value, picker, { said = "", also = ()
     const now = noteProps(text);
     const known = baseCache("baseProps", repo);
     const changed = allow && !allow(now);
-    const next = !changed && await withWorkSprint(repo, path, setProps(text, [[key, value], ...also(now)]));
+    const setup = taskSetupOf(repo), statusKey = fieldProp(setup, "status");
+    let pause = [];
+    if (!changed && key === statusKey && String(value).trim().toLowerCase() !== String(now[key] ?? "").trim().toLowerCase()) {
+      if (String(value).trim().toLowerCase() === "paused") pause = pauseEdits(now, { statusKey, action: "pause" }).slice(1);
+      else if (isPaused(now, statusKey)) pause = pauseEdits(now, { statusKey, action: "resume" }).slice(1);
+    }
+    const next = !changed && await withWorkSprint(repo, path, setProps(text, [[key, value], ...also(now), ...pause]));
     if (!next || next === toLf(text)) {
       known[sha] = now;
       treeChanged(repo, path, sha);

@@ -1,4 +1,5 @@
 // Local arithmetic over recorded AI minutes. Never groups or measures people.
+import { pausedMinutes } from "./task-pause.js";
 import { fieldProp, foldName, isDoneStatus, isSetupTask } from "./vault.js";
 
 const word = (v) => typeof v === "string" ? v.trim() : "";
@@ -57,3 +58,12 @@ export function aiTimeEstimate(samples, props, setup, path) {
 
 /** Whole-minute source records are approximate; a zero is not a promise of instant work. */
 export const aiTimeLabel = (minutes) => minutes < 1 ? "<1 min" : `${Math.round(minutes * 10) / 10} min`;
+
+/** AI claim duration only. Recorded work_time is already net and is never reduced a second time. */
+export function activeWorkMinutes(props, { startedAt, now = Date.now(), pausedBefore = 0, waitMinutes = 0 } = {}) {
+  if (!Number.isFinite(startedAt) || !Number.isFinite(now) || now < startedAt || !Number.isSafeInteger(waitMinutes) || waitMinutes < 0) throw Error("Invalid AI work interval.");
+  const elapsed = (now - startedAt) / 60000;
+  const paused = pausedMinutes(props, { now, since: startedAt, baseline: pausedBefore });
+  if (paused + waitMinutes > elapsed + 1e-8) throw Error("Paused and waiting time exceed this AI work interval.");
+  return Math.max(0, Math.floor(elapsed - paused - waitMinutes + 1e-8));
+}

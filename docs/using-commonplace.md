@@ -125,3 +125,7 @@ Each block's options, with examples: the [block reference](blocks.md).
 ### Work joins the current sprint
 
 With Sprint enabled, Claim, an In Progress status change, and saving edits to an In Progress task put it in the current sprint automatically, in the same save. This moves work started early or resumed from another sprint; epics and completed/review history stay where they were. Without a current sprint the saved assignment stays unchanged. The sprint planner warns when completed tasks have no sprint, because its average only covers assigned work.
+
+## Pausing and resuming tasks
+
+Use **Pause** on an In Progress task to save Paused and a UTC start time together in one save. This stops started work: the task leaves Tasks for today, active sprint totals and occupied assets, while keeping its assignee. **Resume** restores In Progress, clears the start and adds the actual elapsed minutes to cumulative `paused_minutes` in that same save; it follows the existing current-sprint assignment. Waiting is for work not yet started. Pause and Resume work by keyboard or touch. Pausing an epic affects only that epic. If all unfinished direct parts are Paused, the epic and its parts list show a computed Paused label without rewriting part statuses; resume open parts individually. Moving a card to Paused on the Task Board changes its status only; it does not record a pause interval. Use task-field Pause to track one.

@@ -125,3 +125,7 @@ The box at the top of this page, between `%% nav: ... %%` and `%% /nav %%`, is m
 ## Moving between pages
 
 Use Back and Forward in the top bar to retrace the pages you opened. Forward is disabled at the newest page; opening a new page after going back starts a new path. Up opens the parent page. The buttons work with Tab and Enter on a keyboard and by touch on a phone.
+
+## Pausing and resuming work
+
+In a task's fields, use **Pause** to stop an In Progress task. It saves Paused with a UTC start time in one save, keeps the assignee, and removes the task from Tasks for today, active sprint totals and occupied assets. Use **Resume** to return it to In Progress, clear the start and add elapsed time to cumulative `paused_minutes` in that same save; the existing current-sprint assignment applies. Waiting puts off work before it starts; Paused stops started work. Pause and Resume work by keyboard and touch. Pausing an epic does not pause its parts. When all unfinished direct parts are Paused, the epic and its parts list show a computed Paused label without changing part statuses. Resume open parts individually. Moving a card to Paused on the board changes its status only; it does not record a pause interval. Use task-field Pause to track one.

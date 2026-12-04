@@ -1,3 +1,4 @@
+import { isPaused, epicPaused } from "./task-pause.js";
 // Vault rules: wikilinks, link resolution, front matter, the generated navigation box and note templates.
 // No DOM and no network here, so tests can run it in Node.
 
@@ -494,7 +495,7 @@ export function taskAssets(text) {
  */
 export function occupies(props, setup = null) {
   const status = String(props?.[fieldProp(setup, "status")] ?? "").trim().toLowerCase();
-  if (isEpic({ props })) return false;
+  if (isEpic({ props }) || status === "paused") return false;
   const values = (setup?.fields.find((f) => f.key === "status")?.values ?? []).map((v) => String(v).trim().toLowerCase());
   const working = !values.length || values.includes("in progress") ? "in progress" : values[1] ?? "in progress";
   if (status === working) return true;
@@ -913,7 +914,7 @@ export const isTaskPath = (path) => /(^|\/)tasks\/[^/]+\.md$/i.test(path);
 const blank = (v) => v == null || (Array.isArray(v) ? v.every(blank) : String(v).trim() === "");
 const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
 /** Statuses that aren't free to start: started, put off, blocked or over. */
-const NOT_FREE = /^(done|in progress|testing|waiting|blocked|cancell?ed|won'?t do)$/i;
+const NOT_FREE = /^(done|in progress|paused|testing|waiting|blocked|cancell?ed|won'?t do)$/i;
 
 /** A list property as lower-case strings: `[A, B]` or `"A, B"`. */
 export function listProp(v) {
@@ -1005,7 +1006,7 @@ export function assigneeOptions(people, collaborators, login = "") {
 export function claimedTasks(notes, owner, login = "") {
   if (!foldName(owner) && !login) return [];
   return notes
-    .filter((n) => isTaskPath(n.path) && !FINISHED.test(String(n.props.status ?? "").trim()) && !/^testing$/i.test(String(n.props.status ?? "").trim()) && !isWaiting(n)
+    .filter((n) => isTaskPath(n.path) && !FINISHED.test(String(n.props.status ?? "").trim()) && !/^testing$/i.test(String(n.props.status ?? "").trim()) && !isWaiting(n) && !isPaused(n.props)
       && assigneeMatches(n.props.assignee, { name: owner, login }))
     .map((n) => ({ ...n, agent: splitAssignee(n.props.assignee).agent }))
     .sort((a, b) => (a.agent ? 1 : 0) - (b.agent ? 1 : 0) || rank(a) - rank(b) || idNum(b) - idNum(a) || a.path.localeCompare(b.path));
@@ -1280,7 +1281,7 @@ export function reposToCheck(listing, { seen = {}, known = [], removed = [] } = 
  * with no setup has had all along; `optional` ones start off in a new setup, until a project turns them on.
  */
 export const TASK_FIELDS = [
-  { key: "status", label: "Status", kind: "choice", values: ["To Do", "In Progress", "Testing", "Blocked", "Waiting", "Done"], legacy: true },
+  { key: "status", label: "Status", kind: "choice", values: ["To Do", "In Progress", "Testing", "Blocked", "Waiting", "Paused", "Done"], legacy: true },
   { key: "priority", label: "Priority", kind: "choice", values: ["High", "Medium", "Low"], legacy: true },
   { key: "assignee", label: "Assignee", kind: "person", legacy: true },
   { key: "area", label: "Area", kind: "text", legacy: true },
@@ -1566,7 +1567,7 @@ export function subtasksOf(notes, path, { prop = "part_of", resolve, setup = nul
   const status = fieldProp(setup, "status");
   const tasks = notes
     .filter((n) => n.path !== path && linkTarget(n.props[prop]) && resolve(linkTarget(n.props[prop]), n.path) === path)
-    .map((n) => ({ path: n.path, id: String(n.props.id ?? "").trim(), status: String(n.props[status] ?? "").trim(), done: isDoneStatus(n.props[status], setup) }))
+    .map((n) => ({ path: n.path, id: String(n.props.id ?? "").trim(), status: epicPaused(notes, n.path, { statusKey: status, typeKey: fieldProp(setup, "type"), parentKey: prop, resolve, done: value => isDoneStatus(value, setup), target: linkTarget }) ? "Paused" : String(n.props[status] ?? "").trim(), done: isDoneStatus(n.props[status], setup) }))
     .sort((a, b) => a.done - b.done || a.id.localeCompare(b.id, undefined, { numeric: true }) || a.path.localeCompare(b.path));
   return { tasks, done: tasks.filter((t) => t.done).length, total: tasks.length };
 }
@@ -1869,15 +1870,17 @@ export function sprintTasks(notes, path, { setup = null, resolve, owner = null }
   }
   const at = (s) => { const i = order.indexOf(s.toLowerCase()); return i < 0 ? order.length + (s ? 0 : 1) : i; };
   groups.sort((a, b) => at(a.status) - at(b.status));
+  const paused = tasks.filter(t => t.status.toLowerCase() === "paused");
+  const active = tasks.filter(t => t.status.toLowerCase() !== "paused");
   const sum = (list) => list.reduce((n, t) => n + (t.points ?? 0), 0);
-  const hasPoints = tasks.some((t) => t.points != null);
+  const hasPoints = active.some((t) => t.points != null);
   const unit = estimate?.unit ?? "points";
   const ownerSet = !!owner && (!!foldName(owner.name) || !!String(owner.login ?? "").trim());
-  const own = ownerSet ? tasks.filter((t) => assigneeMatches(t.assignee, owner)) : [];
+  const own = ownerSet ? active.filter((t) => assigneeMatches(t.assignee, owner)) : [];
   return {
-    groups, total: tasks.length, done: tasks.filter((t) => t.done).length,
-    points: hasPoints ? { done: sum(tasks.filter((t) => t.done)), total: sum(tasks), unit } : null,
-    open: tasks.filter((t) => !t.done),
+    groups, paused: paused.length, total: active.length, done: active.filter((t) => t.done).length,
+    points: hasPoints ? { done: sum(active.filter((t) => t.done)), total: sum(active), unit } : null,
+    open: active.filter((t) => !t.done),
     mine: ownerSet ? {
       total: own.length, done: own.filter((t) => t.done).length,
       points: own.some((t) => t.points != null) ? { done: sum(own.filter((t) => t.done)), total: sum(own), unit } : null,
