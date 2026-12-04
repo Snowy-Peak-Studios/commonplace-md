@@ -78,3 +78,16 @@ export function fontInstalled(name, ctx) {
     return ctx.measureText(sample).width !== plain;
   });
 }
+
+/**
+ * How long a note's lines of text may be in Read mode, in characters (store key "lineLength"): 0 is no limit.
+ * About 60 to 75 is comfortable to read; the default is 68. Tables, blocks, pictures and code are never limited.
+ */
+export const LINE_LENGTH = { min: 45, max: 120, step: 1, usual: 68 };
+
+/** The saved line length, or the usual one when it's missing or not a whole number in range. */
+export function readLineLength(value) {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (n === 0) return 0;
+  return Number.isInteger(n) && n >= LINE_LENGTH.min && n <= LINE_LENGTH.max ? n : LINE_LENGTH.usual;
+}

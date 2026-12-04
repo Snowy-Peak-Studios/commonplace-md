@@ -33,7 +33,7 @@ import { aiTimeSamples, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
-import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled } from "./fonts.js";
+import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength } from "./fonts.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 
 // ================================================================
@@ -94,6 +94,17 @@ const noteWidth = () => (store.get("noteWidth", "full") === "column" ? "column" 
 function applyNoteWidth(width = noteWidth()) {
   document.documentElement.classList.toggle("note-column", width === "column");
   app.file?.editor?.requestMeasure?.();
+}
+
+// ---- how long a note's lines of text are in Read mode on this device (Settings › This device › Line length) ----
+
+const lineLength = () => readLineLength(store.get("lineLength", LINE_LENGTH.usual));
+/** Puts this device's line length on the page (preview.css: html.line-limit stops a note's text at --line-length). */
+function applyLineLength(chars = lineLength()) {
+  const root = document.documentElement;
+  root.classList.toggle("line-limit", chars > 0);
+  if (chars > 0) root.style.setProperty("--line-length", `${chars}ch`);
+  else root.style.removeProperty("--line-length");
 }
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2631,6 +2642,38 @@ function noteWidthSettings() {
     h("div", { class: "seg note-width-pick", role: "group", "aria-label": "Note width" }, ...buttons), hint);
 }
 
+/** How many characters a line of a note's text may have in Read mode, or no limit; tables, blocks and code keep the width. */
+function lineLengthSettings() {
+  const saved = lineLength();
+  const slider = h("input", { type: "range", class: "line-length-range", min: String(LINE_LENGTH.min), max: String(LINE_LENGTH.max),
+    step: String(LINE_LENGTH.step), value: String(saved || LINE_LENGTH.usual), "aria-label": "Characters per line" });
+  const value = h("output", { class: "line-length-value", "aria-live": "polite" });
+  const none = h("input", { type: "checkbox", checked: saved === 0 });
+  const usual = h("button", { type: "button", class: "btn small ghost" }, `Usual (${LINE_LENGTH.usual})`);
+  const show = () => {
+    const chars = none.checked ? 0 : Number(slider.value);
+    slider.disabled = none.checked;
+    value.textContent = chars ? `${chars} characters` : "No limit";
+    usual.hidden = chars === LINE_LENGTH.usual;
+    return chars;
+  };
+  const save = () => {
+    const chars = show();
+    if (!store.set("lineLength", chars)) { toast("Can't keep this setting in this browser.", "error"); return; }
+    applyLineLength(chars);
+  };
+  // The page follows the slider at once; the choice is kept when it's let go (and from the keyboard, a moment later).
+  const kept = debounce(save, 250);
+  slider.addEventListener("input", () => { applyLineLength(show()); kept(); });
+  none.addEventListener("change", save);
+  usual.addEventListener("click", () => { none.checked = false; slider.value = String(LINE_LENGTH.usual); save(); });
+  show();
+  return h("div", { class: "field line-length-setting" }, h("span", {}, "Line length"),
+    h("div", { class: "line-length-row" }, slider, value, usual),
+    h("label", { class: "check-line" }, none, "No limit: text uses the whole width"),
+    h("small", { class: "hint" }, "In Read mode, a note's text stops at this many characters a line, so your eyes find the next line easily: about 60 to 75 is comfortable. Tables, boards, pictures and code keep the whole width. Kept on this device only."));
+}
+
 async function openOverviewSetup() {
   const mod = await loadOverviewModule();
   return mod.showOverviewSetup({ h, fill, modal, preferences: overviewPrefs, repos: () => app.repos, login: loginFor,
@@ -2696,6 +2739,7 @@ async function openOverviewSetup() {
 window.addEventListener("storage", (event) => {
   if (event.key === "commonplace:fonts") applyFonts();
   if (event.key === "commonplace:noteWidth") applyNoteWidth();
+  if (event.key === "commonplace:lineLength") applyLineLength();
   if (["commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) { app.token = store.get("token", ""); gh = client(app.token, tokenMap()); }
   if (["commonplace:inboxOverview", "commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) {
     if (!overviewPrefs().enabled) store.remove("inboxOverviewSourceSettings");
@@ -5863,6 +5907,7 @@ function showSettings(adding = false, tokenOwner = "") {
     h("h2", {}, icon("history"), "This device"),
     overviewSettings(),
     noteWidthSettings(),
+    lineLengthSettings(),
     fontSettings(),
     waitingBox,
     copyRepos.length ? h("div", { class: "field" }, h("span", {}, "Copies of the vaults"),
@@ -6081,6 +6126,7 @@ function sideLayout() {
 function start() {
   applyFonts();
   applyNoteWidth();
+  applyLineLength();
   fillIcons(document.body);
   renderWho();
   renderRepoPicker();

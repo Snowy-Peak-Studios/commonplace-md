@@ -60,3 +60,13 @@ test("a font is found when it draws differently from the generic families", () =
   assert.equal(fontInstalled("", ctx([])), false);
   assert.equal(fontInstalled("Anything", null), true, "no canvas: don't claim it's missing");
 });
+
+test("the line length is a whole number of characters in range, 0 for no limit, else the usual 68", async () => {
+  const { LINE_LENGTH, readLineLength } = await import("../src/fonts.js");
+  assert.equal(LINE_LENGTH.usual, 68);
+  for (const v of [null, undefined, "", "wide", 44, 121, 67.5, NaN, -1, [], {}, true]) assert.equal(readLineLength(v), 68, String(v));
+  for (const v of [45, 60, 68, 90, 120]) assert.equal(readLineLength(v), v);
+  assert.equal(readLineLength("80"), 80, "a number kept as text still counts");
+  assert.equal(readLineLength(0), 0, "no limit");
+  assert.equal(readLineLength("0"), 0);
+});
