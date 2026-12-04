@@ -17,6 +17,8 @@ const SHELL = [
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",
   "icons/icon.svg",
+  "icons/night-strip-dark.png",
+  "icons/night-strip-light.png",
   "index.html",
   "manifest.webmanifest",
   "src/ai-time.js",
