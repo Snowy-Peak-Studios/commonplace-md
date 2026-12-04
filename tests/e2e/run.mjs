@@ -246,7 +246,7 @@ const homeFields = await page.evaluate(() => {
   const box = document.querySelector(".note-body .suggest");
   const li = [...(box?.querySelectorAll(".suggest-list li") ?? [])].find((x) => x.querySelector("a.suggest-name")?.textContent.includes("Try the app on a phone"));
   const tags = li?.querySelector(".suggest-tags");
-  return { head: box?.querySelector(".suggest-head small")?.textContent ?? "", first: tags?.firstElementChild?.className ?? "",
+  return { head: box?.querySelector(".suggest-head small")?.textContent ?? "", first: tags?.firstElementChild?.querySelector(".parent-chip")?.className ?? "",
     parent: tags?.querySelector("a.parent-chip")?.textContent ?? "", href: decodeURIComponent(tags?.querySelector("a.parent-chip")?.getAttribute("href") ?? "") };
 });
 check(homeFields.head.includes("Shows parent, state, priority, area") && /parent-chip/.test(homeFields.first)
@@ -1149,7 +1149,7 @@ check(await until(() => document.querySelectorAll(".task-form .tf-grid > .input"
   "a task shows the setup's ten fields as a form");
 check(await page.$eval("#tf-status", (s) => s.value).catch(() => null) === "To Do", "with its status picked");
 check(!(await page.$$eval(".props .prop-key", (k) => k.map((x) => x.textContent))).includes("status"), "and the Properties box leaves out what the form shows");
-// A task page opens with its title, then its fields, the AI estimate and its Properties, closed (C-270).
+// A task page opens with its title, then its fields, the AI estimate and its Properties, closed.
 const taskTop = await page.evaluate(() => [...document.querySelector(".preview")?.children || []]
   .slice(0, 4).map((el) => (el.matches("h1.task-title") ? `title:${el.textContent.trim()}` : el.matches(".task-form") ? "form"
     : el.matches(".ai-time-estimate") ? "estimate" : el.matches("details.props") ? `props:${el.open ? "open" : "closed"}` : el.className || el.tagName)));

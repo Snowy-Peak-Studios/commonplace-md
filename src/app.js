@@ -2961,6 +2961,7 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
   const tree = app.trees.get(repo.id);
   if (!tree || ![...tree.files.keys()].some(isTaskPath)) return null;
   const list = h("ol", { class: "suggest-list" }, h("li", { class: "muted" }, "Looking for free tasks…"));
+  list.style.setProperty("--suggest-columns", `minmax(10rem, 1fr) ${fields.map(() => "minmax(0, max-content)").join(" ")} minmax(0, 12rem)`);
   const fieldsSaid = fields.length ? `Shows ${fields.join(", ")}` : "Shows the names only";
   const said = [areas.length ? `Areas: ${shown.join(", ")}` : "All areas", countSet ? `Top ${count}` : `Top ${count} (the block sets no range)`,
     orderSet ? ORDER_SAID[order] : `${ORDER_SAID[order]} (the block sets no order)`, SPRINT_SAID[sprintMode],
@@ -2999,8 +3000,8 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
     const target = linkTarget(t[fieldProp(setup, "part_of")]);
     if (!target) return null;
     const to = tree.index.resolve(target, path);
-    return to ? h("a", { class: "chip parent-chip", href: hrefFor(repo, to), title: `Part of ${shownName(to)}` }, icon("up"), shownName(to))
-      : h("span", { class: "chip parent-chip", title: `Part of ${target}: no such page` }, target);
+    return to ? h("a", { class: "chip parent-chip", href: hrefFor(repo, to), title: `Part of ${shownName(to)}` }, icon("up"), h("span", { class: "suggest-parent-name" }, shownName(to)))
+      : h("span", { class: "chip parent-chip", title: `Part of ${target}: no such page` }, h("span", { class: "suggest-parent-name" }, target));
   };
   /** Any other property, as a chip with its value (links by their page's name); nothing when it's empty. */
   const valueChip = (t, name) => {
@@ -3016,10 +3017,11 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
     : valueChip(t, name);
   const row = (note, extra) => {
     const { path, props: t } = note;
-    return h("li", {},
+    return h("li", { class: "suggest-row" },
       h("a", { href: hrefFor(repo, path), class: "suggest-name" }, t.id ? h("span", { class: "muted" }, `${t.id} `) : null, shownName(path)),
-      h("span", { class: "suggest-tags" }, fields.map((name) => fieldChip(note, name))),
-      extra);
+      h("span", { class: "suggest-tags" }, fields.map((name) =>
+        h("span", { class: "suggest-field", "data-field": name }, fieldChip(note, name)))),
+      h("span", { class: "suggest-actions" }, extra));
   };
   const canDefer = (path, props) => suggestTasks([returnFromWaiting({ path, props }, waitDays)]).length > 0;
   const defer = (path, button) => changeTask(repo, path, "status", WAITING, button, {

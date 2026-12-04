@@ -11,3 +11,34 @@
 .preview .suggest-waiting .suggest-list { margin-top: 2px; }
 
 .suggest-list .btn .icon { width: 15px; height: 15px; }
+
+/* Every row uses the list's columns, including an empty field or action cell. */
+.suggest { container-type: inline-size; }
+.preview .suggest-list {
+  display: grid;
+  grid-template-columns: var(--suggest-columns);
+  column-gap: 8px;
+}
+.preview .suggest-list > :not(.suggest-row) { grid-column: 1 / -1; }
+.preview .suggest-list > .suggest-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  min-width: 0;
+}
+.suggest-row > .suggest-tags { display: contents; }
+.suggest-field { min-width: 0; max-width: 10rem; }
+.suggest-field > .chip { max-width: 100%; box-sizing: border-box; }
+.suggest-field .parent-chip { display: inline-flex; vertical-align: middle; }
+.suggest-parent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.suggest-actions > .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.suggest-actions > .btn { max-width: 100%; white-space: normal; }
+
+/* The box can also be narrow beside an editor, regardless of viewport width. */
+@container (max-width: 48rem) {
+  .preview .suggest-list { display: flex; }
+  .preview .suggest-list > .suggest-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; padding: 8px 0; }
+  .suggest-row > .suggest-name, .suggest-row > .suggest-actions { grid-column: 1 / -1; }
+  .suggest-field { max-width: 100%; }
+}

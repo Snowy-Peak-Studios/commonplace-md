@@ -26,8 +26,10 @@ areas:
 order: priority-newest
 sprint: current-then-next
 owner: Your name
-fields: state, priority, area
+fields: parent, state, priority, area
 ```
+
+Each field has its own column, including an empty space for tasks without a parent. Long parent names show in full on hover; on a narrow screen, fields sit below the title.
 
 ## Needs attention
 
