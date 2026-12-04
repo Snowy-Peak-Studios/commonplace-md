@@ -156,3 +156,4 @@
 @media (max-width: 640px) { .welcome-choices { grid-template-columns: 1fr; } }
 
 .task-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; font-size: 13px; }
+@media (max-width: 640px) { .task-pause .btn { min-height: 44px; padding-inline: 16px; } }

@@ -82,9 +82,14 @@ try{
   await f.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
   for(const [name,width,height]of[['desktop',1280,900],['phone',390,844]]){
    await f.page.setViewport({width,height});await f.page.focus('.task-pause-action');await f.page.keyboard.press('Enter');await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Resume');
+   // On a phone the file list covers the page at first: close it, so the screenshot shows the controls and a real click reaches them.
+   if(width<600&&await f.page.evaluate(()=>document.querySelector('#side').getBoundingClientRect().right>1)){await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);}
+   await f.page.$eval('.task-pause',e=>e.scrollIntoView({block:'center'}));
    assert.equal(await f.page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await f.page.screenshot({path:`${OUT}/${name}-${scheme}.png`});
-   await f.page.evaluate(()=>{window.pauseClock+=60000;});await f.page.focus('.task-pause-action');await f.page.keyboard.press('Enter');await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Pause');
-   console.log(`PASS ${name} ${scheme}: keyboard controls, readable pause duration and no overflow`);
+   await f.page.evaluate(()=>{window.pauseClock+=60000;});
+   if(width<600)assert.ok(await f.page.$eval('.task-pause-action',b=>b.getBoundingClientRect().height>=44),'a finger-sized button on a phone');
+   if(width<600)await f.page.click('.task-pause-action');else{await f.page.focus('.task-pause-action');await f.page.keyboard.press('Enter');}await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Pause');
+   console.log(`PASS ${name} ${scheme}: ${width<600?'keyboard and a tap-sized click':'keyboard controls'}, readable pause duration and no overflow`);
   }
  }
  assert.equal(f.props().paused_minutes,10.5);

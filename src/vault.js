@@ -1,6 +1,6 @@
-import { isPaused, epicPaused } from "./task-pause.js";
 // Vault rules: wikilinks, link resolution, front matter, the generated navigation box and note templates.
 // No DOM and no network here, so tests can run it in Node.
+import { isPaused, epicPaused } from "./task-pause.js";
 
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/;
 const NAV_START = /^%% nav:.*%%[ \t]*$/m;
