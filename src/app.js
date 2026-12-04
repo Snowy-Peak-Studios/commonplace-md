@@ -159,8 +159,8 @@ function emptyState(iconName, title, text, ...actions) {
   return h("div", { class: "empty" }, icon(iconName, "big"), h("h2", {}, title), text ? h("p", {}, text) : null, ...actions);
 }
 
-const skeleton = () => h("div", { class: "skeleton" }, h("div", { class: "sk h" }), h("div", { class: "sk" }),
-  h("div", { class: "sk" }), h("div", { class: "sk" }), h("div", { class: "sk" }), h("div", { class: "sk" }));
+const skeleton = () => h("div", { class: "skeleton", role: "status", "aria-live": "polite" },
+  h("div", { class: "loading-cabin", "aria-hidden": "true" }), h("span", { class: "loading-label" }, "Loading…"));
 
 // ================================================================
 // Dialogs (instead of the browser's prompt and confirm)

@@ -48,7 +48,7 @@
 .empty .big { width: 44px; height: 44px; color: var(--muted); stroke-width: 1.5; margin-bottom: 10px; }
 .empty h2 { font-size: 18px; margin: 0 0 6px; color: var(--text); }
 .empty p { margin: 0 0 18px; }
-.skeleton { margin: 0 auto; padding: 40px 32px; }
+.skeleton { margin: 0 auto; padding: 40px 32px; min-height: min(50dvh, 360px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; opacity: 0; animation: loading-appear 0s 300ms forwards; }
 .note-column .skeleton { max-width: 760px; }
 .sk { height: 13px; border-radius: 6px; background: var(--bg-soft); margin: 14px 0; animation: pulse 1.3s ease-in-out infinite; }
 .sk.h { height: 28px; width: 45%; margin-bottom: 28px; }
@@ -67,3 +67,22 @@ a.btn[aria-disabled] { opacity: 0.5; pointer-events: none; }
 .pdf-wrap .file-actions { justify-content: flex-end; }
 .pdf-view { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-soft); }
 .more-rows { margin: 12px 0 4px; }
+
+/* Whole-pixel steps through eight 48 x 46 frames, shown at 2x. */
+.loading-cabin {
+  width: 96px;
+  height: 92px;
+  flex: none;
+  background: url("../../icons/chimney-smoke-light.png") 0 0 / 768px 92px no-repeat;
+  image-rendering: pixelated;
+  animation: chimney-smoke 4s steps(8) infinite;
+}
+.loading-label { color: var(--muted); font-size: 14px; }
+@keyframes loading-appear { to { opacity: 1; } }
+@keyframes chimney-smoke { to { background-position: -768px 0; } }
+@media (prefers-color-scheme: dark) {
+  .loading-cabin { background-image: url("../../icons/chimney-smoke-dark.png"); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-cabin { animation: none; background-position: 0 0; }
+}

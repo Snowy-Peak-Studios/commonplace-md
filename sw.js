@@ -13,6 +13,8 @@ const OWN = (key) => key.endsWith(` ${SCOPE}`) || !key.includes(" ");
 // tests/sw.test.js checks that every file in src/ and every local file index.html names is here.
 const SHELL = [
   "./",
+  "icons/chimney-smoke-dark.png",
+  "icons/chimney-smoke-light.png",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",
