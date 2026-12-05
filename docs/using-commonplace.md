@@ -122,6 +122,10 @@ Each block's options, with examples: the [block reference](blocks.md).
 
 **What's next:** the [roadmap](../ROADMAP.md) shows what we're working on now and what comes after.
 
+### Shared task ownership
+
+Unassigned tasks form a shared backlog: give each person a `top-tasks` block with their own `owner`, the shared `areas`, and `sprint: off` to include unplanned tasks too. Claim saves In Progress and the block owner together. Starting an unassigned task through its status, a board or the editor assigns the signed-in person (their inbox name, or GitHub handle). Existing assignees and epics stay unchanged. Local vaults use the explicitly configured own inbox owner; without an identity the assignee stays empty. This also works with Sprint disabled.
+
 ### Work joins the current sprint
 
 With Sprint enabled, Claim, an In Progress status change, and saving edits to an In Progress task put it in the current sprint automatically, in the same save. This moves work started early or resumed from another sprint; epics and completed/review history stay where they were. Without a current sprint the saved assignment stays unchanged. The sprint planner warns when completed tasks have no sprint, because its average only covers assigned work.

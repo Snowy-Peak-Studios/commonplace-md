@@ -13,7 +13,7 @@ import {
   withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks, WAITING,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
   isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
-  sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, githubFileUrl, assetList, assetOptions,
+  sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, githubFileUrl, assetList, assetOptions,
   taskAssets, assetConflicts, boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList,
   relationFields, taskRelations, blockedTasks, hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY,
   localOnlyLinks, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, addComment, commentReply,
@@ -2294,8 +2294,9 @@ async function setTaskField(f, field, input, control) {
   let next;
   try {
     next = await withWorkSprint(f.repo, f.path, withProps(f.text, entries));
-    const prop = fieldProp(taskSetupOf(f.repo), "sprint");
-    if (noteProps(next)[prop] !== noteProps(f.text)[prop]) entries.push([prop, noteProps(next)[prop]]);
+    for (const prop of [fieldProp(taskSetupOf(f.repo), "sprint"), fieldProp(taskSetupOf(f.repo), "assignee"), ASSIGNMENT_ID]) {
+      if (noteProps(next)[prop] !== noteProps(f.text)[prop]) entries.push([prop, noteProps(next)[prop]]);
+    }
   } catch (e) { return toast(`Not changed: ${e.message}`, "error"); }
   if (next === toLf(f.text)) return;
   const redraw = () => {
@@ -2387,16 +2388,35 @@ function loadSuggestions(repo, areas, who, count, sprintMode, order, waitDays) {
   return suggestLoads.get(key);
 }
 
-/** Include today's sprint in the same save as active task work. */
+/** Include the current person and today's sprint in the same save as active task work. */
 async function withWorkSprint(repo, path, text) {
   if (!text) return text;
   const setup = await loadTaskSetup(repo), props = noteProps(text);
-  if (!isSetupTask(setup, path) || !sprintField(setup)
+  if (!isSetupTask(setup, path)
     || String(props[fieldProp(setup, "status")] ?? "").trim().toLowerCase() !== "in progress"
     || String(props[fieldProp(setup, "type")] ?? "").trim().toLowerCase() === "epic") return text;
-  const tree = app.trees.get(repo.id) ?? await loadTree(repo);
-  const sprint = await suggestSprints(repo, tree);
-  return withProps(text, workSprintProps(props, { setup, current: sprint?.now }));
+  let edits = [];
+  if (workAssigneeProps(props, { setup, person: "check" }).length) {
+    const login = loginFor(repo);
+    let person = "";
+    if (login) {
+      const people = await loadPeople(repo).catch(() => []);
+      person = people.find((p) => p.login.toLowerCase() === login.toLowerCase())?.name || "@" + login;
+    } else if (isLocal(repo)) {
+      // A local vault has no account; its configured own inbox supplies the explicit owner.
+      const inbox = inboxOf(repo);
+      const notes = inbox ? await loadInboxNotes(repo) : [];
+      person = String(notes.find((n) => n.path === inbox)?.props.owner ?? "").trim();
+    }
+    edits = workAssigneeProps(props, { setup, person });
+    if (edits.length) edits.push(...assignmentEdits(person));
+  }
+  if (sprintField(setup)) {
+    const tree = app.trees.get(repo.id) ?? await loadTree(repo);
+    const sprint = await suggestSprints(repo, tree);
+    edits.push(...workSprintProps(props, { setup, current: sprint?.now }));
+  }
+  return withProps(text, edits);
 }
 
 /** The sprint property and current/next sprints; no current choice when dates overlap. */

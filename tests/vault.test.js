@@ -6,7 +6,7 @@ import {
   TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
   fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask,
-  isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, sprintTasks, sprintSuggestions, taskCommitLinks,
+  isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, sprintTasks, sprintSuggestions, taskCommitLinks,
   linkList, relationFields, taskRelations, blockedTasks, setProps, suggestTasks,
   pageListDepth, tocTree, subpagesOf,
   hasBlock, withBlocks, withTaskLayout, addComment, commentReply, blockContents, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, relativeLink, boardColumns, assigneeOptions, assigneeMatches, assignmentTasks, reviewTasks, reviewDoneProps, sortAssignments, withSeenAssignments,
@@ -1499,4 +1499,21 @@ test("successful completion uses the configured final status with a default", ()
   assert.equal(isDoneStatus("shipped", setup), true);
   assert.equal(isDoneStatus("Cancelled", setup), true);
   assert.equal(isDoneStatus("Review", setup), false);
+});
+
+test("starting shared work assigns only an empty assignee, with custom fields and no sprint requirement", () => {
+  const options = { person: "Ann Example" };
+  assert.deepEqual(workAssigneeProps({ status: "In Progress", assignee: "" }, options), [["assignee", "Ann Example"]]);
+  for (const assignee of ["Bo", "Ann Example (Agent)", ["Bo"]]) {
+    assert.deepEqual(workAssigneeProps({ status: "In Progress", assignee }, options), []);
+  }
+  for (const status of ["To Do", "Testing", "Done", "Paused", "Waiting"]) {
+    assert.deepEqual(workAssigneeProps({ status }, options), []);
+  }
+  assert.deepEqual(workAssigneeProps({ status: "In Progress", type: "Epic" }, options), []);
+  assert.deepEqual(workAssigneeProps({ status: "In Progress" }), []);
+  const setup = taskSetup({ fields: { status: { prop: "stage" }, assignee: { prop: "person" }, type: { prop: "kind" }, sprint: { on: false } } });
+  assert.deepEqual(workAssigneeProps({ stage: "In Progress", person: [], kind: "Story" }, { setup, person: "@ann" }), [["person", "@ann"]]);
+  assert.deepEqual(workAssigneeProps({ stage: "In Progress", person: "Bo" }, { setup, person: "@ann" }), []);
+  assert.deepEqual(workAssigneeProps({ status: "In Progress" }, { ...options, setup: taskSetup({ fields: { assignee: { on: false } } }) }), []);
 });
