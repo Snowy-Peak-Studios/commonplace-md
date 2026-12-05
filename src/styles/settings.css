@@ -157,3 +157,9 @@
 
 .task-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; font-size: 13px; }
 @media (max-width: 640px) { .task-pause .btn { min-height: 44px; padding-inline: 16px; } }
+
+/* Keep the parent picker editable while giving its saved target a separate navigation link. */
+.tf-parent-control { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tf-parent-control > .input { flex: 1 1 0; min-width: 0; }
+.task-parent-link { flex: none; min-height: 44px; min-width: 44px; }
+.preview > .task-parent-link { margin: 0 0 8px; }

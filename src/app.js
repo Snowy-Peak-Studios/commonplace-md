@@ -1409,7 +1409,7 @@ function renderPreview() {
   const aiEstimate = isTask ? aiEstimateField(f, setup) : null;
   const propsOpen = isTask ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
   const pauseInfo = isTask && !form ? taskPauseControls(f, setup, props ?? {}) : null;
-  fill(f.dom.preview, title, form, pauseInfo, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo, propsOpen) : "", body);
+  fill(f.dom.preview, title, form, isTask && !form ? parentTaskLink(f, setup, props) : null, pauseInfo, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo, propsOpen) : "", body);
   commentFocus?.focus();
   fitWide(f);
 }
@@ -2134,6 +2134,18 @@ function shownValue(raw) {
   return raw == null ? "" : String(raw);
 }
 
+/** Link only to a saved parent task in this vault, including values saved as a task ID. */
+function parentTaskLink(f, setup, props) {
+  const field = setup.fields.find(x => x.key === "part_of" && x.on);
+  const value = field && props?.[field.prop];
+  if (!String(value ?? "").trim()) return null;
+  const tree = app.trees.get(f.repo.id), known = taskNotes(f.repo, setup).notes ?? [];
+  const target = findTask(known, value)?.path || tree?.index.resolve(linkTarget(value), f.path);
+  if (!target || target === f.path || !tree?.files.has(target) || !isSetupTask(setup, target)) return null;
+  return h("a", { class: "btn ghost small task-parent-link", href: hrefFor(f.repo, target),
+    "aria-label": "Open parent task " + shownName(target), title: "Open " + shownName(target) }, icon("up"), "Open parent");
+}
+
 /** The setup's fields that are on, as pickers and inputs over a task's text. Each change saves that one line. */
 function taskForm(f, setup) {
   const props = noteProps(f.text);
@@ -2178,7 +2190,8 @@ function taskForm(f, setup) {
     }
     control.addEventListener("change", () => setTaskField(f, field, control.value, control));
     const unit = field.kind === "number" && field.unit ? h("small", { class: "muted" }, ` (${field.unit})`) : null;
-    return [h("label", { class: "tf-label", for: id }, field.label, unit), control];
+    const parentLink = field.key === "part_of" ? parentTaskLink(f, setup, props) : null;
+    return [h("label", { class: "tf-label", for: id }, field.label, unit), parentLink ? h("div", { class: "tf-parent-control" }, control, parentLink) : control];
   });
   if (!cells.length) return null;
   return h("section", { class: "task-form", "aria-label": "Task fields" }, h("div", { class: "tf-grid" }, cells), taskPauseControls(f, setup, props), lists);

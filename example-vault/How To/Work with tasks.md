@@ -20,6 +20,8 @@ A new task starts with every field that's on, and with the boxes below.
 
 On a task, the fields are pickers above the note: a list for choices, a date picker, a number, a page name. A change is saved at once, one line in one commit.
 
+When a saved **Parent task** points to another task, **Open parent** appears beside the picker. It opens the saved parent without saving or changing the relation; use the picker to edit it. Read-only tasks still show navigation without edit controls. Blank, missing, self or non-task targets show no shortcut. Renamed Parent task properties and task IDs work; the normal unsaved-changes confirmation applies. Use a keyboard or touch.
+
 ## Subtasks, relations and commits
 
 A task shows three boxes where its note has their blocks:
