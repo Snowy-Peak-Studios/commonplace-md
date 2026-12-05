@@ -29,6 +29,7 @@ import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, reviveDat
 import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView, printNote } from "./print.js";
+import { noteCopy, saveNoteCopy } from "./note-export.js";
 import { aiTimeSamples, aiTimeEstimate, aiTimeLabel, aiMinutes } from "./ai-time.js";
 import { isPaused, pauseEdits, pausedMinutes, epicPaused } from "./task-pause.js";
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
@@ -709,6 +710,7 @@ function renderHeader() {
   const writable = canWrite();
   $("#new-btn").hidden = !writable;
   $("#export-pdf-btn").hidden = f?.kind !== "md";
+  $("#export-note-btn").hidden = f?.kind !== "md";
   $("#side-new").hidden = !writable;
   if (f) {
     const dir = dirName(f.path);
@@ -2335,6 +2337,36 @@ async function setTaskField(f, field, input, control) {
     toast(e.isConflict ? `Not changed: ${shownName(f.path)} changed on ${savedOn(f.repo)}. Reload it first.` : `Not changed: ${e.message}`, "error");
     if (control.isConnected) control.disabled = false;
   }
+}
+
+/** Save the current source, including unsaved edits, as a separate file. */
+async function exportNote() {
+  const f = app.file;
+  if (f?.kind !== "md") return;
+  const native = typeof globalThis.showSaveFilePicker === "function";
+  const format = h("select", { id: "note-copy-format", class: "input" },
+    h("option", { value: "md" }, "Markdown (.md)"), h("option", { value: "txt" }, "Plain text (.txt)"));
+  const status = h("p", { role: "status", class: "muted" });
+  let button;
+  await modal({ title: "Save a copy", body: [
+    h("p", {}, f.dirty ? "This copy includes your unsaved edits. Your note and its draft stay as they are." : "Your note stays as it is."),
+    h("p", {}, "Both formats contain the complete note source, including Markdown and properties. Images stay as links."),
+    h("label", { for: "note-copy-format" }, "File format"), format,
+    h("p", { class: "muted" }, native ? "Choose a name and destination in the next dialog."
+      : "Your browser will download the copy. Its download settings decide where it is saved."), status,
+  ], buttons: [{ label: "Cancel", value: false }, { label: native ? "Choose destination" : "Download copy", kind: "primary", icon: "download", onclick: async () => {
+    if (app.file !== f) { status.textContent = "The open note changed. Close this dialog and try again."; return false; }
+    button.disabled = true;
+    format.disabled = true;
+    try {
+      // This call reaches the native picker before awaiting anything, preserving the click's user activation.
+      const result = await saveNoteCopy(noteCopy(f.path, f.text, format.value));
+      if (result === "cancelled") { status.textContent = "Cancelled. Your note and draft are unchanged."; return false; }
+      toast(result === "saved" ? "Copy saved. Your note is unchanged." : "Copy download started. Your note is unchanged.", "ok");
+      return true;
+    } catch (error) { status.textContent = "Copy not saved: " + error.message; return false; }
+    finally { button.disabled = false; format.disabled = false; }
+  } }], onOpen: ({ buttons }) => { button = buttons[1]; format.focus(); } });
 }
 
 // ---- the top tasks to start: in a ```top-tasks block, on an inbox or any other page ----
@@ -6296,6 +6328,7 @@ function start() {
   versionBtn.title = DEV_BUILD ? "The released version: reviewed and steady" : "The newest work, before it's released: things may break";
   versionBtn.addEventListener("click", () => { closeMenu(); switchVersion(!DEV_BUILD); });
   versionBtn.hidden = DOWNLOAD;
+  $("#export-note-btn").addEventListener("click", () => { closeMenu(); exportNote(); });
   $("#export-pdf-btn").addEventListener("click", async () => {
     closeMenu();
     const f = app.file;

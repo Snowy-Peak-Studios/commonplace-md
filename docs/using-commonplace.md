@@ -73,6 +73,7 @@ Each block's options, with examples: the [block reference](blocks.md).
 - Your notes are plain Markdown files in your own GitHub repo or locally on your PC.
 - Read and edit them on a computer or a phone, and install it as an app.
 - **Export as PDF:** open a note, then **More (⋯) › Export as PDF**. Choose **Save as PDF** in the browser's print dialog (on phones, use the available Print/share option). It prints a light copy with folded sections open and app controls hidden; cancelling keeps your note and drafts as they were.
+- **Save a copy:** choose **Markdown** or **Plain text** from **More (⋯) > Save a copy**. Both keep the full raw note source, including properties and Markdown; images remain links. Where supported, choose a destination in the native save dialog; otherwise the browser uses its configured download location. The copy includes current unsaved edits; the original note and draft stay unchanged, and cancel or error keeps them.
 - Wikilinks, embeds, callouts, diagrams, checklists, and tables of your notes from `.base` files.
 - Inboxes, invite links and read-only mode for working as a team, and rules for AI agents if you like.
 - Free: no server, no account of ours, nothing to install.

@@ -13,6 +13,12 @@ Press **Save** (or Ctrl+S). Each save is one commit in your repo. A note with un
 
 Ticking a checkbox in Read mode is a change too: **Save** keeps it.
 
+## Save a separate copy
+
+Choose **More (⋯) > Save a copy**, then **Markdown** or **Plain text**. Both keep the full raw note source, including properties and Markdown; images remain links. Where supported, choose a destination in the native save dialog. Otherwise, the browser uses its configured download location.
+
+The copy includes your current unsaved edits. Your original note and draft stay unchanged; canceling or an error keeps them.
+
 ## Drafts
 
 What you type is kept on the device until it's saved. If you close the note (or the app) first, the next time it opens it offers the changes back: **Restore them** or **Discard**.
