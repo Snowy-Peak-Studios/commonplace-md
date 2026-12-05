@@ -19,6 +19,10 @@ Choose **More (⋯) > Save a copy**, then **Markdown** or **Plain text**. Both k
 
 The copy includes your current unsaved edits. Your original note and draft stay unchanged; canceling or an error keeps them.
 
+## Export a PDF
+
+Choose **More (⋯) > Export as PDF** to download a full, expanded, light-theme PDF, including current unsaved edits. It renders locally; your note, draft and fold state stay unchanged. PDF pages are images, not selectable or searchable text. Very long notes are refused with a message, so export smaller sections. Browser Print remains available separately from the browser menu or Ctrl+P.
+
 ## Drafts
 
 What you type is kept on the device until it's saved. If you close the note (or the app) first, the next time it opens it offers the changes back: **Restore them** or **Discard**.

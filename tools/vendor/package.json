@@ -1,9 +1,10 @@
 {
   "name": "commonplace-md-vendor",
   "private": true,
-  "description": "Builds vendor/vendor.js, the one bundled file of third-party code the app imports, and copies Mermaid's prebuilt vendor/mermaid.min.js, which the app loads only for pages with diagrams. Run: npm install && npm run build",
+  "description": "Builds the core vendor/vendor.js bundle, copies Mermaid, and builds the lazy vendor/pdf-export.js renderer. Run npm install and npm run build.",
   "scripts": {
-    "build": "esbuild entry.js --bundle --format=esm --minify --legal-comments=eof --target=es2020 --outfile=../../vendor/vendor.js && node -e \"require('fs').copyFileSync('node_modules/mermaid/dist/mermaid.min.js', '../../vendor/mermaid.min.js')\""
+    "build": "esbuild entry.js --bundle --format=esm --minify --legal-comments=eof --target=es2020 --outfile=../../vendor/vendor.js && node -e \"require('fs').copyFileSync('node_modules/mermaid/dist/mermaid.min.js', '../../vendor/mermaid.min.js')\" && npm run build:pdf",
+    "build:pdf": "esbuild pdf-entry.js --bundle --format=esm --minify --legal-comments=eof --target=es2020 --outfile=../../vendor/pdf-export.js"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -25,6 +26,7 @@
     "@lezer/highlight": "^1.2.5",
     "dompurify": "^3.2.1",
     "esbuild": "^0.24.0",
+    "html2pdf.js": "0.14.0",
     "js-yaml": "^4.1.0",
     "lucide": "^0.460.0",
     "markdown-it": "^14.1.0",

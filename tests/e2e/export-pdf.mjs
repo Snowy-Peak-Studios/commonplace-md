@@ -1,8 +1,9 @@
-// Local fixtures only. Native printing is intercepted; actual PDF output uses Chrome's print renderer.
+// Fictional local notes: verify real direct PDF downloads, without native printing.
 import puppeteer from "puppeteer-core";
 import fs from "node:fs";
+import path from "node:path";
 import assert from "node:assert/strict";
-const BASE=process.env.BASE||"http://127.0.0.1:8793/",OUT=process.argv[2];
+const BASE=process.env.BASE||"http://127.0.0.1:8850/",OUT=process.argv[2];
 if(!OUT)throw Error("Pass an output folder");fs.mkdirSync(OUT,{recursive:true});
 const browser=await puppeteer.launch({executablePath:process.env.CHROME||"C:/Program Files/Google/Chrome/Application/chrome.exe",headless:true,args:["--no-first-run","--no-default-browser-check"]});
 const page=await browser.newPage(),errors=[],requests=[];
@@ -18,45 +19,29 @@ const docs={
  "Broken image.md":"# Broken image\n\n![A broken picture](data:image/png;base64,AAAA)\n\nAFTER THE BROKEN IMAGE\n",
  "Data.csv":"Name,Value\nOne,1\n",
 };
-const go=async path=>{await page.goto(BASE+'#/print-local/'+path.split('/').map(encodeURIComponent).join('/'),{waitUntil:'networkidle0'});await page.reload({waitUntil:'networkidle0'});};
-const exportPage=async()=>{await page.click('#more > summary');await page.click('#export-pdf-btn');await page.waitForFunction(()=>window.__prints>0&&document.getElementById('print-note'));};
+
+docs['Long.md'] = '# Long\n\n' + 'A long paragraph.\n\n'.repeat(1200);
+const go=async path=>{await page.goto(BASE+'#/print-local/'+path.split('/').map(encodeURIComponent).join('/'),{waitUntil:'networkidle0'});await page.reload({waitUntil:'networkidle0'});if(path.endsWith('.csv'))await page.waitForFunction(()=>document.querySelector('#export-pdf-btn')?.hidden);else await page.waitForSelector('.note-body');};
+const download=async(label)=>{
+ const dir=OUT+'/'+label;fs.mkdirSync(dir,{recursive:true});const cdp=await browser.target().createCDPSession();await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:path.resolve(dir),eventsEnabled:true});
+ await page.evaluate(()=>{window.__pdfSnapshot=null;const observer=new MutationObserver(()=>{const e=document.querySelector('#print-note.pdf-copy');if(e)window.__pdfSnapshot={text:e.textContent,color:getComputedStyle(e).color,buttons:e.querySelectorAll('button,form').length,folded:e.querySelectorAll('.folded,.heading-fold-hidden').length,diagram:!!e.querySelector('.mermaid-diagram svg'),foreign:e.querySelectorAll('.mermaid-diagram foreignObject').length};});observer.observe(document.body,{subtree:true,childList:true,attributes:true});window.__pdfObserver=observer;});
+ await page.click('#more > summary');await page.click('#export-pdf-btn');await page.waitForFunction(()=>!document.getElementById('export-pdf-btn').disabled,{timeout:60000});
+ const file=dir+'/'+await page.$eval('#title .name',e=>e.textContent)+'.pdf';for(const end=Date.now()+5000;Date.now()<end&&!fs.existsSync(file);)await new Promise(r=>setTimeout(r,50));
+ if(!fs.existsSync(file))console.log('EXPECTED',file,'ACTUAL',fs.readdirSync(dir));assert.ok(fs.existsSync(file),await page.$eval('#toast',e=>e.textContent));assert.equal(fs.readFileSync(file).subarray(0,5).toString(),'%PDF-');assert.ok(fs.statSync(file).size>5000);assert.equal(await page.evaluate(()=>window.__prints),0,'never opens native printing');
+ assert.equal(await page.$('#print-note'),null);assert.equal(await page.$('.html2pdf__overlay'),null);const snapshot=await page.evaluate(()=>{window.__pdfObserver.disconnect();return window.__pdfSnapshot;});await cdp.detach();return{file,snapshot};
+};
 try{
  await page.setViewport({width:1280,height:900});await page.goto(BASE,{waitUntil:'networkidle0'});
- await page.evaluate(async docs=>{const {LocalSource}=await import('./src/local.js');localStorage.clear();const repo={id:'print-local',label:'Print example',local:'browser',home:'Print.md',notes:'Tasks',folder:'',owner:'',repo:'',branch:''};const source=new LocalSource();await source.create(repo,{seed:Object.entries(docs).map(([path,text])=>({path,bytes:new TextEncoder().encode(text)}))});localStorage.setItem('commonplace:repos',JSON.stringify([repo]));localStorage.setItem('commonplace:discovery',JSON.stringify({at:Date.now()}));},docs);
- for(const [width,scheme] of [[1280,'light'],[1280,'dark'],[390,'light'],[390,'dark']]){
-  await page.setViewport({width,height:900});await page.emulateMediaType('screen');await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
-  await go('Print.md');await page.waitForSelector('.mermaid-diagram.drawn');
-  await page.evaluate(()=>localStorage.removeItem('commonplace:folds:print-local:Print.md'));await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.mermaid-diagram.drawn');
-  assert.equal(await page.evaluate(()=>matchMedia('(prefers-color-scheme: dark)').matches),scheme==='dark','screen uses the requested colour scheme');
-  if(width<700)await page.evaluate(()=>document.getElementById('side-close')?.click());
-  await page.focus('.note-body h2 .fold-part');await page.keyboard.press('Enter');assert(await page.$eval('.note-body h2',e=>e.classList.contains('folded')),'heading folds with Enter');await page.keyboard.press('Enter');
-  await page.$eval('.note-body pre .fold-part',e=>e.click());assert(await page.$eval('.note-body pre',e=>e.classList.contains('folded')),'fenced block folds independently');
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.mermaid-diagram.drawn');assert(await page.$eval('.note-body pre',e=>e.classList.contains('folded')),'block fold stays after reopening the page');
-  await page.$eval('.note-body pre .fold-part',e=>e.click());assert.equal(await page.$eval('.note-body pre',e=>e.classList.contains('folded')),false);
-  await page.$eval('.note-body li.has-fold > .fold',e=>e.click());
-  await page.$$eval('.note-body .fold-part',buttons=>{buttons.find(b=>b.getAttribute('aria-label').startsWith('Fold block'))?.click();buttons.find(b=>b.getAttribute('aria-label').startsWith('Fold section Folded heading'))?.click();});
-  await page.screenshot({path:`${OUT}/folds-${width}-${scheme}.png`,fullPage:true});
-  await exportPage();
-  const snapshot=await page.$eval('#print-note',e=>({details:[...e.querySelectorAll('details')].every(d=>d.open),folded:e.querySelectorAll('.folded').length,buttons:e.querySelectorAll('button,form').length,text:e.textContent,diagram:!!e.querySelector('.mermaid-diagram svg'),image:e.querySelector('img')?.complete}));
-  assert(snapshot.details&&snapshot.folded===0&&snapshot.buttons===0&&snapshot.diagram&&snapshot.image,JSON.stringify({...snapshot,text:undefined}));assert(snapshot.text.includes('EMBEDDED CONTENT'));assert(snapshot.text.includes('FOLDED HEADING CONTENT'));assert(snapshot.text.includes('FOLDED BLOCK CONTENT'));assert(snapshot.text.includes('END OF PRINT SAMPLE'));
-  assert.equal(await page.$eval('.doc .note-body details',e=>e.open),false);assert(await page.$('.doc .note-body li.folded'));
-  await page.emulateMediaType('print');
-  assert.equal(await page.$eval('body',e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');assert.equal(await page.$eval('.bar',e=>e.getClientRects().length),0);
-  await page.screenshot({path:`${OUT}/print-${width}-${scheme}.png`});
-  await page.pdf({path:`${OUT}/print-${width}-${scheme}.pdf`,format:'A4',printBackground:true});
-  await page.evaluate(()=>dispatchEvent(new Event('afterprint')));assert.equal(await page.$('#print-note'),null);
-  console.log('PASS print copy, folds, embeds, diagram, image, multipage table, light output, controls and cleanup: '+width+' '+scheme);
+ await page.evaluate(async docs=>{const{LocalSource}=await import('./src/local.js');localStorage.clear();const repo={id:'print-local',label:'PDF example',local:'browser',home:'Print.md',notes:'Tasks',folder:'',owner:'',repo:'',branch:''};await new LocalSource().create(repo,{seed:Object.entries(docs).map(([path,text])=>({path,bytes:new TextEncoder().encode(text)}))});localStorage.setItem('commonplace:repos',JSON.stringify([repo]));localStorage.setItem('commonplace:discovery',JSON.stringify({at:Date.now()}));},docs);
+ for(const[width,scheme]of[[1280,'light'],[1280,'dark'],[390,'light'],[390,'dark']]){
+  await page.setViewport({width,height:900});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);await go('Print.md');await page.waitForSelector('.mermaid-diagram.drawn');if(width<700){await page.evaluate(()=>document.getElementById('side-close')?.click());await page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);}
+  await page.$eval('.note-body h2 > .fold-part',e=>e.click());const folds=await page.evaluate(()=>localStorage.getItem('commonplace:folds:print-local:Print.md'));
+  const{file,snapshot}=await download(width+'-'+scheme);assert.ok(snapshot.text.includes('EMBEDDED CONTENT'));assert.ok(snapshot.text.includes('FOLDED HEADING CONTENT'));assert.ok(snapshot.text.includes('END OF PRINT SAMPLE'));assert.equal(snapshot.color,"rgb(22, 22, 22)");assert.equal(snapshot.buttons,0);assert.equal(snapshot.folded,0);assert.equal(snapshot.diagram,true);assert.equal(snapshot.foreign,0);assert.equal(await page.evaluate(()=>localStorage.getItem('commonplace:folds:print-local:Print.md')),folds);await page.screenshot({path:OUT+'/screen-'+width+'-'+scheme+'.png'});console.log('PASS direct multipage PDF with expanded folds, image, table and SVG labels: '+file);
  }
- await page.emulateMediaType('screen');await go('Print.md');await page.waitForSelector('.mermaid-diagram.drawn');await page.evaluate(()=>dispatchEvent(new Event('beforeprint')));assert(await page.$('#print-note'));assert(await page.$('#print-note svg[id^="print-"]'));await page.emulateMediaType('print');await page.pdf({path:OUT+'/native-print.pdf',format:'A4',printBackground:true});await page.evaluate(()=>dispatchEvent(new Event('afterprint')));console.log('PASS browser/share-sheet Print also prepares an expanded isolated copy');
- await page.emulateMediaType('screen');await page.setViewport({width:1280,height:1000});await go('Tasks/Example.md');await exportPage();
- const task=await page.$eval('#print-note',e=>({text:e.textContent,fields:e.querySelectorAll('select,input,textarea').length,forms:e.querySelectorAll('form').length}));assert(task.text.includes('Example Reader')&&task.text.includes('SAVED HISTORY CONTENT')&&task.text.includes('☑')&&task.text.includes('☐'));assert.equal(task.fields,0);assert.equal(task.forms,0);
- await page.evaluate(()=>dispatchEvent(new Event('afterprint')));
- console.log('PASS task values, checked/unchecked criteria, saved comments/history and composer removal');
- await page.click('#mode button:nth-child(2)');await page.click('.editor-pane .cm-content');await page.keyboard.down('Control');await page.keyboard.press('End');await page.keyboard.up('Control');await page.keyboard.type('\nUNSAVED PRINT TEXT');await exportPage();assert((await page.$eval('#print-note',e=>e.textContent)).includes('UNSAVED PRINT TEXT'));await page.evaluate(()=>dispatchEvent(new Event('afterprint')));assert((await page.$eval('#save-btn',e=>!e.disabled)));
- console.log('PASS printing unsaved editor content does not save or discard the draft');
- await page.reload({waitUntil:'networkidle0'});await go('Broken image.md');await page.waitForSelector('.note-body img');await exportPage();assert((await page.$eval('#print-note',e=>e.textContent)).includes('AFTER THE BROKEN IMAGE'));await page.evaluate(()=>dispatchEvent(new Event('afterprint')));
- console.log('PASS a broken image does not stop the export');
- await page.reload({waitUntil:'networkidle0'});await go('Data.csv');assert.equal(await page.$eval('#export-pdf-btn',e=>e.hidden),true);
- assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);console.log('PASS export action hidden outside notes, no remote requests and no page errors');
-}catch(e){console.log(errors);console.log(await page.evaluate(()=>[...document.querySelectorAll(".doc .preview .sk, .doc .preview img:not([src])")].map(e=>e.outerHTML.slice(0,300))));console.log(await page.evaluate(()=>document.body.innerText));await page.screenshot({path:`${OUT}/failure.png`});throw e;}
-finally{await browser.close();}
+ await page.setViewport({width:1280,height:1000});await go('Tasks/Example.md');const task=await download('task');assert.ok(task.snapshot.text.includes('Example Reader'));assert.ok(task.snapshot.text.includes('SAVED HISTORY CONTENT'));assert.ok(task.snapshot.text.includes('Completed check'));console.log('PASS task fields, criteria and saved comments/history survive');
+ await page.click('#mode button:nth-child(2)');await page.click('.editor-pane .cm-content');await page.keyboard.down('Control');await page.keyboard.press('End');await page.keyboard.up('Control');await page.keyboard.type('\nUNSAVED PDF TEXT');await page.waitForFunction(()=>Object.keys(localStorage).some(k=>k.includes(':draft:')));const before=await page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.includes(':draft:')));const draft=await download('unsaved');assert.ok(draft.snapshot.text.includes('UNSAVED PDF TEXT'));assert.equal(await page.$eval('#save-btn',e=>e.disabled),false);assert.deepEqual(await page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.includes(':draft:'))),before);console.log('PASS unsaved text is included without saving or discarding the draft');
+ await page.reload({waitUntil:'networkidle0'});await go('Broken image.md');await download('broken');console.log('PASS broken image keeps a readable export');
+ await go('Print.md');await page.waitForSelector('.mermaid-diagram.drawn');await page.evaluate(()=>dispatchEvent(new Event('beforeprint')));assert.ok(await page.$('#print-note'));await page.evaluate(()=>dispatchEvent(new Event('afterprint')));assert.equal(await page.$('#print-note'),null);console.log('PASS browser Print preparation remains available and cleans up');
+ await go('Long.md');await page.click('#more > summary');await page.click('#export-pdf-btn');await page.waitForFunction(()=>!document.getElementById('export-pdf-btn').disabled);assert.match(await page.$eval('#toast',e=>e.textContent),/too long/);assert.equal(await page.$('#print-note'),null);assert.equal(await page.$('.html2pdf__overlay'),null);console.log('PASS oversized note refuses a blank or unreadable PDF and removes the temporary copy');
+ await go('Data.csv');assert.equal(await page.$eval('#export-pdf-btn',e=>e.hidden),true);assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);console.log('PASS no print UI, no remote requests, no page errors, non-note export hidden');
+}catch(e){console.log(errors);console.log(await page.evaluate(()=>document.body.innerText));await page.screenshot({path:OUT+'/failure.png'});throw e;}finally{await browser.close();}

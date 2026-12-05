@@ -28,7 +28,8 @@ import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, reviveDates } from "./bases.js";
 import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
-import { createPrintView, clearPrintView, printNote } from "./print.js";
+import { createPrintView, clearPrintView } from "./print.js";
+import { exportPdf } from "./pdf-export.js";
 import { noteCopy, saveNoteCopy } from "./note-export.js";
 import { aiTimeSamples, aiTimeEstimate, aiTimeLabel, aiMinutes } from "./ai-time.js";
 import { isPaused, pauseEdits, pausedMinutes, epicPaused } from "./task-pause.js";
@@ -3590,7 +3591,8 @@ function diagramSvg(src, theme = matchMedia("(prefers-color-scheme: dark)").matc
   if (!diagramSvgs.has(key)) {
     diagramSvgs.set(key, loadMermaid().then(async (mermaid) => {
       if (mermaidTheme !== theme) {
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme });
+        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: theme === "pdf" ? "default" : theme,
+          htmlLabels: theme !== "pdf", flowchart: { htmlLabels: theme !== "pdf" } });
         mermaidTheme = theme;
       }
       // suppressErrorRendering: on bad syntax render() just throws, leaving no error graphic in the page.
@@ -6338,7 +6340,10 @@ function start() {
     try {
       // Flush the current editor into the preview; no save or remote write is needed.
       renderPreview();
-      await printNote({ preview: f.dom.preview, title: shownName(f.path), isCurrent: () => app.file === f, drawDiagram: src => diagramSvg(src, "default") });
+      toast("Preparing PDF...", "info", 15000);
+      const blob = await exportPdf({ preview: f.dom.preview, title: shownName(f.path), isCurrent: () => app.file === f, drawDiagram: src => diagramSvg(src, "pdf") });
+      await saveNoteCopy({ name: shownName(f.path) + ".pdf", blob }, { picker: null });
+      toast("PDF download started. Your note is unchanged.", "ok");
     } catch (error) { toast(error.message, "error"); }
     finally { button.disabled = false; }
   });

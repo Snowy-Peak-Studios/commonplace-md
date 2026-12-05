@@ -65,9 +65,8 @@ async function ready(preview, isCurrent) {
   if (!isCurrent()) throw Error("The page changed. Export the current page again.");
 }
 
-export async function printNote({ preview, title, isCurrent, drawDiagram, print = () => window.print() }) {
-  if (active) return;
-  if (typeof window.print !== "function") throw Error("Open this page in your browser, then choose Share or the browser menu, Print, and Save as PDF.");
+/** Prepare the expanded light-theme copy for either printing or direct PDF generation. */
+export async function preparePrintView({ preview, title, isCurrent, drawDiagram }) {
   await ready(preview, isCurrent);
   const root = createPrintView(preview, title);
   try {
@@ -84,8 +83,16 @@ export async function printNote({ preview, title, isCurrent, drawDiagram, print 
       } finally { clearTimeout(timer); }
     }));
     if (!isCurrent()) throw Error("The page changed. Export the current page again.");
+    return root;
+  } catch (error) { clearPrintView(); throw error; }
+}
+
+export async function printNote({ preview, title, isCurrent, drawDiagram, print = () => window.print() }) {
+  if (active) return;
+  if (typeof window.print !== "function") throw Error("Open this page in your browser, then choose Share or the browser menu, Print, and Save as PDF.");
+  await preparePrintView({ preview, title, isCurrent, drawDiagram });
+  try {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     print();
   } catch (error) { clearPrintView(); throw error; }
-  // afterprint also fires when the dialog is cancelled. Mobile print sheets can return before closing.
 }

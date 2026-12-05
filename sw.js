@@ -70,6 +70,7 @@ const SHELL = [
   "src/merge.js",
   "src/mirror.js",
   "src/note-export.js",
+  "src/pdf-export.js",
   "src/print.css",
   "src/print.js",
   "src/sprint-charts.js",
@@ -92,6 +93,7 @@ const SHELL = [
   "src/vault.js",
   "vendor/fonts/pixelify-sans-latin-ext.woff2",
   "vendor/fonts/pixelify-sans-latin.woff2",
+  "vendor/pdf-export.js",
   "vendor/vendor.js",
 ];
 // vendor/mermaid.min.js (~3.5 MB) is left out on purpose: the fetch handler below caches it the first time a diagram needs it.

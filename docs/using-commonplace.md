@@ -10,7 +10,7 @@
 - 🤖 **Your agents' rules and reports** live in the project, as notes you own.
 - ✅ **A task board** for you and your agent, or a whole team.
 - 🧩 **Built from blocks**: every feature that lives in a note (a task list, your inbox, stars, a sprint's progress) is a block you put where you want it. A note shows only the blocks you write in it ([below](#blocks-you-choose-what-a-note-shows)).
-- **Fold long notes as you read**: fold any heading's section or a block with its arrow. A section has one arrow: a block that is all there is under a heading, like a task's Description, folds with the heading's arrow, and an empty block has none. Your device remembers each note's folds; PDF export prints the full note.
+- **Fold long notes as you read**: fold any heading's section or a block with its arrow. A section has one arrow: a block that is all there is under a heading, like a task's Description, folds with the heading's arrow, and an empty block has none. Your device remembers each note's folds; PDF export downloads the full expanded note.
 - 🛠️ **Yours to change**: the rules, skills, task fields and code. Choose the views a note shows through its blocks and properties ([block reference](blocks.md); [Markdown examples](markdown-and-blocks.md)).
 - 🆓 **Free, and only yours**: no account of ours, no payments. You need only GitHub and a token you make.
 
@@ -72,7 +72,7 @@ Each block's options, with examples: the [block reference](blocks.md).
 
 - Your notes are plain Markdown files in your own GitHub repo or locally on your PC.
 - Read and edit them on a computer or a phone, and install it as an app.
-- **Export as PDF:** open a note, then **More (⋯) › Export as PDF**. Choose **Save as PDF** in the browser's print dialog (on phones, use the available Print/share option). It prints a light copy with folded sections open and app controls hidden; cancelling keeps your note and drafts as they were.
+- **Export as PDF:** open the note, then **More (⋯) > Export as PDF**. A complete, expanded light-theme PDF downloads directly, including formatted content, images, tables, diagrams and current unsaved edits; no print dialog opens. Rendering stays local and nothing is uploaded. The original note, its draft and fold state are unchanged. PDF pages are images, so text cannot be selected or searched. Very long notes show a message and are refused; export smaller sections. Browser Print remains available separately from the browser menu or Ctrl+P.
 - **Save a copy:** choose **Markdown** or **Plain text** from **More (⋯) > Save a copy**. Both keep the full raw note source, including properties and Markdown; images remain links. Where supported, choose a destination in the native save dialog; otherwise the browser uses its configured download location. The copy includes current unsaved edits; the original note and draft stay unchanged, and cancel or error keeps them.
 - Wikilinks, embeds, callouts, diagrams, checklists, and tables of your notes from `.base` files.
 - Inboxes, invite links and read-only mode for working as a team, and rules for AI agents if you like.

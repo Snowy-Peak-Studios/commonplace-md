@@ -24,3 +24,16 @@
 | Pixelify Sans (The Pixelify Sans Project Authors) | SIL Open Font License 1.1 |
 
 Each package's full license text is in its folder under `tools/vendor/node_modules/` after `npm install`.
+
+`pdf-export.js` is the separately bundled, locally loaded PDF renderer, built by `tools/vendor` from the exact versions in its lockfile. It is executed only for PDF export and makes no service calls.
+
+| Package | License |
+| --- | --- |
+| html2pdf.js | MIT |
+| jsPDF (with fflate, fast-png and iobuffer) | MIT |
+| ICC profile code bundled by jsPDF (Adobe Systems Incorporated) | BSD-3-Clause |
+| html2canvas (with css-line-break, text-segmentation, utrie and base64-arraybuffer) | MIT |
+| core-js | MIT |
+| DOMPurify | Apache-2.0 or MPL-2.0 |
+
+The bundle retains the packages' license notices; full license texts are also present in their installed package folders.
