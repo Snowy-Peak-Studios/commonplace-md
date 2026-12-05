@@ -4,7 +4,7 @@
   "description": "Builds the core vendor/vendor.js bundle, copies Mermaid, and builds the lazy vendor/pdf-export.js renderer. Run npm install and npm run build.",
   "scripts": {
     "build": "esbuild entry.js --bundle --format=esm --minify --legal-comments=eof --target=es2020 --outfile=../../vendor/vendor.js && node -e \"require('fs').copyFileSync('node_modules/mermaid/dist/mermaid.min.js', '../../vendor/mermaid.min.js')\" && npm run build:pdf",
-    "build:pdf": "esbuild pdf-entry.js --bundle --format=esm --minify --legal-comments=eof --target=es2020 --outfile=../../vendor/pdf-export.js"
+    "build:pdf": "node build-pdf.mjs"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",
