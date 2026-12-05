@@ -16,6 +16,8 @@
 
 **Commonplace.md** brings your wiki, notes and task board together as plain Markdown files you own. Keep them in a local vault on one device, or in your own GitHub repo for a team and multiple devices. It runs in your browser and can be installed as an app.
 
+The name comes from a **commonplace book**: a notebook where you collect ideas, quotes and useful information to return to later. **`.md`** is the file extension for Markdown, the plain-text format used for your notes.
+
 - **Notes that stay yours:** linked pages, pictures, checklists, diagrams and tables, with tags and 0 to 5 stars to find the best ones.
 - **Write Markdown with less typing:** format selected text with the editor toolbar, or use Insert for larger blocks.
 - **Fold as you read:** headings fold their section, and each block can fold on its own. Your device remembers per note; PDF export includes the full page.
