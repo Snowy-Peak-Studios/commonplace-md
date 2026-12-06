@@ -10,7 +10,7 @@ import {
   mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate,
   splitFrontMatter, titleProblem, toLf, inboxCandidates, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
-  withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks, WAITING,
+  withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
   isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
   sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, githubFileUrl, assetList, assetOptions,
@@ -32,7 +32,7 @@ import { createPrintView, clearPrintView } from "./print.js";
 import { exportPdf } from "./pdf-export.js";
 import { noteCopy, saveNoteCopy } from "./note-export.js";
 import { aiTimeSamples, aiTimeEstimate, aiTimeLabel, aiMinutes } from "./ai-time.js";
-import { isPaused, pauseEdits, pausedMinutes, epicPaused } from "./task-pause.js";
+import { isPaused, isPausedStatus, canPause, pauseEdits, pauseClears, pausedMinutes, epicPaused, PAUSED } from "./task-pause.js";
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
@@ -2200,7 +2200,7 @@ function taskForm(f, setup) {
 /** Pause is task-field chrome. It records a single note, keeping its assignee and child notes as saved. */
 function taskPauseControls(f, setup, props) {
   const statusKey = fieldProp(setup, "status"), status = String(props[statusKey] ?? "").trim().toLowerCase();
-  const paused = isPaused(props, statusKey), active = status === "in progress";
+  const paused = isPaused(props, statusKey), active = canPause(props, { statusKey, done: value => isDoneStatus(value, setup) });
   const children = taskNotes(f.repo, setup).notes ?? [];
   const tree = app.trees.get(f.repo.id);
   const derived = !paused && String(props[fieldProp(setup, "type")] ?? "").toLowerCase() === "epic" && epicPaused(
@@ -2230,7 +2230,7 @@ async function saveTaskPause(f, setup, control, action, targetStatus = null) {
     if (app.file !== f || f.dirty) return;
     if (data.sha !== f.sha || toLf(data.text) !== toLf(f.saved)) throw Error("This task changed. Reload it before changing the pause state.");
     const statusKey = fieldProp(setup, "status");
-    const entries = pauseEdits(noteProps(data.text), { statusKey, action });
+    const entries = pauseEdits(noteProps(data.text), { statusKey, action, done: value => isDoneStatus(value, setup) });
     if (targetStatus != null) entries[0] = [statusKey, targetStatus];
     const next = await withWorkSprint(f.repo, f.path, withProps(data.text, entries));
     const sprintKey = fieldProp(setup, "sprint");
@@ -2285,8 +2285,8 @@ const saidValue = (v, none) => (Array.isArray(v) ? (v.length ? v.map(linkName).j
 async function setTaskField(f, field, input, control) {
   if (field.key === "status") {
     const setup = taskSetupOf(f.repo), current = noteProps(f.text), status = String(input).trim().toLowerCase();
-    if (status === "paused" && !isPaused(current, field.prop)) return saveTaskPause(f, setup, control, "pause");
-    if (isPaused(current, field.prop) && status !== "paused") return saveTaskPause(f, setup, control, "resume", input);
+    if (isPausedStatus(status) && !isPaused(current, field.prop)) return saveTaskPause(f, setup, control, "pause", input);
+    if (isPaused(current, field.prop) && !isPausedStatus(status)) return saveTaskPause(f, setup, control, "resume", input);
   }
   // A parent task is picked by its ID or name, and can't be the task itself or one under it.
   if (field.kind === "task" && String(input ?? "").trim()) {
@@ -2390,7 +2390,8 @@ const returnFromWaiting = (note, days, today) => waitingReady(note.props, days, 
   ? { ...note, props: { ...note.props, status: "To Do" }, backFromWaiting: true }
   : note;
 
-const clearWaitingDate = (props) => props.waiting_since ? [["waiting_since", ""]] : [];
+/** A paused task coming back clears what its pause wrote. */
+const clearWaitingDate = (props) => pauseClears(props);
 
 /** One look-up per tree version and options, so typing in the inbox doesn't redo it. */
 const suggestLoads = new Map();
@@ -3209,22 +3210,21 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
       h("span", { class: "suggest-actions" }, extra));
   };
   const canDefer = (path, props) => suggestTasks([returnFromWaiting({ path, props }, waitDays)]).length > 0;
-  const defer = (path, button) => changeTask(repo, path, "status", WAITING, button, {
-    allow: (props) => canDefer(path, props),
-    also: () => [["waiting_since", isoDate()]],
+  // Not now pauses a free task; with no assignee, it comes back by itself after the waiting days.
+  const defer = (path, button) => changeTask(repo, path, "status", PAUSED, button, {
+    said: "paused", allow: (props) => canDefer(path, props),
   });
-  const bringBack = (path, button) => changeTask(repo, path, "status", "To Do", button, {
-    allow: (props) => String(props.status ?? "").trim().toLowerCase() === WAITING.toLowerCase(),
-    also: clearWaitingDate,
+  const bringBack = (path, button) => changeTask(repo, path, "status", RESUME, button, {
+    said: "resumed", allow: (props) => isPaused(props),
   });
-  const WAIT_TITLE = `Put it on the waiting list for ${waitDays} ${waitDays === 1 ? "day" : "days"}`;
+  const WAIT_TITLE = `Pause it: it comes back by itself in ${waitDays} ${waitDays === 1 ? "day" : "days"}`;
   loadSuggestions(repo, areas, who, count, sprintMode, order, waitDays).then(({ mine, whoLogin, free, waiting, allAreas: found, states: told, sprint, noSprintNow, setup: s }) => {
     allAreas = found;
     states = told;
     setup = s;
     /**
      * Putting a task off. With sprints, it's pushed to the next sprint (one commit of its sprint line); when
-     * there's no sprint after the one it's in, the button says so and offers the waiting list instead.
+     * there's no sprint after the one it's in, the button says so and offers to pause it instead.
      */
     const notNow = (n) => {
       if (!editable) return null;
@@ -3235,14 +3235,14 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
       const latest = sprint.next ?? sprint.now;
       return h("button", { class: "btn small ghost", type: "button",
         title: next ? `Move it into ${next.name}: it leaves ${sprint.now.name}'s top tasks`
-          : `There's no sprint after ${latest.name} yet: put it on the waiting list instead`,
+          : `There's no sprint after ${latest.name} yet: pause it instead`,
         onclick: async (e) => {
           const button = e.currentTarget;
           if (next) return changeTask(repo, n.path, sprint.prop, `[[${next.name}]]`, button, {
             said: `pushed to ${next.name}`, allow: (props) => canDefer(n.path, props), also: restore,
           });
           if (await confirmDialog(`No sprint after ${latest.name} yet`,
-            `Put ${shownName(n.path)} on the waiting list instead? It comes back after the waiting period. `
+            `Pause ${shownName(n.path)} instead? It comes back after the waiting period. `
             + `To push tasks to a new sprint, open ${latest.name} and press Start the next sprint.`, "Not now")) {
             defer(n.path, button);
           }
@@ -3271,15 +3271,15 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
         title: n.agent ? `${n.props.assignee}: an agent is working on it` : `Claimed by ${who}: your agent starts with it`,
       }, n.agent ? `${n.agent} is on it` : "Claimed")));
     const waitingList = waiting.length ? h("details", { class: "suggest-waiting" },
-      h("summary", {}, icon("chevron"), `Waiting (${waiting.length})`),
+      h("summary", {}, icon("chevron"), `Paused (${waiting.length})`),
       h("ol", { class: "suggest-list" }, waiting.map((n) => row(n,
         editable ? h("button", { class: "btn small ghost", type: "button",
-          title: "Return this task to To Do", onclick: (e) => bringBack(n.path, e.currentTarget),
-        }, "Bring back") : null)))) : null;
+          title: "Resume it: it goes back to the status it had before the pause", onclick: (e) => bringBack(n.path, e.currentTarget),
+        }, "Resume") : null)))) : null;
     if (!claimed.length && !free.length) return fill(list, h("li", { class: "muted" }, none), waitingList);
     fill(list, claimed, free.map((n) => row(n, [
       nextChip(n),
-      n.backFromWaiting ? h("span", { class: "chip" }, "Back from waiting") : null,
+      n.backFromWaiting ? h("span", { class: "chip" }, "Back from pause") : null,
       editable && who
         ? h("button", { class: "btn small", type: "button", title: `Set its status to In Progress and its assignee to ${who}${
           moveTo(n) ? `, and move it into ${moveTo(n).name}` : ""}`,
@@ -3362,11 +3362,14 @@ function refreshInboxBox(repo) {
   return true;
 }
 
+/** Asks changeTask for the status a paused task had before its pause. */
+const RESUME = Symbol("resume");
+
 /**
  * Updates a task from a top tasks box in one commit. `said` (e.g.
  * "pushed to Sprint 2") is what the commit and the message say instead of "<key> set to <value>".
  */
-async function changeTask(repo, path, key, value, picker, { said = "", also = () => [], allow = null, fresh = false } = {}) {
+async function changeTask(repo, path, key, wanted, picker, { said = "", also = () => [], allow = null, fresh = false } = {}) {
   picker.disabled = true;
   let saved = false;
   try {
@@ -3380,11 +3383,13 @@ async function changeTask(repo, path, key, value, picker, { said = "", also = ()
     const now = noteProps(text);
     const known = baseCache("baseProps", repo);
     const changed = allow && !allow(now);
-    const setup = taskSetupOf(repo), statusKey = fieldProp(setup, "status");
+    const setup = taskSetupOf(repo), statusKey = fieldProp(setup, "status"), done = (v) => isDoneStatus(v, setup);
+    // RESUME means the status the pause left.
+    const value = wanted !== RESUME ? wanted : isPaused(now, statusKey) ? pauseEdits(now, { statusKey, action: "resume", done })[0][1] : String(now[statusKey] ?? "");
     let pause = [];
-    if (!changed && key === statusKey && String(value).trim().toLowerCase() !== String(now[key] ?? "").trim().toLowerCase()) {
-      if (String(value).trim().toLowerCase() === "paused") pause = pauseEdits(now, { statusKey, action: "pause" }).slice(1);
-      else if (isPaused(now, statusKey)) pause = pauseEdits(now, { statusKey, action: "resume" }).slice(1);
+    if (!changed && key === statusKey && !(isPausedStatus(value) && isPaused(now, statusKey)) && String(value).trim().toLowerCase() !== String(now[key] ?? "").trim().toLowerCase()) {
+      if (isPausedStatus(value)) pause = pauseEdits(now, { statusKey, action: "pause", done }).slice(1);
+      else if (isPaused(now, statusKey)) pause = pauseEdits(now, { statusKey, action: "resume", done }).slice(1);
     }
     const next = !changed && await withWorkSprint(repo, path, setProps(text, [[key, value], ...also(now), ...pause]));
     if (!next || next === toLf(text)) {
@@ -3399,7 +3404,7 @@ async function changeTask(repo, path, key, value, picker, { said = "", also = ()
       known[res.sha] = noteProps(next);
       treeChanged(repo, path, res.sha);
       checkInboxDot(repo);
-      toast(said ? `${shownName(path)}: ${said}` : key === "status" && value === WAITING ? `${shownName(path)}: not now, it's on the waiting list`
+      toast(said ? `${shownName(path)}: ${said}` : key === "status" && isPausedStatus(value) ? `${shownName(path)}: paused`
         : `${shownName(path)}: ${key} is now ${value}`, "ok");
     }
     saved = !!next;

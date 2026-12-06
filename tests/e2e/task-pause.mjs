@@ -19,6 +19,7 @@ async function fixture({custom=false,readOnly=false}={}){
   "Tasks/Other.md":task("Other","In Progress"),
   "Tasks/Epic.md":task("Epic","In Progress").replace("type: Task","type: Epic").replace('sprint: "[[Sprint now]]"','sprint: ""'),
   "Tasks/Part.md":task("Part","Paused",'part_of: "[[Epic]]"\npaused_since: "2026-01-01T00:00:00Z"\n').replace('sprint: "[[Sprint now]]"','sprint: ""'),
+  "Tasks/Claimed.md":task("Claimed","To Do").replace('sprint: "[[Sprint now]]"','sprint: ""'),
   "Tasks/Finished.md":task("Finished","Done",'part_of: "[[Epic]]"\n').replace('sprint: "[[Sprint now]]"','sprint: ""'),
   "Board.md":"# Board\n```board\ncolumns: In Progress, Paused, Done\n```\n",
   "Inbox.md":"---\nowner: Example User\n---\n# Inbox\n```top-tasks\nowner: Example User\nrange: 20\n```\n",
@@ -64,17 +65,17 @@ try{
  await f.page.evaluate(()=>{window.pauseClock=Date.now();Date.now=()=>window.pauseClock;});
  await f.action("Pause");await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Resume');
  assert.equal(f.writes.length,1);assert.equal(f.props().status,"Paused");assert.ok(f.props().paused_since);assert.equal(f.props().assignee,"Example User (Agent)");assert.match(f.docs['Tasks/Active.md'],/A saved body/);
- await f.open("Inbox.md");await f.page.waitForSelector('.suggest-name');assert.equal(await f.page.$$eval('.suggest-name',els=>els.some(el=>el.textContent.includes('Active'))),false);
+ await f.open("Inbox.md");await f.page.waitForSelector('.suggest-name');assert.equal(await f.page.$$eval('.suggest-name',els=>els.some(el=>!el.closest('.suggest-waiting')&&el.textContent.includes('Active'))),false,'paused work leaves the queue; it shows only on the Paused list');
  await f.open('Sprints/Sprint now.md');await f.page.waitForSelector('.sprint-paused');assert.match(await f.page.$eval('.sprint-paused',el=>el.textContent),/1 paused/);assert.match(await f.page.$eval('.sprint-done',el=>el.textContent),/0 of 1/);
  await f.open('Tasks/Active.md');await f.page.evaluate(()=>{window.pauseClock+=330000;});await f.action('Resume');await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Pause');
- assert.equal(f.writes.length,2);assert.equal(f.props().paused_minutes,5.5);assert.equal(f.props().paused_since,null);assert.equal(f.props().status,'In Progress');assert.equal(f.props().assignee,'Example User (Agent)');assert.match(await f.page.$eval('.task-active-time',el=>el.textContent),/3 min/);
+ assert.equal(f.writes.length,2);assert.equal(f.props().paused_minutes,5.5);assert.equal(f.props().paused_since,'');assert.equal(f.props().status,'In Progress');assert.equal(f.props().assignee,'Example User (Agent)');assert.match(await f.page.$eval('.task-active-time',el=>el.textContent),/3 min/);
  console.log('PASS atomic Pause/Resume, preserved owner/body, queue and sprint exclusion, net recorded AI time');
  await f.open('Board.md');await f.page.waitForSelector('select[aria-label="Status of X-Active"]');
  await f.page.select('select[aria-label="Status of X-Active"]','Paused');await f.page.waitForFunction(()=>!!document.querySelector('.board-column[data-status="Paused"] .board-card[data-path="Tasks/Active.md"]'));
  assert.equal(f.props().status,'Paused');assert.ok(f.props().paused_since);
  await f.page.evaluate(()=>{window.pauseClock+=60000;});
  await f.page.select('select[aria-label="Status of X-Active"]','In Progress');await f.page.waitForFunction(()=>!document.querySelector('.board-column[data-status="Paused"] .board-card[data-path="Tasks/Active.md"]'));
- assert.equal(f.props().paused_since,null);assert.equal(f.props().paused_minutes,6.5);
+ assert.equal(f.props().paused_since,'');assert.equal(f.props().paused_minutes,6.5);
  console.log('PASS board status moves use the same atomic pause accounting');
  await f.open('Tasks/Active.md');
 
@@ -96,8 +97,17 @@ try{
  await f.open('Tasks/Epic.md');await f.page.waitForSelector('.task-effective-status');assert.match(await f.page.$eval('.task-effective-status',el=>el.textContent),/Paused/);
  const children=[f.docs['Tasks/Part.md'],f.docs['Tasks/Finished.md']],count=f.writes.length;await f.action('Pause');await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Resume');assert.equal(f.writes.length,count+1);assert.equal(f.writes.at(-1).path,'Tasks/Epic.md');assert.deepEqual([f.docs['Tasks/Part.md'],f.docs['Tasks/Finished.md']],children);
  console.log('PASS derived epic pause and explicit one-note epic pause preserve child records');
+ // a claimed To Do task pauses too, keeps who has it, shows on the paused list and resumes to To Do.
+ await f.open('Tasks/Claimed.md');await f.action('Pause');await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Resume');
+ const claimed=()=>noteProps(f.docs['Tasks/Claimed.md']);assert.equal(claimed().status,'Paused');assert.equal(claimed().paused_from,'To Do');assert.equal(claimed().assignee,'Example User (Agent)');
+ await f.open('Inbox.md');await f.page.waitForSelector('.suggest-waiting summary');assert.match(await f.page.$eval('.suggest-waiting summary',el=>el.textContent),/Paused \(\d+\)/);
+ await f.page.click('.suggest-waiting summary');
+ await f.page.evaluate(()=>[...document.querySelectorAll('.suggest-waiting li')].find(li=>li.textContent.includes('Claimed'))?.querySelectorAll('button').forEach(b=>{if(b.textContent==='Resume')b.click();}));
+ await f.page.waitForFunction(()=>![...document.querySelectorAll('.suggest-waiting li')].some(li=>li.textContent.includes('Claimed')),{timeout:15000});
+ assert.equal(claimed().status,'To Do');assert.equal(claimed().paused_from,'');assert.equal(claimed().assignee,'Example User (Agent)');
+ console.log('PASS a claimed To Do task pauses, keeps its assignee, and Resume from the paused list returns it to To Do');
  assert.deepEqual(f.errors,[]);assert.deepEqual(f.unexpected,[]);await f.context.close();
- f=await fixture({custom:true});await f.action('Pause');await f.page.waitForFunction(()=>document.querySelector('#tf-stage')?.value==='Paused');assert.equal(f.props().stage,'Paused');assert.equal(f.props().status,'unrelated');await f.page.select('#tf-stage','Done');await f.page.waitForFunction(()=>!document.querySelector('.task-pause-action'));assert.equal(f.props().paused_since,null);assert.equal(f.writes.length,2);console.log('PASS custom status property and status-picker exit close the pause in one write');await f.context.close();
+ f=await fixture({custom:true});await f.action('Pause');await f.page.waitForFunction(()=>document.querySelector('#tf-stage')?.value==='Paused');assert.equal(f.props().stage,'Paused');assert.equal(f.props().status,'unrelated');await f.page.select('#tf-stage','Done');await f.page.waitForFunction(()=>!document.querySelector('.task-pause-action'));assert.equal(f.props().paused_since,'');assert.equal(f.writes.length,2);console.log('PASS custom status property and status-picker exit close the pause in one write');await f.context.close();
  f=await fixture();f.docs['Tasks/Active.md']+='\nOutside edit.\n';await f.action('Pause');await f.page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('Reload'));assert.equal(f.writes.length,0);assert.equal(f.props().status,'In Progress');console.log('PASS stale fresh revision refuses a write');await f.context.close();
  f=await fixture();f.conflict();await f.action('Pause');await f.page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('Reload'));assert.equal(f.writes.length,1);assert.equal(f.props().status,'In Progress');assert.equal(f.props().paused_since,undefined);console.log('PASS a refused write preserves status and timing');await f.context.close();
  f=await fixture({readOnly:true});assert.equal(await f.page.$('.task-pause-action'),null);assert.equal(f.writes.length,0);console.log('PASS read-only tasks have no mutation controls');await f.context.close();

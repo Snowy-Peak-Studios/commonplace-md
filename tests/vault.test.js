@@ -221,6 +221,11 @@ test("only dated, unassigned deferrals return after the inbox's waiting period",
   }
   assert.equal(waitingReady({ ...task, assignee: "Ann Example" }, 7, "2026-11-17"), false);
   assert.equal(waitingReady({ ...task, status: "Blocked" }, 7, "2026-11-17"), false);
+  // a Paused task is the same state, dated by its pause start.
+  const paused = { status: "Paused", assignee: "", paused_since: "2026-11-10T18:30:00.000Z" };
+  assert.equal(waitingReady(paused, 7, "2026-11-16"), false);
+  assert.equal(waitingReady(paused, 7, "2026-11-17"), true);
+  assert.equal(waitingReady({ ...paused, assignee: "Ann Example" }, 7, "2026-11-17"), false, "a claimed paused task waits for Resume");
 });
 
 test("Not now: waiting tasks leave the suggestions and the claimed ones, and make the waiting list", async () => {
@@ -232,12 +237,13 @@ test("Not now: waiting tasks leave the suggestions and the claimed ones, and mak
     t("Tasks/Put off, other area.md", { id: "T-3", priority: "High", status: "waiting", assignee: "", area: "Art" }),
     t("Tasks/Mine, put off.md", { id: "T-4", priority: "Medium", status: "Waiting", assignee: "Ann Example", area: "Art" }),
     t("Tasks/Mine.md", { id: "T-5", priority: "Medium", status: "In Progress", assignee: "Ann Example", area: "Docs" }),
+    t("Tasks/Mine, paused.md", { id: "T-6", priority: "Low", status: "Paused", assignee: "Ann Example", area: "Docs" }),
   ];
   assert.deepEqual(suggestTasks(notes).map((n) => n.path), ["Tasks/Free.md"]);
   assert.deepEqual(claimedTasks(notes, "Ann Example").map((n) => n.path), ["Tasks/Mine.md"]);
-  assert.deepEqual(waitingTasks(notes).map((n) => n.path), ["Tasks/Put off, other area.md", "Tasks/Put off.md", "Tasks/Mine, put off.md"]);
-  assert.deepEqual(waitingTasks(notes, { areas: ["Docs"], owner: "Ann Example" }).map((n) => n.path), ["Tasks/Put off.md", "Tasks/Mine, put off.md"]);
-  assert.deepEqual(waitingTasks(notes, { order: "oldest" }).map((n) => n.path), ["Tasks/Put off.md", "Tasks/Put off, other area.md", "Tasks/Mine, put off.md"]);
+  assert.deepEqual(waitingTasks(notes).map((n) => n.path), ["Tasks/Put off, other area.md", "Tasks/Put off.md", "Tasks/Mine, put off.md", "Tasks/Mine, paused.md"]);
+  assert.deepEqual(waitingTasks(notes, { areas: ["Docs"], owner: "Ann Example" }).map((n) => n.path), ["Tasks/Put off.md", "Tasks/Mine, put off.md", "Tasks/Mine, paused.md"]);
+  assert.deepEqual(waitingTasks(notes, { order: "oldest" }).map((n) => n.path), ["Tasks/Put off.md", "Tasks/Put off, other area.md", "Tasks/Mine, put off.md", "Tasks/Mine, paused.md"]);
 });
 
 test("a task's state: ready, needs a decision, or a placeholder", async () => {
@@ -351,7 +357,7 @@ test("a repo with no task setup keeps the fields it always had", () => {
   assert.equal(s.configured, false);
   assert.equal(s.folder, "Tasks");
   assert.deepEqual(s.fields.filter((f) => f.on).map((f) => f.key), ["status", "priority", "assignee", "area", "requested_by"]);
-  assert.deepEqual(s.fields.find((f) => f.key === "status").values, ["To Do", "In Progress", "Testing", "Blocked", "Waiting", "Paused", "Done"]);
+  assert.deepEqual(s.fields.find((f) => f.key === "status").values, ["To Do", "In Progress", "Testing", "Blocked", "Paused", "Done"]);
 });
 
 test("a task setup starts from a new project's fields and changes what it names", () => {

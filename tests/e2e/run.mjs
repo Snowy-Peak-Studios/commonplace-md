@@ -422,8 +422,8 @@ const expectedUnclaim = (pickPut?.url === claim?.url ? pickPut?.text : claim?.te
 check(puts.length === putsBeforeUnclaim + 1 && unclaimPut?.url === contentsUrl(`Tasks/${firstTitle}.md`)
   && unclaimPut.text === expectedUnclaim && unclaimPut.body.message.startsWith(`${firstId}: unclaimed by Your name`),
   "Unclaim commits only the status and assignee, and the task becomes free");
-// Not now: a task goes on the waiting list (status Waiting), out of the suggestions; Bring back takes it off.
-// With sprints the button is Push to the next sprint; this task is in the last sprint there is, so it asks, and offers the waiting list.
+// Not now: a task is paused (status Paused, one flow with the older Waiting), out of the suggestions; Resume takes it off.
+// With sprints the button is Push to the next sprint; this task is in the last sprint there is, so it asks, and offers to pause it.
 const putsBeforeWait = puts.length;
 const putOffLabel = sprintShown ? "Push to the next sprint" : "Not now";
 const putOffButtons = await page.$$eval(".suggest-list li button", (b) => b.map((x) => x.textContent));
@@ -434,29 +434,29 @@ await page.evaluate((label) => [...document.querySelectorAll(".suggest-list li")
 if (sprintShown) {
   await page.waitForSelector("dialog.modal[open] .btn.primary");
   const askWait = await page.$eval("dialog.modal[open]", (d) => d.textContent);
-  check(/No sprint after .+ yet/.test(askWait) && askWait.includes("waiting list"), "with no sprint after the task's, it says so and offers the waiting list: " + askWait);
+  check(/No sprint after .+ yet/.test(askWait) && askWait.includes("Pause "), "with no sprint after the task's, it says so and offers to pause it: " + askWait);
   await page.click("dialog.modal .btn.primary");
 }
-await page.waitForFunction(() => document.querySelector(".suggest-waiting summary")?.textContent.includes("Waiting (1)"), { timeout: 15000 }).catch(() => {});
+await page.waitForFunction(() => document.querySelector(".suggest-waiting summary")?.textContent.includes("Paused (1)"), { timeout: 15000 }).catch(() => {});
 const waitPut = puts.length > putsBeforeWait ? puts.at(-1) : null;
-check(waitPut?.url === contentsUrl("Tasks/Add a reading list.md") && /^status: Waiting$/m.test(waitPut.text ?? "")
-  && waitPut.text.includes(`waiting_since: ${isoDate()}`), "Not now saves the status and waiting date");
-check(waitPut?.body.message?.startsWith("T-5: status set to Waiting"), "the commit says so: " + waitPut?.body.message);
+check(waitPut?.url === contentsUrl("Tasks/Add a reading list.md") && /^status: Paused$/m.test(waitPut.text ?? "")
+  && new RegExp(`^paused_since: "?${new Date().toISOString().slice(0, 10)}T`, "m").test(waitPut.text) && /^paused_from: To Do$/m.test(waitPut.text), "Not now pauses it: the status, its start and the state it left");
+check(waitPut?.body.message?.startsWith("T-5: paused"), "the commit says so: " + waitPut?.body.message);
 const afterWait = await boxRows();
 check(!afterWait.some((r) => r.name === "T-5 Add a reading list" && !r.waiting), "it leaves the suggestions: " + JSON.stringify(afterWait.map((r) => r.name)));
 await page.click(".suggest-waiting summary");
 const waitingRows = await page.$$eval(".suggest-waiting li", (li) => li.map((x) => x.querySelector(".suggest-name")?.textContent));
-check(waitingRows.length === 1 && waitingRows[0] === "T-5 Add a reading list", "the waiting list holds it: " + JSON.stringify(waitingRows));
+check(waitingRows.length === 1 && waitingRows[0] === "T-5 Add a reading list", "the paused list holds it: " + JSON.stringify(waitingRows));
 await shot("2c-waiting-list");
 const putsBeforeBack = puts.length;
-await page.evaluate(() => [...document.querySelectorAll(".suggest-waiting button")].find((b) => b.textContent === "Bring back")?.click());
+await page.evaluate(() => [...document.querySelectorAll(".suggest-waiting button")].find((b) => b.textContent === "Resume")?.click());
 await page.waitForFunction(() => !document.querySelector(".suggest-waiting")
   && [...document.querySelectorAll(".suggest > .suggest-list > li")].some((li) => li.textContent.includes("Add a reading list")),
 { timeout: 15000 }).catch(() => {});
 const backPut = puts.length > putsBeforeBack ? puts.at(-1) : null;
 check(backPut?.url === contentsUrl("Tasks/Add a reading list.md") && /^status: To Do$/m.test(backPut.text)
-  && /^assignee: ""$/m.test(backPut.text) && /^waiting_since: ""$/m.test(backPut.text) && !(await page.$(".suggest-waiting"))
-  && (await boxRows()).some((r) => r.name === "T-5 Add a reading list" && r.claim), "Bring back takes it off the waiting list, back into the suggestions");
+  && /^assignee: ""$/m.test(backPut.text) && /^paused_since: ""$/m.test(backPut.text) && /^paused_from: ""$/m.test(backPut.text) && !(await page.$(".suggest-waiting"))
+  && (await boxRows()).some((r) => r.name === "T-5 Add a reading list" && r.claim), "Resume takes it off the paused list, back into the suggestions");
 // Push to the next sprint: a task in the current sprint moves into the next one, one commit of its sprint line.
 const sprintNext = inboxSprints.find((x) => x.when === "next");
 if (inboxSprints.find((x) => x.when === "now") && sprintNext) {

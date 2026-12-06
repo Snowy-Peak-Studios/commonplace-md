@@ -64,7 +64,7 @@ A task is a note in the tasks folder (`Tasks/` unless you change it), and its fi
     "tasks": {
       "folder": "Tasks",
       "fields": {
-        "status": { "on": true, "values": ["To Do", "In Progress", "Waiting", "Done"] },
+        "status": { "on": true, "values": ["To Do", "In Progress", "Paused", "Done"] },
         "part_of": { "on": true },
         "sprint": { "on": true, "folder": "Sprints", "length_days": 14 },
         "estimate": { "on": true, "unit": "points" },

@@ -86,7 +86,7 @@ Tasks that belong here can still be committed with their source cleanup in one s
 ## Tasks
 
 - One note per task in `Tasks/`, made from `Templates/Task.md`. Each task is a user story with acceptance criteria.
-- Properties: `id`, `status` (To Do / In Progress / Testing / Waiting / Done; *Waiting* is a task your person put off with **Not now**), `assignee`, `requested_by`, `area`, `priority` (High / Medium / Low).
+- Properties: `id`, `status` (To Do / In Progress / Testing / Paused / Done; *Paused* is a task your person put aside with **Pause** or **Not now**; older notes may say Waiting, which means the same), `assignee`, `requested_by`, `area`, `priority` (High / Medium / Low).
 - A new task's `id` is the highest one + 1 (`grep -h "^id:" Tasks/*.md | sort -V | tail -1`). IDs are never reused.
 
 ### Picking a task
@@ -95,7 +95,7 @@ Tasks that belong here can still be committed with their source cleanup in one s
 
 - Your person names one, or you take the next one in this order:
   1. **Tasks your person claimed for you**: `assignee` is exactly their name, with no agent after it (e.g. `Ann Example`), and the task isn't done. That's how they pick your next task, for example with **Claim** in the app's inbox. The highest priority first.
-  2. **Free tasks**: no `assignee`, not *Waiting* (your person put it off: leave it until they bring it back), the highest priority that serves the current goals, and within a priority the **newest first** (the highest ID).
+  2. **Free tasks**: no `assignee`, not *Paused* or *Waiting* (your person put it aside: leave it until they resume it), the highest priority that serves the current goals, and within a priority the **newest first** (the highest ID).
 - If `Task Board.md` has an **Areas** table, pick only free tasks whose `area` belongs to your person.
 - A task with an agent in its `assignee` (e.g. `Ann Example (Claude)`) is taken, whatever its status: another session is on it. So is a task with someone else's name.
 - **Is it ready?** Don't build a task that needs a decision first: an open criterion about deciding ("Decided with ..."), "TBD", or `ready: decision`. Ask the decision on the task (see Questions), and pick another task meanwhile. Skip a placeholder (a title starting with "Placeholder" or ending in "- placeholder", the `placeholder` tag, `ready: placeholder`, or criteria still "..."): it isn't written out yet. The app's inbox shows each task's state the same way.

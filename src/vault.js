@@ -1,6 +1,6 @@
 // Vault rules: wikilinks, link resolution, front matter, the generated navigation box and note templates.
 // No DOM and no network here, so tests can run it in Node.
-import { isPaused, epicPaused } from "./task-pause.js";
+import { isPaused, isPausedStatus, epicPaused } from "./task-pause.js";
 
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/;
 const NAV_START = /^%% nav:.*%%[ \t]*$/m;
@@ -489,13 +489,13 @@ export function taskAssets(text) {
 /**
  * Whether a task occupies its assets now: it's in progress, or it's claimed (it has an assignee) and not handed to
  * review, put off or finished. So a task claimed for an agent that hasn't started yet counts, and handing a task to
- * Testing, putting it off (Waiting), finishing it or unclaiming it releases its assets. "In progress" is the status
+ * Testing, pausing it (Paused, or the older Waiting), finishing it or unclaiming it releases its assets. "In progress" is the status
  * called In Progress (any case); a setup without one uses its second status (the one after the first, like Doing).
  * Review is Testing, Review or In Review. Epics never occupy.
  */
 export function occupies(props, setup = null) {
   const status = String(props?.[fieldProp(setup, "status")] ?? "").trim().toLowerCase();
-  if (isEpic({ props }) || status === "paused") return false;
+  if (isEpic({ props }) || isPausedStatus(status)) return false;
   const values = (setup?.fields.find((f) => f.key === "status")?.values ?? []).map((v) => String(v).trim().toLowerCase());
   const working = !values.length || values.includes("in progress") ? "in progress" : values[1] ?? "in progress";
   if (status === working) return true;
@@ -950,9 +950,8 @@ function byOrder(order = "priority-newest") {
 }
 /** Statuses of work that's over. */
 const FINISHED = /^(done|cancell?ed|won'?t do)$/i;
-/** The status of a task put off with "Not now": on the waiting list, out of the suggestions. */
-export const WAITING = "Waiting";
-const isWaiting = (n) => String(n.props.status ?? "").trim().toLowerCase() === WAITING.toLowerCase();
+/** A task put off with Pause or "Not now" (Paused, or the older Waiting): on the paused list, out of the suggestions. */
+const isWaiting = (n) => isPaused(n.props);
 
 export function suggestTasks(notes, { areas = [], count = 3, blocked = null, order = "priority-newest" } = {}) {
   const want = listProp(areas);
@@ -1006,7 +1005,7 @@ export function assigneeOptions(people, collaborators, login = "") {
 export function claimedTasks(notes, owner, login = "") {
   if (!foldName(owner) && !login) return [];
   return notes
-    .filter((n) => isTaskPath(n.path) && !FINISHED.test(String(n.props.status ?? "").trim()) && !/^testing$/i.test(String(n.props.status ?? "").trim()) && !isWaiting(n) && !isPaused(n.props)
+    .filter((n) => isTaskPath(n.path) && !FINISHED.test(String(n.props.status ?? "").trim()) && !/^testing$/i.test(String(n.props.status ?? "").trim()) && !isWaiting(n)
       && assigneeMatches(n.props.assignee, { name: owner, login }))
     .map((n) => ({ ...n, agent: splitAssignee(n.props.assignee).agent }))
     .sort((a, b) => (a.agent ? 1 : 0) - (b.agent ? 1 : 0) || rank(a) - rank(b) || idNum(b) - idNum(a) || a.path.localeCompare(b.path));
@@ -1018,10 +1017,10 @@ export function waitingDays(value) {
   return Number.isSafeInteger(days) && days > 0 ? days : 7;
 }
 
-/** Only an unassigned task with a deferral date comes back by itself. */
+/** Only an unassigned paused task comes back by itself, the waiting days after its pause (or older `waiting_since`). */
 export function waitingReady(props, days = 7, today = isoDate()) {
   if (!isWaiting({ props }) || !blank(props.assignee)) return false;
-  const since = isoDay(props.waiting_since);
+  const since = isoDay(props.paused_since || props.waiting_since);
   const start = new Date(`${since}T00:00:00Z`);
   return Number.isFinite(start.getTime()) && start.toISOString().slice(0, 10) === since
     && Date.parse(`${today}T00:00:00Z`) - start.getTime() >= waitingDays(days) * 86400000;
@@ -1127,10 +1126,10 @@ export function taskAreas(notes) {
 export const PRIORITIES = ["High", "Medium", "Low"];
 
 /**
- * The waiting list: tasks put off with "Not now" (`status: Waiting`), from [{ path, props }]. Those in
+ * The paused list: tasks put off with Pause or "Not now" (`status: Paused`, or the older Waiting), from [{ path, props }]. Those in
  * `areas` (any when empty) or claimed by `owner`; highest priority, then newest, first.
  */
-/** An epic isn't worked on itself (its parts are), so it's never suggested or put on the waiting list. */
+/** An epic isn't worked on itself (its parts are), so it's never suggested or put on the paused list. */
 const isEpic = (n) => String(n.props.type ?? "").trim().toLowerCase() === "epic";
 
 export function waitingTasks(notes, { areas = [], owner = "", login = "", order = "priority-newest" } = {}) {
@@ -1281,7 +1280,7 @@ export function reposToCheck(listing, { seen = {}, known = [], removed = [] } = 
  * with no setup has had all along; `optional` ones start off in a new setup, until a project turns them on.
  */
 export const TASK_FIELDS = [
-  { key: "status", label: "Status", kind: "choice", values: ["To Do", "In Progress", "Testing", "Blocked", "Waiting", "Paused", "Done"], legacy: true },
+  { key: "status", label: "Status", kind: "choice", values: ["To Do", "In Progress", "Testing", "Blocked", "Paused", "Done"], legacy: true },
   { key: "priority", label: "Priority", kind: "choice", values: ["High", "Medium", "Low"], legacy: true },
   { key: "assignee", label: "Assignee", kind: "person", legacy: true },
   { key: "area", label: "Area", kind: "text", legacy: true },
@@ -1879,8 +1878,8 @@ export function sprintTasks(notes, path, { setup = null, resolve, owner = null }
   }
   const at = (s) => { const i = order.indexOf(s.toLowerCase()); return i < 0 ? order.length + (s ? 0 : 1) : i; };
   groups.sort((a, b) => at(a.status) - at(b.status));
-  const paused = tasks.filter(t => t.status.toLowerCase() === "paused");
-  const active = tasks.filter(t => t.status.toLowerCase() !== "paused");
+  const paused = tasks.filter(t => isPausedStatus(t.status));
+  const active = tasks.filter(t => !isPausedStatus(t.status));
   const sum = (list) => list.reduce((n, t) => n + (t.points ?? 0), 0);
   const hasPoints = active.some((t) => t.points != null);
   const unit = estimate?.unit ?? "points";
