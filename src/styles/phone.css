@@ -40,6 +40,8 @@
   .preview h1 { font-size: 1.75em; }
   .page { padding: 16px 14px 100px; }
   .card { padding: 16px; }
+  .settings-tabs { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
+  .settings-tab { padding: 9px 12px; }
   .repo-fields { grid-template-columns: 1fr; }
   .modal-foot .btn { flex: 1; }
 }

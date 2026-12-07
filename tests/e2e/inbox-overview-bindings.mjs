@@ -56,7 +56,7 @@ try{
  });
  await page.goto(BASE+'#/dash/Dashboard.md',{waitUntil:'networkidle0'});await page.reload({waitUntil:'networkidle0'});await settled();
  const text=await page.$eval('.inbox-overview',e=>e.textContent);for(const value of ['Wrong Person','Jordan Vale','Wrong Name','Robin Example','Inbox.md','Check inbox'])assert(text.includes(value));assert.equal(await page.$$eval('.overview-kind[aria-label="For review"] li',x=>x.length),2);console.log('PASS accent variants work and true mismatches expose exact selected/declared names and path');
- await page.goto(BASE+'#/settings',{waitUntil:'networkidle0'});await page.click('.overview-setting button');await page.waitForSelector('.overview-source-choice');await page.evaluate(()=>{globalThis.__reads=[];});requests.length=0;
+ await page.goto(BASE+'#/settings?tab=device',{waitUntil:'networkidle0'});await page.click('.overview-setting button');await page.waitForSelector('.overview-source-choice');await page.evaluate(()=>{globalThis.__reads=[];});requests.length=0;
  assert.equal(requests.length,0);assert(!await page.evaluate(()=>globalThis.__reads.some(r=>r[1]!=='dash')));console.log('PASS opening setup does not read source inboxes');
  await field('Project notes',0,'Jordan');await action('Project notes','Check inbox');await waitResult('Project notes','Inbox owner: Jordan Vale');
  let e=await row('Project notes');assert.equal(await e.evaluate(e=>e.querySelector('.overview-source-fields input').value),'Jordan');await e.dispose();

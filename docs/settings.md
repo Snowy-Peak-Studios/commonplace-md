@@ -2,7 +2,19 @@
 
 [README](../README.md) · [Getting started](getting-started.md) · [Block reference](blocks.md)
 
-Each repo in **Settings › Notes repos** has these fields. Paths are inside the repo's **Folder** (or the whole repo when it's empty). The second column is the same setting's name in an invite link.
+Settings is in five tabs, one shown at a time:
+
+| Tab | What's in it |
+| --- | --- |
+| **Vaults** | The notes repos and the vaults on this device: add one, look for vaults, each repo's fields, Task fields, sharing |
+| **Look** | How notes look on this device: [note width](#note-width), [line length](#line-length), [fonts](#fonts) |
+| **GitHub** | This device's token, and tokens for other owners |
+| **This device** | The inbox overview, saves waiting to upload, the copies of the vaults, unsaved drafts, the app version |
+| **About** | Support Commonplace.md |
+
+Pick a tab with a click or a tap, or with the keyboard: **Tab** reaches the chosen one, **←** and **→** move between them, **Home** and **End** go to the first and last. On a phone the row of tabs scrolls sideways. An address can open a tab: `#/settings?tab=look` (or `vaults`, `github`, `device`, `about`). After a change that redraws the page, Settings stays on the same tab.
+
+Each repo in **Settings › Vaults › Notes repos** has these fields. Paths are inside the repo's **Folder** (or the whole repo when it's empty). The second column is the same setting's name in an invite link.
 
 | Field | In a link | What it does | Example |
 |---|---|---|---|
@@ -25,15 +37,15 @@ Settings live in this browser's storage, so each device has its own. An invite l
 
 ### Note width
 
-**Settings › This device › Note width** sets how wide a note is on a computer: **Whole width** (the default) uses all the room beside the file list, in Read and in Edit, for notes, text files and base files; **Middle column** keeps a note in a column in the middle, with shorter lines (760 px; text files 900 px, base files 1400 px, Edit with the preview beside it 1500 px). On a phone a note always uses the whole width. The choice is kept in this browser's storage, so each device has its own.
+**Settings › Look › Note width** sets how wide a note is on a computer: **Whole width** (the default) uses all the room beside the file list, in Read and in Edit, for notes, text files and base files; **Middle column** keeps a note in a column in the middle, with shorter lines (760 px; text files 900 px, base files 1400 px, Edit with the preview beside it 1500 px). On a phone a note always uses the whole width. The choice is kept in this browser's storage, so each device has its own.
 
 ### Line length
 
-**Settings › This device › Line length** sets how many characters a line of a note's text may have in Read mode, so your eyes find the start of the next line easily. It's 68 to start with; about 60 to 75 is comfortable. Move the slider (45 to 120) and the note follows at once; **Usual (68)** puts it back, and **No limit** lets the text use the whole width. It limits a note's own text: paragraphs, lists, quotes, callouts and headings, also in a task's sections. Tables, boards and other blocks, bases, diagrams, pictures and code keep the whole width, and the text stays where it starts. Edit mode isn't changed. On a phone the screen is already narrower than the limit. It works with either **Note width**. The choice is kept in this browser's storage, so each device has its own.
+**Settings › Look › Line length** sets how many characters a line of a note's text may have in Read mode, so your eyes find the start of the next line easily. It's 68 to start with; about 60 to 75 is comfortable. Move the slider (45 to 120) and the note follows at once; **Usual (68)** puts it back, and **No limit** lets the text use the whole width. It limits a note's own text: paragraphs, lists, quotes, callouts and headings, also in a task's sections. Tables, boards and other blocks, bases, diagrams, pictures and code keep the whole width, and the text stays where it starts. Edit mode isn't changed. On a phone the screen is already narrower than the limit. It works with either **Note width**. The choice is kept in this browser's storage, so each device has its own.
 
 ### Fonts
 
-**Settings › This device › Fonts** sets the font a note is read in (**Reading**) and the font it's edited in (**Editing**), each on its own. Both start as the app's default.
+**Settings › Look › Fonts** sets the font a note is read in (**Reading**) and the font it's edited in (**Editing**), each on its own. Both start as the app's default.
 
 | Choice | What it uses |
 |---|---|

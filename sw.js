@@ -86,6 +86,7 @@ const SHELL = [
   "src/pdf-export.js",
   "src/print.css",
   "src/print.js",
+  "src/settings-tabs.js",
   "src/sprint-charts.js",
   "src/store.js",
   "src/styles/base-files.css",

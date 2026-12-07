@@ -38,6 +38,7 @@ import { loadTaskHistory, historyValue } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
 import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength } from "./fonts.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
+import { SETTINGS_TABS, settingsTab, tabForKey } from "./settings-tabs.js";
 import { HELP_TOPICS, SOURCE_URL, helpFile, helpTopic, helpHref, helpLink, helpAsset, helpSlug, helpMarkdown, loadHelp } from "./help.js";
 
 // ================================================================
@@ -79,7 +80,7 @@ function switchVersion(dev) {
   if (dev !== DEV_BUILD) location.assign(versionHref(dev));
 }
 
-// ---- the fonts notes are read and edited in: this device's choice (Settings › This device › Fonts) ----
+// ---- the fonts notes are read and edited in: this device's choice (Settings › Look › Fonts) ----
 
 const fontPrefs = () => upgradeFonts(store.get("fonts"));
 /** Puts this device's fonts on the page (tokens.css --read-font and --edit-font); a note's text never changes. */
@@ -90,7 +91,7 @@ function applyFonts(prefs = fontPrefs()) {
   app.file?.editor?.requestMeasure?.();
 }
 
-// ---- how wide a note is on this device (Settings › This device › Note width) ----
+// ---- how wide a note is on this device (Settings › Look › Note width) ----
 
 /** "full": a note uses the whole width beside the side list (the default); "column": the old column in the middle. */
 const noteWidth = () => (store.get("noteWidth", "full") === "column" ? "column" : "full");
@@ -100,7 +101,7 @@ function applyNoteWidth(width = noteWidth()) {
   app.file?.editor?.requestMeasure?.();
 }
 
-// ---- how long a note's lines of text are in Read mode on this device (Settings › This device › Line length) ----
+// ---- how long a note's lines of text are in Read mode on this device (Settings › Look › Line length) ----
 
 const lineLength = () => readLineLength(store.get("lineLength", LINE_LENGTH.usual));
 /** Puts this device's line length on the page (preview.css: html.line-limit stops a note's text at --line-length). */
@@ -827,7 +828,8 @@ async function route() {
     const fieldsOf = params.has("fields")
       ? app.repos.find((r) => r.id === params.get("fields")) || app.repo || app.repos.find((r) => r.id === store.get("lastRepo")) || app.repos[0]
       : null;
-    showSettings(params.get("add") === "1", params.get("token") || "");
+    // #/settings?tab=look opens one of its tabs.
+    showSettings(params.get("add") === "1", params.get("token") || "", { tab: params.get("tab") || "", fields: !!fieldsOf });
     if (fieldsOf) editTaskFields(fieldsOf);
     return;
   }
@@ -2706,7 +2708,7 @@ function overviewSettings() {
       prefs.enabled && prefs.repo ? h("a", { class: "btn small", href: hrefFor({ id: prefs.repo }, prefs.path) }, "Open overview") : null));
 }
 
-// ---- Settings › This device › Fonts ----
+// ---- Settings › Look › Fonts ----
 
 /** Fonts many devices have, offered while typing a font of your own; any installed font's name works. */
 const COMMON_FONTS = ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Garamond", "Georgia", "Helvetica",
@@ -5863,7 +5865,11 @@ async function ensureSidebar() {
   } catch { /* Settings shows what's wrong when access is checked */ }
 }
 
-function showSettings(adding = false, tokenOwner = "") {
+/** The Settings tab shown last, so redrawing the page after a change stays on it. */
+let settingsTabNow = "";
+
+function showSettings(adding = false, tokenOwner = "", { tab = "", fields = false } = {}) {
+  settingsTabNow = settingsTab({ asked: tab, adding, fields, tokenOwner, last: settingsTabNow });
   closeFile();
   app.pageTitle = "Settings";
   renderHeader();
@@ -6144,9 +6150,6 @@ function showSettings(adding = false, tokenOwner = "") {
   const device = h("section", { class: "card" },
     h("h2", {}, icon("history"), "This device"),
     overviewSettings(),
-    noteWidthSettings(),
-    lineLengthSettings(),
-    fontSettings(),
     waitingBox,
     copyRepos.length ? h("div", { class: "field" }, h("span", {}, "Copies of the vaults"),
       h("small", { class: "hint" }, "Each vault on GitHub is kept on this device too, so it opens with no connection. GitHub keeps the main copy: dropping one here loses nothing."),
@@ -6178,16 +6181,61 @@ function showSettings(adding = false, tokenOwner = "") {
     h("p", {}, "This is the download to try it out: it works with no account, no token and no internet, and never talks to GitHub. Notes kept here stay in this browser."),
     h("p", {}, "To keep your notes on GitHub and use them on every device, ", h("a", { href: SETUP_URL, target: "_blank", rel: "noopener noreferrer" }, "set it up with GitHub"),
       ". For a team, an organization or a developer, we recommend that.")) : null;
-  showMain(h("div", { class: "page" },
+  const look = h("section", { class: "card" },
+    h("h2", {}, icon("read"), "Look"),
+    h("p", {}, "How notes look on this device. Kept on this device only; the notes don't change."),
+    noteWidthSettings(),
+    lineLengthSettings(),
+    fontSettings());
+  const about = h("section", { class: "card" },
+    h("h2", {}, "Support Commonplace.md"),
+    h("a", { class: "btn", href: "https://ko-fi.com/jansnieg", target: "_blank", rel: "noopener noreferrer" }, "Support on Ko-fi"));
+  const panels = { vaults: [repos], look: [look], github: DOWNLOAD ? [downloadCard] : [github, ownersCard], device: [device], about: [about] };
+  showMain(h("div", { class: "page settings-page" },
     h("div", { class: "page-head" },
       h("button", { class: "icon-btn", title: "Back to the notes", "aria-label": "Back to the notes", onclick: goBack }, icon("back")),
       h("h1", {}, "Settings")),
-    DOWNLOAD ? downloadCard : [github, ownersCard], repos, device,
-    h("section", { class: "card" },
-      h("h2", {}, "Support Commonplace.md"),
-      h("a", { class: "btn", href: "https://ko-fi.com/jansnieg", target: "_blank", rel: "noopener noreferrer" }, "Support on Ko-fi"))));
+    settingsTabs(panels)));
   // #/settings?token=<owner> opens straight to adding a token for that owner.
   if (tokenOwner) { ownersCard.scrollIntoView({ block: "start" }); ownerTokenInput.focus(); }
+}
+
+/**
+ * Settings' tab row and its panels: one panel shows at a time. The tabs follow the usual pattern for tabs: Tab
+ * reaches the chosen one, Left and Right (Home, End) move between them and show the one moved to.
+ */
+function settingsTabs(panels) {
+  const tabs = new Map(), shown = new Map();
+  const choose = (id, focus = false) => {
+    settingsTabNow = id;
+    for (const [key, tab] of tabs) {
+      const on = key === id;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      tab.classList.toggle("on", on);
+      shown.get(key).hidden = !on;
+    }
+    if (focus) tabs.get(id).focus();
+    tabs.get(id).scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  };
+  const row = h("div", { class: "settings-tabs", role: "tablist", "aria-label": "Settings" });
+  for (const t of SETTINGS_TABS) {
+    const tab = h("button", {
+      type: "button", role: "tab", id: `settings-tab-${t.id}`, class: "settings-tab", "aria-controls": `settings-panel-${t.id}`,
+      onclick: () => choose(t.id),
+      onkeydown: (e) => {
+        const next = tabForKey(t.id, e.key);
+        if (!next) return;
+        e.preventDefault();
+        choose(next, true);
+      },
+    }, icon(t.icon), h("span", {}, t.label));
+    tabs.set(t.id, tab);
+    row.append(tab);
+    shown.set(t.id, h("div", { class: "settings-panel", role: "tabpanel", id: `settings-panel-${t.id}`, "aria-labelledby": tab.id, tabindex: "-1" }, panels[t.id]));
+  }
+  choose(settingsTabNow);
+  return [row, ...shown.values()];
 }
 
 // ================================================================

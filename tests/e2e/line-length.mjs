@@ -45,7 +45,7 @@ const measure=()=>page.evaluate(()=>{
     section:Math.round(body.querySelector('.note-section > p').getBoundingClientRect().width/ch),heading:Math.round(body.querySelector(':scope > h2').getBoundingClientRect().width/ch),table:w('table'),pre:w(':scope > pre'),limited:document.documentElement.classList.contains('line-limit')};
 });
 const setLength=async(chars,none=false)=>{
-  await page.evaluate(()=>{location.hash='#/settings';});await page.waitForSelector('.line-length-range');
+  await page.evaluate(()=>{location.hash='#/settings?tab=look';});await page.waitForSelector('.line-length-range');
   await page.evaluate(({chars,none})=>{const r=document.querySelector('.line-length-range'),c=document.querySelector('.line-length-setting input[type=checkbox]');
     if(c.checked!==none)c.click();if(!none){r.value=String(chars);r.dispatchEvent(new Event('input',{bubbles:true}));}},{chars,none});
   await new Promise(r=>setTimeout(r,400));
