@@ -3461,8 +3461,12 @@ function listItemKey(li, fromPath) {
   return `${fromPath}\n${own.textContent.replace(/\s+/g, " ").trim().slice(0, 120)}`;
 }
 
-/** A block with nothing in it but buttons and fold arrows: no text, picture, table or control to fold away. */
+/**
+ * A block with nothing in it but buttons and fold arrows: no text, picture, table or control to fold away. A block
+ * still loading (a base's grey bars) isn't empty: it fills in after the arrows are made, and keeps its own.
+ */
 function emptyBlock(block) {
+  if (block.matches(".base-view") || block.querySelector(".sk, [aria-busy='true']")) return false;
   const copy = block.cloneNode(true);
   for (const el of copy.querySelectorAll("button")) el.remove();
   return !copy.textContent.trim() && !copy.querySelector("img, svg, table, canvas, iframe, video, audio, input, select, textarea");

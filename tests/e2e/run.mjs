@@ -1425,18 +1425,27 @@ await page.focus(".note-body h2 .fold-part");
 await page.keyboard.press("Enter");
 check(await page.$eval('.note-body h2 .fold-part', (button) => button.getAttribute("aria-expanded") === "false"), "fold buttons toggle from the keyboard");
 await page.keyboard.press("Enter");
-const taskBoardBlocks = await page.evaluate(() => {
-  const blocks = [...document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart")];
-  blocks.forEach((block) => block.querySelector(":scope > .fold-part")?.click());
-  return { count: blocks.length, folded: blocks.every((block) => block.classList.contains("folded")), buttons: blocks.filter((block) => !block.querySelector(":scope > .fold-part")).length };
-});
+// A block that opens with its own heading (the AI work history) folds with that heading's arrow (one arrow a section);
+// every other block has an arrow of its own.
+const taskBoardBlocks = await page.evaluate((sel) => {
+  const ownFold = (block) => (/^H[1-6]$/.test(block.firstElementChild?.tagName || "") ? block.firstElementChild : block);
+  const blocks = [...document.querySelectorAll(sel)];
+  blocks.forEach((block) => ownFold(block).querySelector(":scope > .fold-part")?.click());
+  return { count: blocks.length, folded: blocks.every((block) => ownFold(block).classList.contains("folded")), buttons: blocks.filter((block) => !ownFold(block).querySelector(":scope > .fold-part")).length };
+}, ".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart");
 check(taskBoardBlocks.count >= 4 && taskBoardBlocks.folded && !taskBoardBlocks.buttons, "sprint, board, bases, history and occupied blocks each have an independent fold button");
 await page.reload({ waitUntil: "networkidle0" });
-check(await until(() => [...document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart")].every((block) => block.classList.contains("folded")), 20000), "each Task Board block fold stays saved on this device");
-await page.evaluate(() => document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart").forEach((block) => {
-  const button = block.querySelector(":scope > .fold-part");
-  if (button?.getAttribute("aria-expanded") === "false") button.click();
-}));
+check(await until(() => {
+  const ownFold = (block) => (/^H[1-6]$/.test(block.firstElementChild?.tagName || "") ? block.firstElementChild : block);
+  return [...document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart")].every((block) => ownFold(block).classList.contains("folded"));
+}, 20000), "each Task Board block fold stays saved on this device");
+await page.evaluate((sel) => {
+  const ownFold = (block) => (/^H[1-6]$/.test(block.firstElementChild?.tagName || "") ? block.firstElementChild : block);
+  document.querySelectorAll(sel).forEach((block) => {
+    const button = ownFold(block).querySelector(":scope > .fold-part");
+    if (button?.getAttribute("aria-expanded") === "false") button.click();
+  });
+}, ".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart");
 check(await page.evaluate(() => {
   const base = document.querySelectorAll(".note-body .base-view")[1];
   return !!base && !base.classList.contains("folded") && [...base.querySelectorAll("table")].some((table) => table.getClientRects().length > 0);
