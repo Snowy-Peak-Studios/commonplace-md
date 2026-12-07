@@ -137,6 +137,7 @@ A GitHub Action fills them in by itself. After each push, it adds every commit w
 2. To fill in the tasks you already have, run `python .github/task_commits.py --all` once at the repo's root, then commit.
 
 - It adds its own commit after each push that has a task's ID, so pull before your next push.
+- Pushes close together are fine: when a newer push changed the same task, it starts again from the newest commit, so every commit is recorded once. An older copy of the file can fail then; copy it again to get this.
 - Commits made from the app (a save, a claim, a field change) are left out, and so is a push made only of them: those cost no Actions minutes.
 - It sees the repo it runs in. Commits in other repos can still go in by hand, as a line like the ones above or a bare commit address.
 

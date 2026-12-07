@@ -4,6 +4,8 @@
 #
 # Its own commit is pushed with the workflow's token, which doesn't start another run. A push made from the
 # app (a save, a claim) is skipped before the job starts, so it costs no Actions minutes.
+# Runs take turns, but each starts from its own pushed commit: when a newer push changed the same lines (often
+# the run before's records), it starts again from the branch's tip, so no commit is left out or recorded twice.
 name: Task commits
 
 on:
@@ -24,16 +26,27 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Add the commits to their tasks
-        run: python3 .github/task_commits.py --event "$GITHUB_EVENT_PATH"
-      - name: Commit and push
+      - name: Add the commits to their tasks, and push
         run: |
-          if git diff --quiet; then echo "No task to update."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git commit -qam "Task commits: add the commits just pushed to their tasks"
+          records() {
+            python3 .github/task_commits.py --event "$GITHUB_EVENT_PATH"
+            git diff --quiet || git commit -qam "Task commits: add the commits just pushed to their tasks"
+          }
+          records
+          if [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]; then echo "No task to update."; exit 0; fi
           for i in 1 2 3; do
-            git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            if git pull -q --rebase origin "$GITHUB_REF_NAME"; then
+              git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            else
+              # A newer push changed the same lines (often an earlier run's records): start again from the tip.
+              # Records already on a task are skipped, so they're never added twice.
+              git rebase --abort || true
+              git fetch -q origin "$GITHUB_REF_NAME"
+              git reset -q --hard FETCH_HEAD
+              records
+            fi
             sleep 5
           done
           exit 1
