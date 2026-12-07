@@ -38,6 +38,7 @@ import { loadTaskHistory, historyValue } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
 import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength } from "./fonts.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
+import { HELP_TOPICS, SOURCE_URL, helpFile, helpTopic, helpHref, helpLink, helpAsset, helpSlug, helpMarkdown, loadHelp } from "./help.js";
 
 // ================================================================
 // Helpers
@@ -816,6 +817,8 @@ async function route() {
   if (parts[0] === "join") {
     return DOWNLOAD ? showProblem("Invite links need the app online", "This is the download to try it out: it can't open notes on GitHub. Open the link in the app online instead.") : join(params);
   }
+  // Help works before anything is set up: it's how to set it up.
+  if (parts[0] === "help") return showHelp(parts[1], heading);
   if (!app.token && !app.repos.some(isLocal)) return showWelcome(store.get("join"));
   document.body.classList.remove("no-token");
   if (parts[0] === "settings") {
@@ -5361,7 +5364,67 @@ function showWelcome(joining = null) {
           h("li", {}, "Needs a free GitHub account and a repo for the notes."),
           h("li", {}, "You make a token once on each device: the steps are next.")),
         githubBtn)),
-    connectCard));
+    connectCard,
+    h("p", { class: "fine welcome-help" }, icon("question"), "Not sure yet? ", h("a", { href: helpHref() }, "Read the help and FAQ"), ".")));
+}
+
+// ================================================================
+// Help: the app's guides in docs/, read in the app (src/help.js)
+// ================================================================
+
+let helpReader = null;
+let helpRun = 0;
+
+/** The Help page: a guide from docs/ with the list of topics above it; `heading` scrolls to one of its headings. */
+async function showHelp(name, heading) {
+  const topic = helpTopic(name);
+  const run = ++helpRun;
+  closeFile();
+  app.pageTitle = "Help";
+  renderHeader();
+  // Before anything is set up, Help is shown like the first page (no top bar or file list), with its own Back.
+  const settingUp = !app.token && !app.repos.some(isLocal);
+  document.body.classList.toggle("no-token", settingUp);
+  if (!settingUp) ensureSidebar();
+  const text = h("article", { class: "preview help-text", "aria-busy": "true" }, h("p", { class: "fine" }, icon("spinner"), "Loading the help…"));
+  const topics = h("nav", { class: "help-topics", "aria-label": "Help topics" },
+    HELP_TOPICS.map((t) => h("a", { href: helpHref(t.name), class: t.name === topic ? "on" : "", "aria-current": t.name === topic ? "page" : null }, t.title)));
+  showMain(h("div", { class: "page help-page" },
+    h("div", { class: "page-head" },
+      h("button", { class: "icon-btn", title: "Back", "aria-label": "Back", onclick: goBack }, icon("back")),
+      h("h1", {}, "Help")),
+    topics, text,
+    h("p", { class: "fine help-source" }, "This page is ",
+      h("a", { href: SOURCE_URL + helpFile(topic), target: "_blank", rel: "noopener noreferrer" }, helpFile(topic)),
+      " from the app's guides: plain Markdown, the same text on GitHub and for AI agents.")));
+  let source;
+  try {
+    source = await loadHelp(topic, { packed: packedFiles() });
+  } catch (e) {
+    if (run !== helpRun) return;
+    text.removeAttribute("aria-busy");
+    fill(text, h("p", {}, icon("warning"), e.message),
+      h("button", { class: "btn", type: "button", onclick: () => showHelp(topic, heading) }, icon("reload"), "Try again"));
+    return;
+  }
+  if (run !== helpRun || !text.isConnected) return;
+  helpReader ||= helpMarkdown();
+  text.innerHTML = sanitize(helpReader.render(source));
+  text.removeAttribute("aria-busy");
+  // Headings get GitHub's ids (with a prefix, so they can't clash with the app's own), for the guides' #links.
+  const seen = new Map();
+  for (const el of text.querySelectorAll("h1, h2, h3, h4, h5, h6")) el.id = `help-${helpSlug(el.textContent, seen)}`;
+  for (const a of text.querySelectorAll("a[href]")) {
+    const link = helpLink(a.getAttribute("href"), topic);
+    a.setAttribute("href", link.href);
+    if (link.external) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+  }
+  for (const img of text.querySelectorAll("img[src]")) img.setAttribute("src", helpAsset(img.getAttribute("src")));
+  fillIcons(text);
+  fillDiagrams(text);
+  const target = heading && text.querySelector(`#${CSS.escape(`help-${heading}`)}`);
+  if (target) target.scrollIntoView({ block: "start" });
+  else $("#main").scrollTop = 0;
 }
 
 // ================================================================
@@ -6375,6 +6438,7 @@ function start() {
   $("#reload-btn").addEventListener("click", reloadFromGitHub);
   $("#nudge-reload").addEventListener("click", reloadFromGitHub);
   $("#settings-btn").addEventListener("click", () => { closeMenu(); location.hash = "#/settings"; });
+  $("#help-btn").addEventListener("click", () => { location.hash = helpHref(); });
   $("#side-settings").addEventListener("click", () => { location.hash = "#/settings"; });
   $("#filter").addEventListener("input", debounce(renderTree, 120));
   // Wide tables are fitted again when the window changes size (a ResizeObserver on the page does it too, where it runs).

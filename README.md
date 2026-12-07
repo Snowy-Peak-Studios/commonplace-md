@@ -54,6 +54,7 @@ Every guide in `docs/`, in one place.
 
 | Looking for… | Read |
 | --- | --- |
+| Quick answers, and where to start (the app shows these guides under its **Help** button) | [FAQ](docs/faq.md) · [Help](docs/help.md) |
 | Setting it up, on one device or with GitHub | [Getting started](docs/getting-started.md) |
 | How to use it and what it does | [Usage and features](docs/using-commonplace.md) · [Short how-to pages](example-vault/How%20To/How%20To.md) |
 | Every block, its options and examples | [Block reference](docs/blocks.md) |

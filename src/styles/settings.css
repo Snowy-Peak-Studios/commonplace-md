@@ -163,3 +163,15 @@
 .tf-parent-control > .input { flex: 1 1 0; min-width: 0; }
 .task-parent-link { flex: none; min-height: 44px; min-width: 44px; }
 .preview > .task-parent-link { margin: 0 0 8px; }
+
+/* Help (#/help): the guides in docs/, with the topics as a row of links above. A guide is read as wide as a note. */
+.page.help-page { max-width: 860px; }
+.help-topics { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
+.help-topics a { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-raise); color: var(--text-2); font-size: 13.5px; text-decoration: none; }
+.help-topics a:hover { border-color: var(--accent); color: var(--accent); }
+.help-topics a.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.help-topics a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.help-text img { max-width: 100%; height: auto; }
+.help-text > p.fine .icon { vertical-align: -2px; margin-right: 6px; }
+.help-source { margin-top: 28px; }
+.welcome-help { display: flex; align-items: center; gap: 6px; margin-top: 18px; }

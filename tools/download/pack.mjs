@@ -21,7 +21,7 @@ export function packedScript(files) {
   for (const { path, bytes } of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     packed[path] = Buffer.from(bytes).toString("base64");
   }
-  return `// The example notes, packed for the download (a page from the disk can't fetch its own files).\nglobalThis.COMMONPLACE_PACKED = ${JSON.stringify(packed)};\n`;
+  return `// The example notes and the help's guides, packed for the download (a page from the disk can't fetch its own files).\nglobalThis.COMMONPLACE_PACKED = ${JSON.stringify(packed)};\n`;
 }
 
 /** What the zip's read-me says. */

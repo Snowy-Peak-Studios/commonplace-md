@@ -99,6 +99,7 @@ Each block's options, with examples: the [block reference](blocks.md).
 - **Drafts:** unsaved changes stay in the browser and are offered back after the page closes. Leaving a note with unsaved changes asks first: **Save**, **Keep as a draft** or **Discard** (or **Stay**).
 - **New notes:** pick a name, kind and folder, or set a repo's New notes folder and Note template so a new note needs only a title.
 - **An app of its own:** installs on a computer or a phone, with its own window and icon ([how](getting-started.md#5-install-it-as-an-app-optional)). Works at phone width, and with no connection: notes saved offline go to GitHub when it's back.
+- **Help:** the question mark in the top bar opens the guides and the [FAQ](faq.md) inside the app, also offline and before anything is set up; the first page links it too. They are the same Markdown files as in `docs/`, so people and AI agents read the same text ([Using Help](help.md#using-help)).
 - **Look:** light and dark, following the device.
 - **Note width:** a note uses the whole width beside the file list. To keep it in a column in the middle instead, choose **Middle column** in **Settings › This device › Note width** ([more](settings.md#note-width)).
 - **Line length:** in Read mode a note's text stops at 68 characters a line, which is easy to read, while tables, boards and code keep the whole width. Change it, or turn it off, in **Settings › This device › Line length** ([more](settings.md#line-length)).
