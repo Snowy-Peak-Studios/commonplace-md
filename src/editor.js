@@ -1,7 +1,7 @@
 // CodeMirror 6, set up for notes.
 
 import {
-  EditorState, EditorView, StateField, keymap, Decoration, ViewPlugin, WidgetType, MatchDecorator,
+  EditorState, EditorView, StateField, Compartment, keymap, Decoration, ViewPlugin, WidgetType, MatchDecorator,
   drawSelection, highlightActiveLine, placeholder, defaultKeymap, history, historyKeymap, indentWithTab,
   searchKeymap, highlightSelectionMatches, autocompletion, syntaxHighlighting, syntaxTree, HighlightStyle, markdown, markdownLanguage,
   MergeView, tags as t, yamlFrontmatter, yamlLanguage, StreamLanguage, jsonLanguage, javascriptLanguage,
@@ -265,7 +265,7 @@ function mentionPicker(people) {
   });
 }
 
-export function createEditor(parent, text, { onChange, resolve, isMarkdown = true, language = null, vault = false, readOnly = false, people = null, extra = [] } = {}) {
+export function createEditor(parent, text, { onChange, resolve, isMarkdown = true, language = null, vault = false, readOnly = false, people = null, extra = [], onGeometry = null } = {}) {
   return new EditorView({
     parent,
     state: EditorState.create({
@@ -280,11 +280,107 @@ export function createEditor(parent, text, { onChange, resolve, isMarkdown = tru
         vault ? protectNavBox : [],
         isMarkdown && people && !readOnly ? mentionPicker(people) : [],
         readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
-        EditorView.updateListener.of((u) => { if (u.docChanged) onChange?.(u.state.doc.toString(), u.changes); }),
+        EditorView.updateListener.of((u) => {
+          if (u.docChanged) onChange?.(u.state.doc.toString(), u.changes);
+          if (u.geometryChanged) onGeometry?.();
+        }),
+        padSlot.of([]),
         extra,
       ],
     }),
   });
+}
+
+/**
+ * Where a line (counted from 0; a fraction is part way down it) is on the screen: the top of its first screen row for
+ * a whole line, so a wrapped line lines up by its first row (src/align.js).
+ */
+export function editorLineTop(view, line) {
+  const { doc } = view.state;
+  const n = Math.max(0, Math.min(doc.lines - 1, Math.floor(line)));
+  const block = view.lineBlockAt(doc.line(n + 1).from);
+  const pad = padAbove(view, n);
+  return view.documentTop + block.top + pad + Math.max(0, Math.min(1, line - n)) * (block.height - pad);
+}
+
+/** The line (counted from 0, with the part of it above) at a height on the screen. */
+export function editorLineAt(view, y) {
+  const { doc } = view.state;
+  const block = view.lineBlockAtHeight(y - view.documentTop);
+  const n = doc.lineAt(block.from).number - 1;
+  const pad = padAbove(view, n);
+  const height = block.height - pad;
+  return n + (height > 0 ? Math.max(0, Math.min(1, (y - view.documentTop - block.top - pad) / height)) : 0);
+}
+
+// Matching lines (src/align.js): space above editor lines where the reading view beside them is taller.
+const padSlot = new Compartment();
+const padsOf = new WeakMap(); // view → { key, field }
+
+class PadWidget extends WidgetType {
+  constructor(height) { super(); this.height = height; }
+  eq(other) { return other.height === this.height; }
+  toDOM() {
+    const el = document.createElement("div");
+    el.className = "cm-align-pad";
+    el.setAttribute("aria-hidden", "true");
+    el.style.height = `${this.height}px`;
+    return el;
+  }
+  get estimatedHeight() { return this.height; }
+  ignoreEvent() { return true; }
+}
+
+/** The space the app put above a line (counted from 0). */
+function padAbove(view, n) {
+  const field = padsOf.get(view)?.field;
+  const deco = field && view.state.field(field, false);
+  if (!deco) return 0;
+  const from = view.state.doc.line(n + 1).from;
+  let height = 0;
+  deco.between(from, from, (start, _end, value) => { if (start === from) height += value.spec.widget.height; });
+  return height;
+}
+
+/** The space above each line now, as a Map of line (counted from 0) to pixels. */
+export function editorPads(view) {
+  const pads = new Map();
+  const field = padsOf.get(view)?.field;
+  const deco = field && view.state.field(field, false);
+  deco?.between(0, view.state.doc.length, (from, _to, value) => {
+    const n = view.state.doc.lineAt(from).number - 1;
+    pads.set(n, (pads.get(n) ?? 0) + value.spec.widget.height);
+  });
+  return pads;
+}
+
+/**
+ * Puts space above editor lines (a Map of line, counted from 0, to pixels; empty takes it all away). The space moves
+ * with its line as the text changes, until the app sets it again. Returns whether anything changed.
+ */
+export function setEditorPads(view, pads) {
+  const list = [...pads].filter(([line, height]) => line < view.state.doc.lines && height > 0).sort((a, b) => a[0] - b[0]);
+  const key = list.map(([line, height]) => `${line}:${height}`).join(",");
+  const now = padsOf.get(view);
+  if ((now?.key ?? "") === key && (key || !now?.field)) return false;
+  const field = list.length ? StateField.define({
+    create: (state) => Decoration.set(list.map(([line, height]) =>
+      Decoration.widget({ widget: new PadWidget(height), block: true, side: -1 }).range(state.doc.line(line + 1).from))),
+    update: (deco, tr) => deco.map(tr.changes),
+    provide: (f) => EditorView.decorations.from(f),
+  }) : null;
+  padsOf.set(view, { key, field });
+  view.dispatch({ effects: padSlot.reconfigure(field ?? []) });
+  return true;
+}
+
+/** Puts the cursor at the start of a line (counted from 0) without scrolling, if it's out of sight now. */
+export function editorCursorTo(view, line, top, bottom) {
+  const head = view.state.selection.main.head;
+  const y = editorLineTop(view, view.state.doc.lineAt(head).number - 1);
+  if (y >= top && y <= bottom) return;
+  const n = Math.max(1, Math.min(view.state.doc.lines, Math.ceil(line) + 1));
+  view.dispatch({ selection: { anchor: view.state.doc.line(n).from } });
 }
 
 /** Format the selection through CodeMirror's normal history and navigation guards. */

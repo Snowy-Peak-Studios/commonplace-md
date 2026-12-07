@@ -36,6 +36,7 @@ const SHELL = [
   "index.html",
   "manifest.webmanifest",
   "src/ai-time.js",
+  "src/align.js",
   "src/app.js",
   "src/bases.js",
   "src/blocks/ai-work-time.css",

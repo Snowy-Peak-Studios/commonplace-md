@@ -23,7 +23,8 @@ import {
   keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref
 } from "./vault.js";
 import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions } from "./markdown.js";
-import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor } from "./editor.js";
+import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
+import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, reviveDates } from "./bases.js";
 import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
@@ -1065,10 +1066,14 @@ function renderFile() {
   view.append(f.dom.banners, h("div", { class: "panes" }, f.dom.editorPane, f.dom.preview));
   showMain(view);
   f.dom.preview.addEventListener("click", onPreviewClick);
+  if (!app.alignWatch) {
+    app.alignWatch = true;
+    $("#main").addEventListener("scroll", () => { if (sideBySide(app.file) && alignChoice() === "scroll") alignLater(); }, { passive: true });
+  }
   // Wide tables are fitted again when the window changes size, and when a base view's rows arrive.
   app.wideWatch?.disconnect();
   if (f.kind === "md" && "ResizeObserver" in window) {
-    app.wideWatch = new ResizeObserver(() => fitWide(f));
+    app.wideWatch = new ResizeObserver(() => { fitWide(f); alignLater(); });
     app.wideWatch.observe($("#main"));
     app.wideWatch.observe(f.dom.preview);
   }
@@ -1094,6 +1099,7 @@ function applyMode(focus = false) {
       vault: f.repo.vault && f.kind === "md",
       readOnly: !canWrite(f.repo),
       people: () => loadMentionable(f.repo),
+      onGeometry: () => alignLater(),
     });
   }
   if (f.editor) setEditorText(f.editor, f.text);
@@ -1103,13 +1109,86 @@ function applyMode(focus = false) {
   if (editing && focus) f.editor.focus();
   updateLinkWarning();
   renderHeader();
+  alignPanes(f);
 }
 
 function setMode(mode) {
   if (mode === "edit" && !canWrite()) return toast("You can read this repo but not change it.");
+  const line = topLine(app.file);
   app.mode = mode;
   store.set("mode", mode);
   applyMode(true);
+  keepLine(app.file, line);
+}
+
+// Edit and Read on the same part of a note (src/align.js; Settings › Look › Edit and Read side by side).
+const alignChoice = () => alignMode(store.get("alignViews"));
+const editorShown = (f) => !!(f?.editor && f.dom?.view.classList.contains("editing"));
+const sideBySide = (f) => f?.kind === "md" && editorShown(f) && isWide();
+const mainTop = () => $("#main").getBoundingClientRect().top;
+const notePoints = (f) => readingPoints(f.dom.preview, { shift: f.align?.shift ?? 0, lines: f.editor ? f.editor.state.doc.lines : f.text.split("\n").length });
+
+/** The source line at the top of the note's view (with the part of it above), or null at the top of the page. */
+function topLine(f) {
+  if (f?.kind !== "md" || !f.dom?.view.isConnected || $("#main").scrollTop <= 0) return null;
+  return editorShown(f) ? editorLineAt(f.editor, mainTop()) : lineAt(notePoints(f), mainTop());
+}
+
+/** After a switch, scrolls so that `line` is at the top again, and puts the cursor there if it's out of sight. */
+function keepLine(f, line) {
+  if (line == null || f?.kind !== "md") return;
+  const go = () => {
+    if (app.file !== f || !f.dom?.view.isConnected) return;
+    const y = editorShown(f) ? editorLineTop(f.editor, line) : yOfLine(notePoints(f), line);
+    if (y != null) $("#main").scrollTop += y - mainTop();
+  };
+  go();
+  // The editor measures its lines once it's drawn: then the place is put right.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    go();
+    if (app.file !== f || !editorShown(f)) return;
+    const top = mainTop();
+    editorCursorTo(f.editor, line, top, top + $("#main").clientHeight);
+    alignPanes(f);
+  }));
+}
+
+/**
+ * Side by side, the reading view follows the editor: slid to stay level with the top editor line ("scroll"), or each
+ * block padded to its line, with space above editor lines where the reading view is taller ("lines"). Otherwise both
+ * are put back as they were.
+ */
+function alignPanes(f = app.file) {
+  if (f?.kind !== "md" || !f.dom) return;
+  const mode = sideBySide(f) ? alignChoice() : "";
+  if (mode !== "lines") {
+    clearPads(f.dom.preview);
+    if (f.editor) setEditorPads(f.editor, new Map());
+  }
+  if (mode === "scroll") {
+    // Heights in the editor against heights in the reading view, so the top line is level however lines wrap.
+    const points = anchorPoints(notePoints(f).map((p) => ({ line: editorLineTop(f.editor, p.line), y: p.y })));
+    const top = mainTop();
+    slideReading(f, slideFor(points, top, top, $("#main").scrollTop));
+  } else {
+    slideReading(f, 0);
+    if (mode === "lines") setEditorPads(f.editor, padToLines(f.dom.preview, (line) => editorLineTop(f.editor, line), editorPads(f.editor)));
+  }
+}
+
+// The pane's contents slide (its border stays): document.css, .preview[data-slide].
+function slideReading(f, shift) {
+  f.align = { shift };
+  const pane = f.dom.preview;
+  if (shift) { pane.dataset.slide = ""; pane.style.setProperty("--slide", `${shift}px`); }
+  else { delete pane.dataset.slide; pane.style.removeProperty("--slide"); }
+}
+
+// Once a frame at most, for the note open by then.
+let alignFrame = 0;
+function alignLater() {
+  if (alignFrame) return;
+  alignFrame = requestAnimationFrame(() => { alignFrame = 0; alignPanes(app.file); });
 }
 
 function onTextChanged(text, changes) {
@@ -1371,7 +1450,8 @@ const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
 function renderPreview() {
   const f = app.file;
   if (f?.kind !== "md") return;
-  const env = linkEnv(f.repo, f.path);
+  // Its blocks carry their source lines, so Edit and Read can stay on the same part (alignPanes).
+  const env = { ...linkEnv(f.repo, f.path), sourceLines: true };
   const { html, frontMatter } = renderNote(md, f.text, env);
   const body = h("div", { class: "note-body" });
   body.innerHTML = sanitize(html);
@@ -1417,6 +1497,7 @@ function renderPreview() {
   fill(f.dom.preview, title, form, isTask && !form ? parentTaskLink(f, setup, props) : null, pauseInfo, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo, propsOpen) : "", body);
   commentFocus?.focus();
   fitWide(f);
+  alignLater();
 }
 
 /** Takes a task's title out of its body, to show above its fields: the note's first heading, when it's an h1. */
@@ -2789,6 +2870,26 @@ function noteWidthSettings() {
     h("div", { class: "seg note-width-pick", role: "group", "aria-label": "Note width" }, ...buttons), hint);
 }
 
+/** How the reading view follows the editor beside it, in a wide window in Edit mode (src/align.js). */
+function alignSettings() {
+  const hint = h("small", { class: "hint" });
+  const buttons = ALIGN_MODES.map(([value, label]) => h("button", { type: "button", "data-align": value }, label));
+  const show = (now) => {
+    for (const b of buttons) { const on = b.dataset.align === now; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    hint.textContent = (now === "lines"
+      ? "In a wide window in Edit mode, each block of the reading view starts level with its line in the editor. Where the reading view is taller, the editor leaves space above the next line."
+      : "In a wide window in Edit mode, the reading view slides as you scroll, so the part beside the top line of the editor stays level with it.")
+      + " Switching Read and Edit keeps the same part of the note at the top, on every screen. Kept on this device only.";
+  };
+  for (const b of buttons) b.addEventListener("click", () => {
+    if (!store.set("alignViews", b.dataset.align)) { toast("Can't keep this setting in this browser.", "error"); return; }
+    show(b.dataset.align);
+  });
+  show(alignChoice());
+  return h("div", { class: "field align-setting" }, h("span", {}, "Edit and Read side by side"),
+    h("div", { class: "seg align-pick", role: "group", "aria-label": "Edit and Read side by side" }, ...buttons), hint);
+}
+
 /** How many characters a line of a note's text may have in Read mode, or no limit; tables, blocks and code keep the width. */
 function lineLengthSettings() {
   const saved = lineLength();
@@ -2887,6 +2988,7 @@ window.addEventListener("storage", (event) => {
   if (event.key === "commonplace:fonts") applyFonts();
   if (event.key === "commonplace:noteWidth") applyNoteWidth();
   if (event.key === "commonplace:lineLength") applyLineLength();
+  if (event.key === "commonplace:alignViews") alignLater();
   if (["commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) { app.token = store.get("token", ""); gh = client(app.token, tokenMap()); }
   if (["commonplace:inboxOverview", "commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) {
     if (!overviewPrefs().enabled) store.remove("inboxOverviewSourceSettings");
@@ -6186,6 +6288,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     h("p", {}, "How notes look on this device. Kept on this device only; the notes don't change."),
     noteWidthSettings(),
     lineLengthSettings(),
+    alignSettings(),
     fontSettings());
   const about = h("section", { class: "card" },
     h("h2", {}, "Support Commonplace.md"),
@@ -6482,7 +6585,13 @@ function start() {
   });
   addEventListener("beforeprint", () => {
     const f = app.file;
-    if (!document.getElementById("print-note") && f?.kind === "md" && f.dom?.preview) createPrintView(f.dom.preview, shownName(f.path));
+    if (document.getElementById("print-note") || f?.kind !== "md" || !f.dom?.preview) return;
+    createPrintView(f.dom.preview, shownName(f.path));
+    // A print shows the note as it is, not slid or padded to follow the editor.
+    const copy = document.getElementById("print-note");
+    clearPads(copy);
+    delete copy.dataset.slide;
+    copy.style.removeProperty("--slide");
   });
   addEventListener("afterprint", clearPrintView);
   $("#side-new").addEventListener("click", () => { closeSideOnPhone(); newNote(); });

@@ -7,7 +7,7 @@ Settings is in five tabs, one shown at a time:
 | Tab | What's in it |
 | --- | --- |
 | **Vaults** | The notes repos and the vaults on this device: add one, look for vaults, each repo's fields, Task fields, sharing |
-| **Look** | How notes look on this device: [note width](#note-width), [line length](#line-length), [fonts](#fonts) |
+| **Look** | How notes look on this device: [note width](#note-width), [line length](#line-length), [Edit and Read side by side](#edit-and-read-side-by-side), [fonts](#fonts) |
 | **GitHub** | This device's token, and tokens for other owners |
 | **This device** | The inbox overview, saves waiting to upload, the copies of the vaults, unsaved drafts, the app version |
 | **About** | Support Commonplace.md |
@@ -42,6 +42,15 @@ Settings live in this browser's storage, so each device has its own. An invite l
 ### Line length
 
 **Settings › Look › Line length** sets how many characters a line of a note's text may have in Read mode, so your eyes find the start of the next line easily. It's 68 to start with; about 60 to 75 is comfortable. Move the slider (45 to 120) and the note follows at once; **Usual (68)** puts it back, and **No limit** lets the text use the whole width. It limits a note's own text: paragraphs, lists, quotes, callouts and headings, also in a task's sections. Tables, boards and other blocks, bases, diagrams, pictures and code keep the whole width, and the text stays where it starts. Edit mode isn't changed. On a phone the screen is already narrower than the limit. It works with either **Note width**. The choice is kept in this browser's storage, so each device has its own.
+
+### Edit and Read side by side
+
+Switching between Read and Edit keeps the same part of the note at the top, on every screen, so you don't lose your place. In Edit mode on a wide screen, the reading view shows beside the editor; **Settings › Look › Edit and Read side by side** sets how it follows the editor:
+
+- **Scroll together** (the default): as you scroll, the reading view slides so the part beside the top line of the editor is level with it. Lower down the two can drift apart a little, where a block is taller in one view than in the other. At the top of the note both start together.
+- **Match lines**: each block of the reading view starts level with its line in the editor. Where the reading view is taller (a callout, a picture), the editor leaves space above the next line, so both stay in step all the way down.
+
+Headings line up by their own line, and a long line that wraps lines up by its first row. A code block lines up by its opening line. On a phone, or a narrow window, only one view shows at a time, so only the switch keeps your place. The space is only on the screen: the note doesn't change, and printing shows it as it is. The choice is kept in this browser's storage, so each device has its own.
 
 ### Fonts
 

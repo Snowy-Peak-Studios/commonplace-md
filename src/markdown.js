@@ -118,6 +118,18 @@ function headingRule(state) {
   }
 }
 
+/**
+ * With `env.sourceLines`, each block carries the source line it starts on (`data-src-line`), counted from the top of
+ * the whole note, so the app can keep Edit and Read on the same part of it (src/align.js).
+ */
+function sourceLineRule(state) {
+  if (!state.env?.sourceLines) return;
+  const offset = state.env.lineOffset ?? 0;
+  for (const token of state.tokens) {
+    if (token.map && token.nesting !== -1 && token.type !== "inline") token.attrSet("data-src-line", String(token.map[0] + offset));
+  }
+}
+
 export function createMarkdown() {
   const md = new MarkdownIt({ html: true, linkify: true, breaks: true });
   // `.md` is a web domain (Moldova's), so a note's file name like `art.md#heading` would become a link to
@@ -131,6 +143,7 @@ export function createMarkdown() {
   md.core.ruler.after("inline", "tasks", taskRule);
   md.core.ruler.after("inline", "headings", headingRule);
   md.core.ruler.push("mentions", mentionRule);
+  md.core.ruler.after("callouts", "source_lines", sourceLineRule);
   md.renderer.rules.mention = (tokens, idx) => `<span class="mention" data-login="${esc(tokens[idx].meta.login)}">@${esc(tokens[idx].meta.login)}</span>`;
 
   md.renderer.rules.list_item_open = (tokens, idx, options, env, self) => {
@@ -185,8 +198,18 @@ export function createMarkdown() {
     const icon = CALLOUT_ICONS[kind] ?? "note";
     const titleHtml = md.renderInline(title || kind[0].toUpperCase() + kind.slice(1), env);
     const head = `${icon ? `<span class="callout-icon" data-icon="${icon}"></span>` : ""}<span class="callout-text">${titleHtml}</span>`;
-    if (fold) return `<details class="callout" data-callout="${esc(kind)}"${fold === "+" ? " open" : ""}><summary class="callout-title">${head}</summary><div class="callout-body">\n`;
-    return `<div class="callout" data-callout="${esc(kind)}"><div class="callout-title">${head}</div><div class="callout-body">\n`;
+    const at = lineAttr(tokens[idx]);
+    if (fold) return `<details class="callout" data-callout="${esc(kind)}"${at}${fold === "+" ? " open" : ""}><summary class="callout-title">${head}</summary><div class="callout-body">\n`;
+    return `<div class="callout" data-callout="${esc(kind)}"${at}><div class="callout-title">${head}</div><div class="callout-body">\n`;
+  };
+  // A block drawn by its own rule carries its source line on its outer tag too (sourceLineRule).
+  const lineAttr = (token) => {
+    const line = token.attrGet("data-src-line");
+    return line == null ? "" : ` data-src-line="${line}"`;
+  };
+  const withLine = (html, token) => {
+    const at = lineAttr(token);
+    return at ? html.replace(/^(\s*<[a-z][\w-]*)/i, `$1${at}`) : html;
   };
   // A ```mermaid block: its code shows until the app draws the diagram from it. Other fences render as before.
   // The source isn't put in an attribute: DOMPurify drops attribute values with `-->` in them, which is Mermaid's arrow.
@@ -198,19 +221,21 @@ export function createMarkdown() {
     // A block from src/blocks/: its placeholder, which the app fills (or its code, if the block says so).
     const block = BLOCK_FOR_FENCE.get(lang);
     const placeholder = block && blockPlaceholder(block, token, { lang, esc, md, env });
-    if (placeholder != null) return placeholder;
+    if (placeholder != null) return withLine(placeholder, token);
     if (token.level === 0 && !env.inNoteSection && Object.hasOwn(NOTE_SECTIONS, lang)) {
       const title = NOTE_SECTIONS[lang];
       const lineOffset = (env.lineOffset ?? 0) + (token.map?.[0] ?? -1) + 1;
       const inComments = lang === "comments";
-      const body = md.render(lang === "review" ? reviewMarkdown(token.content) : token.content, { ...env, lineOffset, inNoteSection: true, inComments });
-      const attrs = `class="note-section" data-section="${lang}" data-heading="${title}"`;
+      // The Review section is rewritten as lists, so its lines aren't the note's: only the section itself has one.
+      const sourceLines = env.sourceLines && lang !== "review";
+      const body = md.render(lang === "review" ? reviewMarkdown(token.content) : token.content, { ...env, lineOffset, inNoteSection: true, inComments, sourceLines });
+      const attrs = `class="note-section" data-section="${lang}" data-heading="${title}"${lineAttr(token)}`;
       if (lang === "work-history") return `<details ${attrs}><summary>${title}</summary>\n${body}</details>\n`;
       const lines = inComments && token.map ? ` data-start="${token.map[0]}" data-close="${token.map[1] - 1}"` : "";
       return `<section ${attrs}${lines}><h2>${title}</h2>\n${body}</section>\n`;
     }
-    if (lang !== "mermaid") return fence(tokens, idx, options, env, self);
-    return `<div class="mermaid-diagram"><pre><code>${esc(token.content)}</code></pre></div>\n`;
+    if (lang !== "mermaid") return withLine(fence(tokens, idx, options, env, self), token);
+    return withLine(`<div class="mermaid-diagram"><pre><code>${esc(token.content)}</code></pre></div>\n`, token);
   };
 
   md.renderer.rules.callout_close = (tokens, idx) => (tokens[idx].meta.fold ? "</div></details>\n" : "</div></div>\n");
