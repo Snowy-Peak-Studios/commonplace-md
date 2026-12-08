@@ -128,6 +128,13 @@
 .find-name .icon { width: 15px; height: 15px; color: var(--muted); }
 .find-folder { font-size: 12.5px; }
 .find-note-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+/* The Backlog page: Find's list, with each task's ID and fields. */
+.backlog-filter { margin-top: 16px; max-width: 420px; }
+.backlog-id { font-size: 12.5px; font-variant-numeric: tabular-nums; min-width: 4.5em; }
+.backlog-results .find-name { min-width: 0; }
+.backlog-fields { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-left: auto; font-size: 13px; }
+.backlog-fields .chip.done { color: var(--muted); }
+.backlog-assignee { color: var(--text-2); }
 .choice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .welcome-choices .btn.on { box-shadow: 0 0 0 3px var(--accent-soft); }
 #welcome-github[hidden] { display: none; }

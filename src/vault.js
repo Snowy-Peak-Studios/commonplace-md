@@ -2314,3 +2314,60 @@ export function findHref(repoId, { tags = [], stars = null } = {}) {
   const s = q.toString();
   return `#/find${s ? `?${s}` : ""}`;
 }
+
+/** The Backlog page's filter in its address: `status=` (each picked status) and `done=1` to list finished tasks too. */
+export function backlogParams(params) {
+  const statuses = [...new Set(params.getAll("status").map((s) => s.trim()).filter(Boolean))];
+  return { statuses, done: params.get("done") === "1" };
+}
+
+/** The address of the Backlog page for a vault, with a filter. */
+export function backlogHref(repoId, { statuses = [], done = false } = {}) {
+  const q = new URLSearchParams();
+  if (repoId) q.set("vault", repoId);
+  for (const s of statuses) q.append("status", s);
+  if (done) q.set("done", "1");
+  const s = q.toString();
+  return `#/backlog${s ? `?${s}` : ""}`;
+}
+
+/**
+ * Every task of a vault for the Backlog page, from [{ path, props }] (the tasks folder's notes):
+ * [{ path, name, id, status, priority, assignee, area, type, sprint, done }]. Finished tasks only with `done`;
+ * `statuses` keeps those statuses (any case); `q` keeps the tasks whose name, ID, assignee, area or type has it.
+ * Sorted by status in the setup's order (unknown ones after, no status last), then by priority in the setup's
+ * order, then the newest first (the highest ID number), then by name. An older Waiting sorts as Paused.
+ */
+export function backlogTasks(notes, setup = null, { statuses = [], done = false, q = "" } = {}) {
+  const text = (v) => (Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") : String(v ?? "").trim());
+  const values = (key) => (setup?.fields.find((f) => f.key === key)?.values ?? TASK_FIELDS.find((f) => f.key === key).values)
+    .map((v) => v.toLowerCase());
+  const statusOrder = values("status"), priorityOrder = values("priority");
+  const rank = (order, v) => {
+    if (!v) return order.length + 1;
+    const i = order.indexOf(v.toLowerCase());
+    return i < 0 ? order.length : i;
+  };
+  const pausedAt = statusOrder.indexOf("paused");
+  const statusRank = (v) => (pausedAt >= 0 && /^waiting$/i.test(v) ? pausedAt : rank(statusOrder, v));
+  const number = (id) => Number(/(\d+)\s*$/.exec(id)?.[1] ?? -1);
+  const want = new Set(statuses.map((s) => s.toLowerCase()));
+  const needle = q.trim().toLowerCase();
+  return notes
+    .map((n) => {
+      const prop = (key) => text(n.props?.[fieldProp(setup, key)]);
+      const status = prop("status");
+      return {
+        path: n.path, name: n.path.slice(n.path.lastIndexOf("/") + 1).replace(/\.md$/i, ""), id: text(n.props?.id),
+        status, priority: prop("priority"), assignee: prop("assignee"), area: prop("area"), type: prop("type"),
+        sprint: linkName(prop("sprint")), done: isDoneStatus(status, setup),
+      };
+    })
+    .filter((t) => (done || !t.done)
+      && (!want.size || want.has(t.status.toLowerCase()))
+      && (!needle || [t.name, t.id, t.assignee, t.area, t.type].some((v) => v.toLowerCase().includes(needle))))
+    .sort((a, b) => statusRank(a.status) - statusRank(b.status)
+      || rank(priorityOrder, a.priority) - rank(priorityOrder, b.priority)
+      || number(b.id) - number(a.id)
+      || a.name.localeCompare(b.name));
+}

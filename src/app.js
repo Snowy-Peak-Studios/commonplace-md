@@ -20,7 +20,8 @@ import {
   blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage,
   withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview,
   sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen,
-  keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref
+  keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
+  backlogTasks, backlogParams, backlogHref
 } from "./vault.js";
 import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions } from "./markdown.js";
 import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
@@ -835,7 +836,8 @@ async function route() {
     return;
   }
   // #/find?vault=<id>&tag=…&stars=…: the Find page, in a vault (the one in the address, else the current one).
-  const finding = parts[0] === "find";
+  // #/backlog?vault=<id>&status=…&done=1: the Backlog page, every task of a vault, the same way.
+  const finding = parts[0] === "find" || parts[0] === "backlog";
   const repo = finding
     ? app.repos.find((r) => r.id === params.get("vault")) || app.repo || app.repos.find((r) => r.id === store.get("lastRepo")) || app.repos[0]
     : app.repos.find((r) => r.id === parts[0]);
@@ -889,7 +891,7 @@ async function route() {
     return;
   }
   if (nav !== app.nav) return;
-  if (finding) return showFind(repo, params, nav);
+  if (finding) return parts[0] === "backlog" ? showBacklog(repo, params, nav) : showFind(repo, params, nav);
   if (!path) {
     // No start page (a folder opened as a vault, say): its first note at the top, else its first note anywhere.
     const notes = [...tree.files.keys()].filter((p) => /\.md$/i.test(p)).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
@@ -4562,6 +4564,87 @@ function showFind(repo, params, nav) {
   (entry.load ?? Promise.resolve()).then(() => draw(entry.notes));
 }
 
+/**
+ * The Backlog page: every task of a vault in one list, with no task board on a page. The open ones by
+ * default, by status, then priority, then the newest first (`backlogTasks`). Pick statuses, or show the finished
+ * tasks too: that filter is in the address (`backlogHref`), so it can be linked and Back undoes a click. The text
+ * box narrows the list as you type, by name, ID, assignee, area or type.
+ */
+async function showBacklog(repo, params, nav) {
+  const filter = backlogParams(params);
+  app.pageTitle = "Backlog";
+  renderHeader();
+  showMain(skeleton());
+  const setup = await loadTaskSetup(repo);
+  if (nav !== app.nav) return;
+  const entry = taskNotes(repo, setup);
+  let q = "";
+  const draw = (notes) => {
+    if (nav !== app.nav) return;
+    if (!notes) return showProblem("Couldn't read the tasks", "Their properties couldn't be read. Reload, and try again.");
+    const go = (next) => { location.hash = backlogHref(repo.id, { ...filter, ...next }); };
+    const all = backlogTasks(notes, setup, { done: filter.done });
+    // The setup's statuses in their order, then any other a task has, then a picked one no task has (so it can be taken off).
+    const order = [];
+    for (const s of [...(setup?.fields.find((f) => f.key === "status")?.values ?? []), ...all.map((t) => t.status), ...filter.statuses]) {
+      if (s && !order.some((x) => x.toLowerCase() === s.toLowerCase())) order.push(s);
+    }
+    const picked = new Set(filter.statuses.map((s) => s.toLowerCase()));
+    const count = (s) => all.filter((t) => t.status.toLowerCase() === s.toLowerCase()).length;
+    const statusButtons = order.filter((s) => count(s) || picked.has(s.toLowerCase())).map((s) => {
+      const on = picked.has(s.toLowerCase());
+      return h("button", {
+        type: "button", class: `tag-chip${on ? " on" : ""}`, "aria-pressed": String(on),
+        onclick: () => go({ statuses: on ? filter.statuses.filter((x) => x.toLowerCase() !== s.toLowerCase()) : [...filter.statuses, s] }),
+      }, s, h("span", { class: "count" }, String(count(s))));
+    });
+    const shows = [[false, "Open"], [true, "All, with finished"]].map(([done, label]) => h("button", {
+      type: "button", class: filter.done === done ? "on" : "", "aria-pressed": String(filter.done === done),
+      onclick: () => go({ done }),
+    }, label));
+    const status = h("p", { class: "find-count", role: "status" });
+    const list = h("div");
+    const row = (t) => h("li", {},
+      t.id ? h("span", { class: "backlog-id muted" }, t.id) : null,
+      h("a", { class: "find-name", href: hrefFor(repo, t.path) }, icon("file"), t.name),
+      h("span", { class: "backlog-fields" },
+        t.status ? h("span", { class: `chip${t.done ? " done" : ""}` }, t.status) : null,
+        t.priority ? h("span", { class: "chip" }, t.priority) : null,
+        t.type ? h("span", { class: "muted" }, t.type) : null,
+        t.area ? h("span", { class: "muted" }, t.area) : null,
+        t.assignee ? h("span", { class: "backlog-assignee" }, t.assignee) : null));
+    const drawList = () => {
+      const shown = backlogTasks(notes, setup, { ...filter, q });
+      const filtered = filter.statuses.length || filter.done || q;
+      fill(status, `${shown.length} ${shown.length === 1 ? "task" : "tasks"}`,
+        filter.statuses.length || filter.done ? [" · ", h("a", { href: backlogHref(repo.id) }, "Show the open tasks")] : null);
+      fill(list, shown.length
+        ? h("ul", { class: "find-results backlog-results" }, shown.map(row))
+        : h("p", { class: "muted" }, notes.length
+          ? (filtered ? "No task matches. Take a status off, or change the text." : "No open tasks: everything is finished.")
+          : `No tasks yet. A task is a note in the ${setup?.folder || "Tasks"} folder.`));
+    };
+    const search = h("input", {
+      type: "search", class: "backlog-search", placeholder: "Filter by name, ID, person or area", value: q,
+      "aria-label": "Filter the tasks by name, ID, person, area or type", autocomplete: "off", spellcheck: "false",
+    });
+    search.addEventListener("input", () => { q = search.value; drawList(); });
+    drawList();
+    showMain(h("div", { class: "page find backlog" },
+      h("div", { class: "page-head" }, h("h1", {}, icon("todo"), "Backlog"), h("span", { class: "muted" }, repo.label)),
+      h("section", { class: "find-filter" },
+        h("h2", {}, "Show"),
+        h("div", { class: "seg", role: "group", "aria-label": "Show" }, shows),
+        statusButtons.length ? [h("h2", {}, "Status"),
+          h("div", { class: "find-tags", role: "group", "aria-label": "Status: pick one or more" }, statusButtons)] : null,
+        h("label", { class: "search backlog-filter", "data-icon": "search" }, search)),
+      status, list));
+    fillIcons($("#main"));
+  };
+  if (entry.notes) return draw(entry.notes);
+  (entry.load ?? Promise.resolve()).then(() => draw(entry.notes));
+}
+
 // ================================================================
 // CSV as a table
 // ================================================================
@@ -6596,6 +6679,7 @@ function start() {
   addEventListener("afterprint", clearPrintView);
   $("#side-new").addEventListener("click", () => { closeSideOnPhone(); newNote(); });
   $("#side-find").addEventListener("click", () => { closeSideOnPhone(); location.hash = findHref(app.repo?.id); });
+  $("#side-backlog").addEventListener("click", () => { closeSideOnPhone(); location.hash = backlogHref(app.repo?.id); });
   $("#reload-btn").addEventListener("click", reloadFromGitHub);
   $("#nudge-reload").addEventListener("click", reloadFromGitHub);
   $("#settings-btn").addEventListener("click", () => { closeMenu(); location.hash = "#/settings"; });
