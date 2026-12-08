@@ -611,6 +611,9 @@ export function inboxCandidates(paths, inbox = "", inboxes = "") {
     && !p.slice(prefix.length).includes("/")));
 }
 
+/** Whether a note is someone's inbox: the repo's Inbox page, or a note directly in its inboxes folder. */
+export const isInboxPath = (path, inbox = "", inboxes = "") => inboxCandidates([path], inbox, inboxes).length > 0;
+
 /**
  * The signed-in person's own inbox: the note whose `github` property is their GitHub login (any case),
  * from [{ path, props }]; the repo's Inbox page when none is.

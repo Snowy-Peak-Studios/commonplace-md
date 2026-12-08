@@ -8,7 +8,7 @@ import { mergeLines, mergeNotes } from "./merge.js";
 import {
   LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
   mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate,
-  splitFrontMatter, titleProblem, toLf, inboxCandidates, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
+  splitFrontMatter, titleProblem, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
   withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
@@ -1491,10 +1491,12 @@ function renderPreview() {
     }));
   }
   // A task opens with its title, then its fields, the AI estimate and its Properties, closed until opened.
+  // An inbox's Properties (owner, github, what was seen) start closed too, so its tasks come first.
   const title = isTask ? taskTitle(body) : null;
   fillFolds(body, f.repo, f.path);
   const aiEstimate = isTask ? aiEstimateField(f, setup) : null;
-  const propsOpen = isTask ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
+  const startsClosed = isTask || isInboxPath(f.path, f.repo.inbox, f.repo.inboxes || "");
+  const propsOpen = startsClosed ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
   const pauseInfo = isTask && !form ? taskPauseControls(f, setup, props ?? {}) : null;
   fill(f.dom.preview, title, form, isTask && !form ? parentTaskLink(f, setup, props) : null, pauseInfo, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo, propsOpen) : "", body);
   commentFocus?.focus();

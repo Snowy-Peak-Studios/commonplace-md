@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   LinkIndex, parseWikilink, findNavBlock, prepareForPreview, findWikilinks, imageAttachment, imageInsertion, defaultNote, fillTemplate, isoDate, titleProblem, splitFrontMatter,
-  inboxCandidates, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
+  inboxCandidates, isInboxPath, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
   TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
   fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask,
@@ -104,6 +104,12 @@ test("the inboxes: the Inbox page and the notes directly in the inboxes folder",
   assert.deepEqual(inboxCandidates(paths, "Notes/Inbox.md", "/Notes/Inboxes/"), ["Notes/Inbox.md", "Notes/Inboxes/Ben Example.md"]);
   assert.deepEqual(inboxCandidates(paths, "Notes/Inbox.md", ""), ["Notes/Inbox.md"], "no inboxes folder: only the Inbox page");
   assert.deepEqual(inboxCandidates(paths, "", ""), []);
+  // One note: is it an inbox? (Its Properties start closed.)
+  assert.equal(isInboxPath("Notes/Inbox.md", "Notes/Inbox.md", "Notes/Inboxes"), true);
+  assert.equal(isInboxPath("Notes/Inboxes/Ben Example.md", "Notes/Inbox.md", "Notes/Inboxes"), true);
+  assert.equal(isInboxPath("Notes/Inboxes/Local/Ben.md", "Notes/Inbox.md", "Notes/Inboxes"), false);
+  assert.equal(isInboxPath("Notes/Plan.md", "Notes/Inbox.md", "Notes/Inboxes"), false);
+  assert.equal(isInboxPath("Notes/Inbox.md", "", ""), false);
 });
 
 test("the Inbox button opens the inbox whose github property is the signed-in login", () => {
