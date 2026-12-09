@@ -1438,7 +1438,7 @@ const foldedBoard = await page.evaluate(() => {
   const base = document.querySelectorAll(".note-body .base-view")[1];
   heading?.querySelector(":scope > .fold-part")?.click();
   base?.querySelector(":scope > .fold-part")?.click();
-  const savedKey = Object.keys(localStorage).find((key) => key.includes(":folds:") && key.endsWith(":Task Board.md"));
+  const savedKey = Object.keys(localStorage).find((key) => key.includes(":folds:") && key.endsWith(":Boards/Task Board.md"));
   return { heading: heading?.classList.contains("folded"), base: base?.classList.contains("folded"), saved: JSON.parse(localStorage.getItem(savedKey) || "[]").length };
 });
 check(foldedBoard.heading && foldedBoard.base && foldedBoard.saved >= 2, "Task Board headings and a filled base fold independently and save per-page state");
