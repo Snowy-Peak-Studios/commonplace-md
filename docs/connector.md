@@ -27,6 +27,7 @@ It is a small program in the app's repo (`connector/`). It runs on your computer
 The writes follow the app's rules:
 
 - A claim is refused when someone else has the task, when it's an epic (claim its parts) and when it's in review or finished.
+- When other tasks in progress plan to change the same files (their `assets` blocks), a claim says which and stops, as the app's Claim dialog warns. The app asks you, and claims only if you say so.
 - A change is refused when the note changed since the connector read it. Ask again and it reads the new one.
 - In a GitHub vault each change is one commit, starting with the task's ID (`T-12: claimed by Ann Example (Claude)`). In a folder the files change, and you commit them yourself, if the folder is a git repo.
 

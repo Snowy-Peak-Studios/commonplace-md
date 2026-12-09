@@ -4,9 +4,9 @@
 
 import { noteProps } from "../src/bases.js";
 import {
-  addComment, addNewTask, assigneeMatches, backlogTasks, claimedTasks, fenceLanguage, fieldProp, foldName,
+  addComment, addNewTask, assetConflicts, assigneeMatches, backlogTasks, claimedTasks, fenceLanguage, fieldProp, foldName,
   inboxCandidates, isDoneStatus, isSetupTask, isoDate, newTasksBlock, questionTasks, reviewTasks, setProps,
-  splitAssignee, sprints, suggestTasks, taskSetup, toLf, withProps, workAssigneeProps, workSprintProps,
+  splitAssignee, sprints, suggestTasks, taskAssets, taskSetup, toLf, withProps, workAssigneeProps, workSprintProps,
 } from "../src/vault.js";
 import { isPaused, isPausedStatus, pauseEdits } from "../src/task-pause.js";
 import { cleanPath } from "./storage.mjs";
@@ -335,13 +335,14 @@ export function createTools(vault) {
     {
       name: "claim_task",
       title: "Claim a task",
-      description: "Claim a free task for your agent: its status becomes In Progress, its assignee \"Name (Agent)\", and it joins the current sprint. Refused when someone else has it, or it's an epic, in review or finished.",
+      description: "Claim a free task for your agent: its status becomes In Progress, its assignee \"Name (Agent)\", and it joins the current sprint. Refused when someone else has it, or it's an epic, in review or finished. When other tasks in progress plan to change the same files (their assets blocks), it says which and claims only with anyway.",
       write: true,
       input: {
         task: { type: "string", about: "The task's ID, name or path." },
         agent: { type: "string", about: "Your agent's name, as it goes in the assignee, like Claude or Codex." },
+        anyway: { type: "boolean", about: "Claim even when other tasks in progress plan to change the same files. Ask the person first.", optional: true },
       },
-      async run({ task, agent }) {
+      async run({ task, agent, anyway = false }) {
         const st = await setup();
         const n = await vault.findTask(task);
         const who = await vault.identity();
@@ -357,6 +358,14 @@ export function createTools(vault) {
         const value = `${who.name} (${bot})`;
         const inProgress = statusValue(st, "in progress", "In Progress");
         if (now === value && status === inProgress) return { saved: false, already: `${name} is already yours.` };
+        // Like the app's Claim dialog: a warning, not a lock, so it needs a second, deliberate ask.
+        const all = (await vault.tasks()).map((t) => ({ ...t, assets: taskAssets(t.text) }));
+        const conflicts = assetConflicts(all.find((t) => t.path === n.path), all, st);
+        if (conflicts.length && !anyway) {
+          const said = (t) => `${text(t.props.id) || noteName(t.path)} (${text(t.props[statusKey])}, ${text(t.props[assigneeKey])})`;
+          throw Error(`Not claimed: other tasks in progress plan to change the same files. ${conflicts.map((c) =>
+            `${c.asset.path}${c.asset.folder ? "/" : ""}: ${c.tasks.map(said).join(", ")}`).join("; ")}. Check with them, then claim with anyway if the person agrees.`);
+        }
         const pause = isPaused(n.props, statusKey) ? pauseEdits(n.props, { statusKey, action: "resume", done: (v) => isDoneStatus(v, st) }).slice(1) : [];
         let after = setProps(n.text, [[statusKey, inProgress], [assigneeKey, value], ...pause]);
         if (!after) throw Error(`${name} has no properties to change.`);

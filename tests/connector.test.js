@@ -25,6 +25,8 @@ const files = {
   "Wiki/Tasks/Asked.md": "---\nid: T-4\nstatus: To Do\nrequested_by: Ada Example\nquestion: Which pot?\n---\n",
   "Wiki/Tasks/Big.md": "---\nid: T-5\nstatus: To Do\ntype: Epic\n---\n",
   "Wiki/Tasks/Old.md": "---\nid: T-0\nstatus: Done\n---\n",
+  "Wiki/Tasks/Same files.md": "---\nid: T-6\nstatus: To Do\n---\n\n```assets\nsrc/app.js\n```\n",
+  "Wiki/Tasks/Busy.md": "---\nid: T-7\nstatus: In Progress\nassignee: Ben Sample\n---\n\n```assets\nsrc/\n```\n",
 };
 
 let root, tools;
@@ -69,9 +71,9 @@ test("read_note and read_task find a note by path, name or ID", async () => {
 
 test("list_tasks lists open tasks like the Backlog page, with filters", async () => {
   const ids = async (args) => (await run("list_tasks", args)).tasks.map((t) => t.id);
-  assert.deepEqual(await ids({}), ["T-3", "T-5", "T-4", "T-2", "T-1"]); // the High one first
+  assert.deepEqual(await ids({}), ["T-3", "T-6", "T-5", "T-4", "T-7", "T-2", "T-1"]); // the High one first
   assert.deepEqual(await ids({ statuses: ["testing"] }), ["T-1"]);
-  assert.deepEqual(await ids({ assignee: "Ben Sample" }), ["T-2", "T-1"]);
+  assert.deepEqual(await ids({ assignee: "Ben Sample" }), ["T-7", "T-2", "T-1"]);
   assert.ok((await ids({ done: true })).includes("T-0"));
 });
 
@@ -81,7 +83,7 @@ test("my_inbox gathers reviews, questions, new-task lines and free tasks", async
   assert.deepEqual(box.to_review.map((t) => t.id), ["T-1"]);
   assert.deepEqual(box.questions.map((t) => [t.id, t.question]), [["T-4", "Which pot?"]]);
   assert.deepEqual(box.new_task_lines, [{ note: "Notes/Inbox.md", items: ["Water the ferns"] }]);
-  assert.deepEqual(box.free_tasks.map((t) => t.id), ["T-3", "T-4"]);
+  assert.deepEqual(box.free_tasks.map((t) => t.id), ["T-3", "T-6", "T-4"]);
 });
 
 test("add_to_inbox adds lines to the own inbox's box, or a new box in someone else's", async () => {
@@ -113,6 +115,11 @@ test("claim_task refuses someone else's task, an epic and finished work", async 
   await assert.rejects(run("claim_task", { task: "T-5", agent: "Claude" }), /epic/);
   await assert.rejects(run("claim_task", { task: "T-0", agent: "Claude" }), /nothing to claim/);
   await assert.rejects(run("claim_task", { task: "T-1", agent: "Claude" }), /nothing to claim/);
+});
+
+test("claim_task asks again when other tasks in progress plan to change the same files", async () => {
+  await assert.rejects(run("claim_task", { task: "T-6", agent: "Claude" }), /src\/app\.js: T-7 \(In Progress, Ben Sample\)/);
+  assert.equal((await run("claim_task", { task: "T-6", agent: "Claude", anyway: true })).assignee, "Ada Example (Claude)");
 });
 
 test("set_task_status uses the vault's statuses and pauses like the app", async () => {
