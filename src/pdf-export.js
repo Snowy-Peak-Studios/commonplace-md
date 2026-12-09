@@ -1,6 +1,6 @@
 // Locally bundled HTML-to-PDF rendering; no note text or images are uploaded.
 import { preparePrintView, clearPrintView } from "./print.js";
-import { fitPages, unfitPages, innerRatio, pageHeight, pdfScale } from "./pdf-pages.js";
+import { fitPages, unfitPages, innerRatio, pageHeight, pdfScale, copyWidth } from "./pdf-pages.js";
 
 const MARGIN = 16;
 
@@ -11,7 +11,8 @@ export async function exportPdf({ preview, title, isCurrent, drawDiagram }) {
     const root = await preparePrintView({ preview, title, isCurrent, drawDiagram });
     root.classList.add("pdf-copy"); root.style.display = "block";
     wrapper = document.createElement("div");
-    Object.assign(wrapper.style, { position: "fixed", left: "-100000px", top: "0", width: "178mm", pointerEvents: "none" });
+    // Whole px, the width html2pdf gives its own container, so the copy is fitted at the width it is drawn at.
+    Object.assign(wrapper.style, { position: "fixed", left: "-100000px", top: "0", width: copyWidth(MARGIN) + "px", pointerEvents: "none" });
     document.body.append(wrapper); wrapper.append(root);
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const width = wrapper.getBoundingClientRect().width, tooLong = () => Error("This note is too long for direct PDF export. Export smaller sections instead.");

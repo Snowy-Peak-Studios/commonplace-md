@@ -14,6 +14,15 @@ export function innerRatio(margin, width = 210, height = 297) {
   return (height - 2 * margin) / (width - 2 * margin);
 }
 
+/**
+ * The copy's width in whole CSS px: the paper's width inside the margins (mm), rounded up.
+ * The renderer draws the copy in a box of whole px, so the pages are fitted at that same width:
+ * even a quarter px less can wrap a paragraph onto one more line and move every later line.
+ */
+export function copyWidth(margin, width = 210) {
+  return Math.ceil((width - 2 * margin) * 96 / 25.4);
+}
+
 /** The drawing scale: sharp, but small enough that the canvas stays within the browser's limits. */
 export function pdfScale(width, height) {
   return Math.min(2, Math.sqrt(10000000 / (width * height)));
@@ -30,6 +39,11 @@ export function pageHeight(width, scale, ratio) {
 /** True when the cut at `cut` runs through the box (top and bottom in the same CSS px as the cut). */
 export function isCut(box, cut, edge = EDGE) {
   return box.top < cut - edge && box.bottom > cut + edge;
+}
+
+/** True when a box starting at `top` is already at the top of the page that ends at `cut`: moving it down would not help. */
+export function isAtPageTop(top, cut, page, pad = PAD) {
+  return top <= cut - page + pad + 1;
 }
 
 /** True when a heading is the last thing on its page: the content after it starts on the next page. */
@@ -128,6 +142,7 @@ export function fitPages(origin, page) {
   /** Move a whole block, or the outermost block that starts with it, to the top of the next page. */
   const pushBlock = (el, cut) => {
     if (el.matches("tr")) {
+      if (isAtPageTop(topOf(el), cut, page)) { skip.add(el); return; }   // a row taller than a page: it can't fit one
       const row = document.createElement("tr"), cell = spacer("td");
       row.className = GAP; row.setAttribute("aria-hidden", "true");
       cell.colSpan = 1000; Object.assign(cell.style, { display: "table-cell", background: "transparent" });
@@ -143,7 +158,7 @@ export function fitPages(origin, page) {
       target = parent;
       if (kind === "table-row") return pushBlock(target, cut);
     }
-    if (topOf(target) <= cut - page + PAD + 1) { skip.add(el); return; }   // already at the top of its page: it can't fit one
+    if (isAtPageTop(topOf(target), cut, page)) { skip.add(el); return; }   // already at the top of its page: it can't fit one
     const parent = target.parentElement, style = getComputedStyle(parent);
     if (FLOW.has(style.display) || (/flex/.test(style.display) && style.flexDirection.startsWith("column"))) return gapBefore(target, "div", cut);
     // A later row of a flex or grid box: move its content down inside it.
