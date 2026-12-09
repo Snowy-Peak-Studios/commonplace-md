@@ -878,6 +878,38 @@ const template = await realFile("Templates/Note.md");
 check(created?.text === fillTemplate(template.text, { title, date: isoDate() }), "it starts from Templates/Note.md, with {{title}} and {{date}} filled in: " + JSON.stringify(created?.text));
 check(created?.body.message === `Add Notes/${title}.md from ${APP}`, "with a clear commit message");
 check(await page.$eval(".cm-content", (c) => c.textContent.includes("# Test note from e2e")).catch(() => false), "and opens in Edit mode");
+// 8a. Task IDs: in a task section, an ID a task has links to it and an unknown one stays text; typing an ID's prefix
+// offers the vault's tasks, Escape closes the list, and picking one writes [[Task name]]. The note goes back as it was.
+const noteText = (text) => page.$eval(".cm-content", async (node, text) => {
+  const { EditorView } = await import(new URL("vendor/vendor.js", location.href).href);
+  const view = EditorView.findFromDOM(node.closest(".cm-editor"));
+  if (text != null) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: text.length } });
+  return view.state.doc.toString();
+}, text);
+const createdText = await noteText();
+await noteText(createdText + "\n```description\nAfter T-1, not T-99.\n```\n");
+const taskLinks = await page.waitForFunction(() => {
+  const refs = [...document.querySelectorAll('.preview [data-section="description"] .task-ref')];
+  return refs.some((r) => r.tagName === "A") && refs.map((r) => [r.tagName, r.textContent, decodeURIComponent(r.getAttribute("href") || "")]);
+}, { timeout: 10000 }).then((h) => h.jsonValue()).catch(() => null);
+check(taskLinks?.length === 2 && taskLinks[0][0] === "A" && taskLinks[0][1] === "T-1" && taskLinks[0][2].endsWith("/Tasks/Write the welcome note.md")
+  && taskLinks[1][0] === "SPAN" && taskLinks[1][1] === "T-99", "a task ID in a task section links to that task, and an unknown one stays text: " + JSON.stringify(taskLinks));
+await page.focus(".cm-content");
+await page.keyboard.type("See T-");
+const taskOption = ".cm-tooltip-autocomplete li";
+await page.waitForSelector(taskOption, { timeout: 8000 }).catch(() => {});
+const offered = await page.$$eval(taskOption, (o) => o.map((x) => x.textContent));
+check(offered.length >= 7 && offered.some((o) => o.startsWith("T-1") && o.includes("Write the welcome note")), "typing T- offers the vault's tasks: " + JSON.stringify(offered));
+await page.keyboard.type("1");
+await page.waitForFunction(() => [...document.querySelectorAll(".cm-tooltip-autocomplete li")].length === 1, { timeout: 8000 }).catch(() => {});
+await page.keyboard.press("Enter");
+check((await noteText()).endsWith("See [[Write the welcome note]]"), "picking a task writes a normal internal link: " + JSON.stringify((await noteText()).slice(-40)));
+await page.keyboard.type(" and T-");
+await page.waitForSelector(taskOption, { timeout: 8000 }).catch(() => {});
+await page.keyboard.press("Escape");
+check(await page.waitForFunction(() => !document.querySelector(".cm-tooltip-autocomplete"), { timeout: 3000 }).then(() => true, () => false), "Escape closes the task list");
+await noteText(createdText);
+await wait(300);
 await page.evaluate(() => document.querySelectorAll("#mode button")[0].click());
 
 // 9. CSV as a table: the real reading list, and saving the test table back.

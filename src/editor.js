@@ -8,7 +8,7 @@ import {
   typescriptLanguage, jsxLanguage, tsxLanguage, cssLanguage, htmlLanguage, xmlLanguage, pythonLanguage, shell, toml,
   properties, powerShell, standardSQL, diff, go, rust, lua, ruby, dockerFile, c, cpp, java, csharp, kotlin,
 } from "../vendor/vendor.js";
-import { findNavBlock, parseWikilink } from "./vault.js";
+import { findNavBlock, parseWikilink, matchTaskRefs } from "./vault.js";
 import { icon } from "./icons.js";
 import { formattingChange, FORMAT_ACTIONS } from "./formatting.js";
 
@@ -246,26 +246,43 @@ const baseExtensions = () => [
  * Typing `@` offers the vault's people (`people()` gives [{ login, name }], maybe later); picking one writes
  * `@login`. Not right after a letter, a digit or `.+-_/@`, so an email doesn't open it.
  */
-function mentionPicker(people) {
-  return autocompletion({
-    icons: false,
-    override: [async (ctx) => {
-      const word = ctx.matchBefore(/@[A-Za-z0-9-]*/);
-      if (!word) return null;
-      const before = ctx.state.sliceDoc(Math.max(0, word.from - 1), word.from);
-      if (before && /[\p{L}\p{N}.+\-_/@`]/u.test(before)) return null;
-      const list = await people().catch(() => []);
-      if (!list.length) return null;
-      return {
-        from: word.from,
-        options: list.map((p) => ({ label: `@${p.login}`, detail: p.name !== p.login ? p.name : undefined, apply: `@${p.login}` })),
-        validFor: /^@[A-Za-z0-9-]*$/,
-      };
-    }],
-  });
+const mentionSource = (people) => async (ctx) => {
+  const word = ctx.matchBefore(/@[A-Za-z0-9-]*/);
+  if (!word) return null;
+  const before = ctx.state.sliceDoc(Math.max(0, word.from - 1), word.from);
+  if (before && /[\p{L}\p{N}.+\-_/@`]/u.test(before)) return null;
+  const list = await people().catch(() => []);
+  if (!list.length) return null;
+  return {
+    from: word.from,
+    options: list.map((p) => ({ label: `@${p.login}`, detail: p.name !== p.login ? p.name : undefined, apply: `@${p.login}` })),
+    validFor: /^@[A-Za-z0-9-]*$/,
+  };
+};
+
+/**
+ * Typing a task ID's prefix (`C-`) offers the vault's tasks (`tasks()` gives [{ id, name }], maybe later), by the
+ * ID's number or by words of the name after the prefix (`C-12`, `C-link`; `matchTaskRefs`); picking one writes a
+ * normal internal link, `[[Task name]]`. Not right after a letter, a digit or `-_/#.@[`, and only for a prefix the
+ * vault's IDs use, so `UTF-8` opens nothing.
+ */
+const taskSource = (tasks) => async (ctx) => {
+  const word = ctx.matchBefore(/[A-Z][A-Z0-9]*-[A-Za-z0-9À-ɏ-]*/);
+  if (!word) return null;
+  const before = ctx.state.sliceDoc(Math.max(0, word.from - 1), word.from);
+  if (before && /[\p{L}\p{N}\-_/#.@`[]/u.test(before)) return null;
+  const found = matchTaskRefs(await tasks().catch(() => []), word.text);
+  if (!found?.length) return null;
+  return { from: word.from, filter: false, options: found.map((t) => ({ label: t.id, detail: t.name, apply: `[[${t.name}]]` })) };
+};
+
+/** The pickers an editor offers while typing: `@` for people, a task ID's prefix for tasks; either may be missing. */
+function pickers(people, tasks) {
+  const override = [people && mentionSource(people), tasks && taskSource(tasks)].filter(Boolean);
+  return override.length ? autocompletion({ icons: false, override }) : [];
 }
 
-export function createEditor(parent, text, { onChange, resolve, isMarkdown = true, language = null, vault = false, readOnly = false, people = null, extra = [], onGeometry = null } = {}) {
+export function createEditor(parent, text, { onChange, resolve, isMarkdown = true, language = null, vault = false, readOnly = false, people = null, tasks = null, extra = [], onGeometry = null } = {}) {
   return new EditorView({
     parent,
     state: EditorState.create({
@@ -278,7 +295,7 @@ export function createEditor(parent, text, { onChange, resolve, isMarkdown = tru
         isMarkdown ? [yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }), linkMarks(resolve), steadyEmphasis] : [],
         !isMarkdown && language ? [language.extension, EditorView.contentAttributes.of({ spellcheck: "false", autocapitalize: "off" })] : [],
         vault ? protectNavBox : [],
-        isMarkdown && people && !readOnly ? mentionPicker(people) : [],
+        isMarkdown && !readOnly ? pickers(people, tasks) : [],
         readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
         EditorView.updateListener.of((u) => {
           if (u.docChanged) onChange?.(u.state.doc.toString(), u.changes);
@@ -395,8 +412,8 @@ export function formatEditor(view, action) {
   return true;
 }
 
-/** The compact comment field uses the note editor's people picker. */
-export function createCommentEditor(parent, text, people) {
+/** The compact comment field uses the note editor's pickers: people, and tasks when `tasks` is given. */
+export function createCommentEditor(parent, text, people, tasks = null) {
   return new EditorView({
     parent,
     state: EditorState.create({
@@ -407,7 +424,7 @@ export function createCommentEditor(parent, text, people) {
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.contentAttributes.of({ "aria-label": "Write a comment", spellcheck: "true", autocapitalize: "sentences" }),
         placeholder("Write a comment…"),
-        mentionPicker(people),
+        pickers(people, tasks),
       ],
     }),
   });

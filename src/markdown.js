@@ -9,7 +9,7 @@ export { TOP_TASKS_COUNT, TOP_TASKS_SPRINTS, TOP_TASKS_FIELDS, topTasksOptions }
 export { ATTENTION_SHOWS, attentionOptions } from "./blocks/needs-attention.js";
 export { boardOptions } from "./blocks/board.js";
 export { APP_BLOCKS, appBlockOptions } from "./blocks/task-boxes.js";
-import { parseWikilink, isImagePath, mediaKind, prepareForPreview, MENTION, NOTE_SECTIONS, fenceLanguage, commentHeader, reviewLists } from "./vault.js";
+import { parseWikilink, isImagePath, mediaKind, prepareForPreview, MENTION, TASK_REF, NOTE_SECTIONS, fenceLanguage, commentHeader, reviewLists } from "./vault.js";
 
 
 /** Callout kinds and the icon each shows. */
@@ -43,6 +43,23 @@ function wikilinkRule(state, silent) {
  * link or code (code spans and fences aren't text tokens), and not in an email address (see `MENTION`).
  */
 function mentionRule(state) {
+  splitText(state, (s) => s.includes("@"), MENTION, (m) => ({ type: "mention", content: `@${m[2]}`, meta: { login: m[2] } }));
+}
+
+/**
+ * In a task's sections (```description, ```comments, …), a task ID like `C-42` becomes a `task_ref` token; the app
+ * makes it a link to that task when the vault has one, and leaves any other as text (see `TASK_REF`).
+ */
+function taskRefRule(state) {
+  if (!state.env?.inNoteSection) return;
+  splitText(state, (s) => /[A-Z][A-Z0-9]*-\d/.test(s), TASK_REF, (m) => ({ type: "task_ref", content: m[2], meta: { id: m[2] } }));
+}
+
+/**
+ * Splits text tokens (not inside a link; code isn't text) where `re` matches: group 1 stays text, and the rest of
+ * the match becomes the token `make(match)` gives ({ type, content, meta }). `quick` skips text that can't match.
+ */
+function splitText(state, quick, re, make) {
   for (const block of state.tokens) {
     if (block.type !== "inline" || !block.children) continue;
     const out = [];
@@ -50,13 +67,14 @@ function mentionRule(state) {
     for (const t of block.children) {
       if (t.type === "link_open") inLink++;
       else if (t.type === "link_close") inLink--;
-      if (t.type !== "text" || inLink > 0 || !t.content.includes("@")) { out.push(t); continue; }
+      if (t.type !== "text" || inLink > 0 || !quick(t.content)) { out.push(t); continue; }
       let last = 0;
-      for (const m of t.content.matchAll(MENTION)) {
+      for (const m of t.content.matchAll(re)) {
         const at = m.index + m[1].length;
+        const { type, content, meta } = make(m);
         if (at > last) out.push(Object.assign(new state.Token("text", "", 0), { content: t.content.slice(last, at) }));
-        out.push(Object.assign(new state.Token("mention", "", 0), { content: `@${m[2]}`, meta: { login: m[2] } }));
-        last = at + 1 + m[2].length;
+        out.push(Object.assign(new state.Token(type, "", 0), { content, meta }));
+        last = at + content.length;
       }
       if (!last) { out.push(t); continue; }
       if (last < t.content.length) out.push(Object.assign(new state.Token("text", "", 0), { content: t.content.slice(last) }));
@@ -143,6 +161,8 @@ export function createMarkdown() {
   md.core.ruler.after("inline", "tasks", taskRule);
   md.core.ruler.after("inline", "headings", headingRule);
   md.core.ruler.push("mentions", mentionRule);
+  md.core.ruler.push("task_refs", taskRefRule);
+  md.renderer.rules.task_ref = (tokens, idx) => `<span class="task-ref" data-task-id="${esc(tokens[idx].meta.id)}">${esc(tokens[idx].meta.id)}</span>`;
   md.core.ruler.after("callouts", "source_lines", sourceLineRule);
   md.renderer.rules.mention = (tokens, idx) => `<span class="mention" data-login="${esc(tokens[idx].meta.login)}">@${esc(tokens[idx].meta.login)}</span>`;
 

@@ -5,7 +5,7 @@ import {
   inboxCandidates, isInboxPath, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
   TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
-  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask,
+  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, TASK_REF, taskIds, matchTaskRefs,
   isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, sprintTasks, sprintSuggestions, taskCommitLinks,
   linkList, relationFields, taskRelations, blockedTasks, setProps, suggestTasks,
   pageListDepth, tocTree, subpagesOf,
@@ -1528,4 +1528,27 @@ test("starting shared work assigns only an empty assignee, with custom fields an
   assert.deepEqual(workAssigneeProps({ stage: "In Progress", person: [], kind: "Story" }, { setup, person: "@ann" }), [["person", "@ann"]]);
   assert.deepEqual(workAssigneeProps({ stage: "In Progress", person: "Bo" }, { setup, person: "@ann" }), []);
   assert.deepEqual(workAssigneeProps({ status: "In Progress" }, { ...options, setup: taskSetup({ fields: { assignee: { on: false } } }) }), []);
+});
+
+test("task IDs: found in text, listed newest first, and matched by number or by name words", () => {
+  const found = (text) => [...text.matchAll(TASK_REF)].map((m) => m[2]);
+  assert.deepEqual(found("C-1, (T-22) and C-4444."), ["C-1", "T-22", "C-4444"]);
+  assert.deepEqual(found("UTF-8x a-C-4 C-5b C-6-x x/C-7 #C-8 c-9"), []);
+  const tasks = taskIds([
+    { path: "Tasks/Fix the build.md", props: { id: "C-9" } },
+    { path: "Tasks/Link task IDs.md", props: { id: "C-88" } },
+    { path: "Tasks/Pick a name.md", props: { id: "C-10" } },
+    { path: "Tasks/No ID.md", props: {} },
+    { path: "Tasks/Odd.md", props: { id: "draft" } },
+  ]);
+  assert.deepEqual(tasks.map((t) => t.id), ["C-88", "C-10", "C-9"]);
+  assert.equal(tasks[0].name, "Link task IDs");
+  assert.deepEqual(matchTaskRefs(tasks, "C-").map((t) => t.id), ["C-88", "C-10", "C-9"]);
+  assert.deepEqual(matchTaskRefs(tasks, "C-1").map((t) => t.id), ["C-10"]);
+  assert.deepEqual(matchTaskRefs(tasks, "C-link").map((t) => t.id), ["C-88"]);
+  assert.deepEqual(matchTaskRefs(tasks, "C-pick-name").map((t) => t.id), ["C-10"]);
+  assert.deepEqual(matchTaskRefs(tasks, "C-nothing"), []);
+  assert.equal(matchTaskRefs(tasks, "UTF-8"), null);
+  assert.equal(matchTaskRefs(tasks, "c-1"), null);
+  assert.equal(matchTaskRefs(tasks, "C-", 2).length, 2);
 });

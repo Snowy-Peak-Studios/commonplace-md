@@ -1687,6 +1687,41 @@ export function findTask(notes, input) {
     || null;
 }
 
+// ---- task IDs in text: links and the picker ----
+
+/**
+ * A task ID in text, like `C-42` or `T-45`: a capital letter (then up to nine capitals or digits), a hyphen and a
+ * number; not right after a letter, a digit or one of `-_/#.@`, and not followed by more of a word. Group 1 is what
+ * comes before the ID, group 2 the ID.
+ */
+export const TASK_REF = /(^|[^\p{L}\p{N}\-_/#.@`])([A-Z][A-Z0-9]{0,9}-\d+)(?![\p{L}\p{N}_]|-[\p{L}\p{N}])/gu;
+
+/** Every task that has an ID, as [{ id, path, name }] (`name` is the note's file name, what `[[...]]` links to), newest ID first. */
+export function taskIds(notes) {
+  return (notes || [])
+    .map((n) => ({ id: String(n.props?.id ?? "").trim(), path: n.path, name: n.path.slice(n.path.lastIndexOf("/") + 1).replace(/\.md$/i, "") }))
+    .filter((t) => /^[A-Z][A-Z0-9]{0,9}-\d+$/.test(t.id))
+    .sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
+}
+
+/**
+ * The tasks a picker offers for `typed`, an ID's prefix and what follows it: `C-` offers every `C-` task, `C-12` those
+ * whose ID starts with `C-12`, `C-link` (or `C-link-task`) those whose name has each word. At most `limit`, newest
+ * first. Null when no task's ID has that prefix, so `UTF-8` or `e-mail` opens nothing.
+ */
+export function matchTaskRefs(tasks, typed, limit = 30) {
+  const m = /^([A-Z][A-Z0-9]*-)(.*)$/s.exec(typed);
+  if (!m) return null;
+  const [, prefix, rest] = m;
+  const own = tasks.filter((t) => t.id.startsWith(prefix) && /^\d+$/.test(t.id.slice(prefix.length)));
+  if (!own.length) return null;
+  const q = rest.toLowerCase();
+  const words = q.split("-").filter(Boolean);
+  const found = /^\d+$/.test(q) ? own.filter((t) => t.id.slice(prefix.length).startsWith(q))
+    : own.filter((t) => words.every((w) => t.name.toLowerCase().includes(w)));
+  return found.slice(0, limit);
+}
+
 // ---- sprints ----
 
 /** A date property as `YYYY-MM-DD`: YAML gives a Date, JSON a string; "" when it isn't one. */

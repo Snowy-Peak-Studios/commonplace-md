@@ -89,6 +89,7 @@ Each block's options, with examples: the [block reference](blocks.md).
   - `[[Wikilinks]]` work, with headings and aliases. A bare name finds the page in any folder.
   - `![[image.png]]` embeds show, and so do callouts and the front matter as properties. In **Edit**, paste or drop an image, or use **Add media** in the editing row on a phone. `![[lesson.mp3]]` or `![[clip.mp4]]` shows a small player for audio or video kept in Attachments: play and pause, 5 seconds back and on, the speed and Repeat.
   - `@login` mentions a person (typing `@` offers everyone with an inbox).
+  - A task ID like `C-42` in a task's description, comments or other task sections shows as a link to that task (an ID no task has stays plain text; the note itself isn't changed). Typing an ID's prefix, like `C-`, offers the vault's tasks: go on with the number (`C-12`) or words of the name (`C-link`), pick one with the arrow keys and Enter, or tap it, and it writes `[[Task name]]`. Escape closes the list.
   - `![[Page]]` and `![[Page#Heading]]` show that page, or that heading's section, inside the note.
   - Checkboxes can be ticked in Read mode.
   - A point with subpoints (bullets, numbers or checkboxes) has an arrow in Read mode that folds them away; only the view changes, never the note.

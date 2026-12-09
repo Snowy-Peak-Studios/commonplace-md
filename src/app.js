@@ -21,7 +21,7 @@ import {
   withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview,
   sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen,
   keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
-  backlogTasks, backlogParams, backlogHref
+  backlogTasks, backlogParams, backlogHref, taskIds
 } from "./vault.js";
 import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions } from "./markdown.js";
 import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
@@ -1101,6 +1101,7 @@ function applyMode(focus = false) {
       vault: f.repo.vault && f.kind === "md",
       readOnly: !canWrite(f.repo),
       people: () => loadMentionable(f.repo),
+      tasks: () => loadTaskIds(f.repo),
       onGeometry: () => alignLater(),
     });
   }
@@ -2640,6 +2641,30 @@ function loadMentionable(repo) {
   return loadInboxNotes(repo).then((notes) => [...vaultPeople(notes), ...vaultAgents(notes)]);
 }
 
+/** The repo's tasks that have an ID ([{ id, path, name }], `taskIds`), once they're read: for task links and the task picker. */
+async function loadTaskIds(repo) {
+  const entry = taskNotes(repo, await loadTaskSetup(repo));
+  if (!entry.notes) await entry.load;
+  return taskIds(entry.notes);
+}
+
+/**
+ * Each task ID in a task's sections (`C-42`, a `span.task-ref` from src/markdown.js) becomes a link to that task,
+ * with its name as the tooltip; an ID no task has stays plain text. The note's text isn't changed.
+ */
+function fillTaskRefs(root, repo) {
+  const spans = [...root.querySelectorAll("span.task-ref")];
+  if (!spans.length) return;
+  loadTaskIds(repo).then((tasks) => {
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    for (const span of spans) {
+      const t = byId.get(span.dataset.taskId);
+      if (!t || !span.isConnected) continue;
+      span.replaceWith(h("a", { class: "wikilink task-ref", href: hrefFor(repo, t.path), "data-path": t.path, title: t.name }, span.textContent));
+    }
+  }, () => {});
+}
+
 /**
  * Each `@login` of a person with an inbox becomes a link to that inbox, and each `@name` of their agent
  * (`agent_mention`) a link to the same inbox, which the agent sorts; any other stays plain text.
@@ -2742,7 +2767,7 @@ function fillComments(root, f) {
     const suggested = commentReply(lines.slice(start + 1, close).join("\n"), login);
     const old = previous[index];
     const field = old?.field ?? h("div", { class: "input comment-input" });
-    const view = old?.view ?? createCommentEditor(field, suggested, () => loadMentionable(f.repo));
+    const view = old?.view ?? createCommentEditor(field, suggested, () => loadMentionable(f.repo), () => loadTaskIds(f.repo));
     if (old && view.state.doc.toString() === old.suggested) setEditorText(view, suggested);
     if (view.hasFocus) focused = view;
     f.commentEditors.push({ field, view, suggested });
@@ -3535,6 +3560,7 @@ function decorate(root, repo, fromPath) {
   fillMedia(root, repo);
   fillDiagrams(root);
   fillMentions(root, repo);
+  fillTaskRefs(root, repo);
 }
 
 /**
