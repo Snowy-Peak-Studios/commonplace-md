@@ -17,6 +17,7 @@ export const HELP_TOPICS = [
   { name: "settings", title: "Settings" },
   { name: "collaboration", title: "Sharing and inboxes" },
   { name: "ai-agents", title: "AI agents" },
+  { name: "connector", title: "AI app connector" },
   { name: "example-vaults", title: "Example vaults" },
   { name: "privacy", title: "Privacy" },
 ];

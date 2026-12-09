@@ -1,0 +1,402 @@
+// The connector's tools: what an AI app can ask of a vault. They use the app's own vault code (src/), so a
+// task claimed here looks the same as one claimed in the app. Nothing in this file needs the MCP library:
+// server.mjs turns these into MCP tools, and the tests call them straight.
+
+import { noteProps } from "../src/bases.js";
+import {
+  addComment, addNewTask, assigneeMatches, backlogTasks, claimedTasks, fenceLanguage, fieldProp, foldName,
+  inboxCandidates, isDoneStatus, isSetupTask, isoDate, newTasksBlock, questionTasks, reviewTasks, setProps,
+  splitAssignee, sprints, suggestTasks, taskSetup, toLf, withProps, workAssigneeProps, workSprintProps,
+} from "../src/vault.js";
+import { isPaused, isPausedStatus, pauseEdits } from "../src/task-pause.js";
+import { cleanPath } from "./storage.mjs";
+
+const MARKER = ".commonplace.json";
+const noteName = (path) => path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
+const text = (v) => (Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") : String(v ?? "").trim());
+
+/** A fenced block's start and closing lines (an open block runs to the end), for blocks of one language. */
+function fences(src, language) {
+  const lines = toLf(src).split("\n"), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[i]);
+    if (!open) continue;
+    let close = i + 1;
+    while (close < lines.length) {
+      const end = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(lines[close]);
+      if (end && end[1][0] === open[1][0] && end[1].length >= open[1].length) break;
+      close++;
+    }
+    if (fenceLanguage(open[2]) === language) out.push({ start: i, close, body: lines.slice(i + 1, close).join("\n") });
+    i = close;
+  }
+  return out;
+}
+
+/**
+ * The vault the connector works on: its settings from `.commonplace.json` (like the app reads them) and its
+ * notes. `env` gives who the person is (COMMONPLACE_NAME, COMMONPLACE_LOGIN) when the files can't tell.
+ */
+export function openVault(storage, env = {}) {
+  let settings = null;
+
+  async function load() {
+    const marker = await storage.read(MARKER);
+    let raw = {};
+    if (marker) {
+      try { raw = JSON.parse(marker.text); } catch { throw Error(`${MARKER} isn't valid JSON.`); }
+    }
+    const folder = String(raw.folder ?? "").replace(/^\/+|\/+$/g, "");
+    settings = {
+      label: String(raw.label ?? "").trim(), folder,
+      inbox: String(raw.inbox ?? "").trim(), inboxes: String(raw.inboxes ?? "").trim().replace(/\/+$/, ""),
+      setup: taskSetup(raw.tasks ?? null), marker: !!marker,
+    };
+    return settings;
+  }
+
+  /** The repo path of a vault path (a note's path as the app shows it, inside the vault's folder). */
+  const full = (s, path) => (s.folder ? `${s.folder}/${cleanPath(path)}` : cleanPath(path));
+
+  /** Every Markdown note of the vault: [{ path, text, props }], `path` inside the vault folder. */
+  async function notes(keep = () => true) {
+    const s = settings ?? await load();
+    const prefix = s.folder ? s.folder + "/" : "";
+    const paths = (await storage.list()).map((f) => f.path)
+      .filter((p) => p.startsWith(prefix) && /\.md$/i.test(p) && !/(^|\/)\./.test(p.slice(prefix.length)) && keep(p.slice(prefix.length)));
+    const texts = await storage.readMany(paths);
+    return paths.filter((p) => texts.has(p)).map((p) => {
+      const t = texts.get(p);
+      let props = {};
+      try { props = noteProps(t); } catch { /* a note whose properties don't read is still a note */ }
+      return { path: p.slice(prefix.length), text: t, props };
+    });
+  }
+
+  async function tasks() {
+    const s = settings ?? await load();
+    return notes((p) => isSetupTask(s.setup, p));
+  }
+
+  /** A task by its ID (`C-12`, any case), name or path. */
+  async function findTask(which) {
+    const want = String(which ?? "").trim();
+    if (!want) throw Error("Say which task: its ID, name or path.");
+    const all = await tasks();
+    const lower = want.toLowerCase().replace(/\.md$/i, "");
+    const hit = all.find((n) => text(n.props.id).toLowerCase() === lower)
+      ?? all.find((n) => n.path.toLowerCase().replace(/\.md$/i, "") === lower)
+      ?? all.find((n) => noteName(n.path).toLowerCase() === lower);
+    if (!hit) throw Error(`No task ${want} in this vault.`);
+    return hit;
+  }
+
+  /** Who the connector acts for: { name, login }, from the settings, else the token, else the own inbox. */
+  async function identity() {
+    const s = settings ?? await load();
+    const login = String(env.COMMONPLACE_LOGIN ?? "").trim().replace(/^@/, "") || await storage.login();
+    let name = String(env.COMMONPLACE_NAME ?? "").trim();
+    if (!name) {
+      const boxes = await inboxNotes();
+      const mine = (login && boxes.find((n) => text(n.props.github).toLowerCase() === login.toLowerCase()))
+        || boxes.find((n) => n.path === s.inbox);
+      name = text(mine?.props.owner);
+    }
+    return { name, login };
+  }
+
+  async function inboxNotes() {
+    const s = settings ?? await load();
+    return notes((p) => inboxCandidates([p], s.inbox, s.inboxes).length > 0);
+  }
+
+  /** A person's inbox note: the one whose `github` or `owner` is theirs; the vault's Inbox page for the person themself. */
+  async function inboxOf(who, self) {
+    const s = settings ?? await load();
+    const boxes = await inboxNotes();
+    const byLogin = who.login && boxes.find((n) => text(n.props.github).toLowerCase() === who.login.toLowerCase());
+    const byName = who.name && boxes.find((n) => foldName(text(n.props.owner)) === foldName(who.name));
+    return byLogin || byName || (self ? boxes.find((n) => n.path === s.inbox) : null) || null;
+  }
+
+  /** The sprint going on today, when exactly one is. */
+  async function currentSprint() {
+    const s = settings ?? await load();
+    const field = s.setup.fields.find((f) => f.key === "sprint");
+    if (!field || (s.setup.configured && !field.on)) return null;
+    const folder = field.folder.toLowerCase() + "/";
+    const list = sprints(await notes((p) => p.toLowerCase().startsWith(folder)), isoDate());
+    const now = list.filter((x) => x.when === "now");
+    return now.length === 1 ? now[0] : null;
+  }
+
+  /** Saves a note's new text; a GitHub vault makes one commit with `message`. */
+  async function save(path, before, after, message) {
+    const s = settings ?? await load();
+    const now = await storage.read(full(s, path));
+    if (!now) throw Error(`${path} is gone.`);
+    if (toLf(now.text) !== toLf(before)) throw Error(`${path} changed since it was read. Try again.`);
+    return storage.write(full(s, path), after, now.sha, message);
+  }
+
+  return { load, notes, tasks, findTask, identity, inboxNotes, inboxOf, currentSprint, save, full,
+    get settings() { return settings; }, storage };
+}
+
+/** A task's short form for lists. */
+function brief(n, setup) {
+  const p = (key) => text(n.props[fieldProp(setup, key)]);
+  const out = { id: text(n.props.id), name: noteName(n.path), path: n.path, status: p("status"), priority: p("priority"), assignee: p("assignee") };
+  for (const k of Object.keys(out)) if (!out[k]) delete out[k];
+  return out;
+}
+
+/** The status value the setup uses for one meaning (`in progress`), else the given default. */
+const statusValue = (setup, want, fallback) =>
+  (setup.fields.find((f) => f.key === "status")?.values ?? []).find((v) => v.toLowerCase() === want) ?? fallback;
+
+/**
+ * The tools, each { name, title, description, input, write, run(args) }. `input` is a small plain schema
+ * ({ arg: { type: "string" | "string[]" | "number" | "boolean", about, optional } }) that server.mjs turns
+ * into the MCP library's form. `run` resolves to something to send back as JSON.
+ */
+export function createTools(vault) {
+  const setup = async () => (vault.settings ?? await vault.load()).setup;
+
+  return [
+    {
+      name: "vault_info",
+      title: "About this vault",
+      description: "What this Commonplace.md vault is: its name, where it is, its task statuses and fields, its inboxes, and who the connector acts for. Read it first.",
+      input: {},
+      async run() {
+        const s = await vault.load();
+        const who = await vault.identity();
+        const fields = s.setup.fields.filter((f) => f.on);
+        return {
+          label: s.label, where: vault.storage.where, kind: vault.storage.kind, folder: s.folder || "(the whole repo)",
+          has_settings_file: s.marker, inbox: s.inbox, inboxes_folder: s.inboxes, tasks_folder: s.setup.configured ? s.setup.folder : "any Tasks folder",
+          task_fields: fields.map((f) => ({ field: f.key, property: f.prop, ...(f.values ? { values: f.values } : {}) })),
+          you: who, saves: vault.storage.kind === "github" ? "Each change is one commit on GitHub." : "Changes are written to the files; commit them yourself.",
+        };
+      },
+    },
+    {
+      name: "find_notes",
+      title: "Find notes",
+      description: "Search the vault's notes by words in their name, path or text. Gives the best matches with the line that matched.",
+      input: { query: { type: "string", about: "Words to look for, any case." }, limit: { type: "number", about: "How many to give, 20 by default.", optional: true } },
+      async run({ query, limit = 20 }) {
+        const words = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+        if (!words.length) throw Error("Give some words to look for.");
+        const found = [];
+        for (const n of await vault.notes()) {
+          const name = n.path.toLowerCase(), body = n.text.toLowerCase();
+          if (!words.every((w) => name.includes(w) || body.includes(w))) continue;
+          const score = words.reduce((sum, w) => sum + (noteName(name).includes(w) ? 3 : name.includes(w) ? 2 : 1), 0);
+          const line = n.text.split("\n").find((l) => words.some((w) => l.toLowerCase().includes(w)))?.trim() ?? "";
+          found.push({ path: n.path, ...(n.props.id ? { id: text(n.props.id) } : {}), line: line.slice(0, 200), score });
+        }
+        found.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
+        return { count: found.length, notes: found.slice(0, Math.max(1, Math.min(100, limit))).map(({ score, ...n }) => n) };
+      },
+    },
+    {
+      name: "read_note",
+      title: "Read a note",
+      description: "Read one note of the vault: its properties and its whole Markdown text. Give its path (as find_notes gives it) or its name.",
+      input: { note: { type: "string", about: "The note's path in the vault, or its name." } },
+      async run({ note }) {
+        const want = String(note ?? "").trim().replace(/\.md$/i, "").toLowerCase();
+        const all = await vault.notes();
+        const n = all.find((x) => x.path.toLowerCase().replace(/\.md$/i, "") === want) ?? all.find((x) => noteName(x.path).toLowerCase() === want);
+        if (!n) throw Error(`No note ${note} in this vault.`);
+        return { path: n.path, properties: n.props, text: n.text };
+      },
+    },
+    {
+      name: "list_tasks",
+      title: "List tasks",
+      description: "The vault's tasks, like the app's Backlog page: open ones by default, sorted by status, priority and newest first. Filter by status, words, assignee or area.",
+      input: {
+        statuses: { type: "string[]", about: "Keep only these statuses, any case.", optional: true },
+        done: { type: "boolean", about: "Also give finished tasks.", optional: true },
+        query: { type: "string", about: "Words in the task's name, ID, assignee, area or type.", optional: true },
+        assignee: { type: "string", about: "Only this person's tasks (a name or GitHub login).", optional: true },
+        limit: { type: "number", about: "How many to give, 50 by default.", optional: true },
+      },
+      async run({ statuses = [], done = false, query = "", assignee = "", limit = 50 }) {
+        const st = await setup();
+        let list = backlogTasks(await vault.tasks(), st, { statuses, done, q: query });
+        if (assignee.trim()) list = list.filter((t) => assigneeMatches(t.assignee, { name: assignee, login: assignee }));
+        return { count: list.length, tasks: list.slice(0, Math.max(1, Math.min(500, limit))).map(({ done: d, ...t }) => {
+          for (const k of Object.keys(t)) if (!t[k]) delete t[k];
+          return d ? { ...t, done: true } : t;
+        }) };
+      },
+    },
+    {
+      name: "read_task",
+      title: "Read a task",
+      description: "Read one task: its properties and its whole note (story, checklist, comments). Give its ID, name or path.",
+      input: { task: { type: "string", about: "The task's ID (like T-12), name or path." } },
+      async run({ task }) {
+        const n = await vault.findTask(task);
+        return { path: n.path, properties: n.props, text: n.text };
+      },
+    },
+    {
+      name: "my_inbox",
+      title: "My inbox",
+      description: "What waits for the person the connector acts for: tasks to review, open questions, tasks claimed for them or their agent, new-task lines in their inbox, and free tasks to pick up.",
+      input: {},
+      async run() {
+        const st = await setup();
+        const who = await vault.identity();
+        if (!who.name && !who.login) throw Error("The connector doesn't know who you are: set COMMONPLACE_NAME (and COMMONPLACE_LOGIN).");
+        const all = await vault.tasks();
+        const byPath = new Map(all.map((n) => [n.path, n]));
+        const inbox = await vault.inboxOf(who, true);
+        const lines = [];
+        for (const n of await vault.notes()) {
+          for (const b of fences(n.text, "new-tasks")) {
+            const block = newTasksBlock(b.body);
+            const theirs = block.owner ? assigneeMatches(block.owner, who) : n.path === inbox?.path;
+            if (theirs && block.items.length) lines.push({ note: n.path, items: block.items });
+          }
+        }
+        return {
+          you: who, inbox: inbox?.path ?? "",
+          to_review: reviewTasks(all, st, who).map((t) => brief(byPath.get(t.path), st)),
+          questions: questionTasks(all, who.name, who.login).map((t) => ({ ...brief(t, st), question: t.question })),
+          claimed: claimedTasks(all, who.name, who.login).map((t) => ({ ...brief(t, st), for: t.agent ? `${t.agent} (agent)` : "you or your agent" })),
+          new_task_lines: lines,
+          free_tasks: suggestTasks(all, { count: 5 }).map((t) => ({ ...brief(t, st), ...(t.props.after ? { after: t.props.after } : {}),
+            ...(t.props.blocked_by ? { blocked_by: t.props.blocked_by } : {}) })),
+        };
+      },
+    },
+    {
+      name: "add_to_inbox",
+      title: "Add to an inbox",
+      description: "Add lines to a person's inbox, in its new-tasks box, for them (or their agent) to turn into tasks later. Your own inbox unless you name someone.",
+      write: true,
+      input: {
+        lines: { type: "string[]", about: "One line per idea or task to add." },
+        person: { type: "string", about: "Whose inbox: a name or GitHub login. Leave out for your own.", optional: true },
+      },
+      async run({ lines, person = "" }) {
+        const items = (lines ?? []).map((l) => String(l).replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+        if (!items.length) throw Error("Give at least one line to add.");
+        const me = await vault.identity();
+        const self = !person.trim() || assigneeMatches(person, me);
+        const who = self ? me : { name: person.trim(), login: person.trim().replace(/^@/, "") };
+        const inbox = await vault.inboxOf(who, self);
+        if (!inbox) throw Error(`No inbox for ${person || "you"} in this vault.`);
+        const owner = text(inbox.props.owner) || who.name;
+        const block = fences(inbox.text, "new-tasks").find((b) => {
+          const o = newTasksBlock(b.body).owner;
+          return !o || assigneeMatches(o, { name: owner, login: who.login });
+        });
+        let after = toLf(inbox.text);
+        if (block) {
+          // Each line goes in just above the closing fence, which moves down one line each time.
+          items.forEach((item, i) => { after = addNewTask(after, Math.min(block.close + i, after.split("\n").length - 1), item); });
+          if (block.close >= toLf(inbox.text).split("\n").length) after = after.replace(/\n?$/, "\n```\n");
+        } else {
+          after = `${after.replace(/\n*$/, "\n\n")}\`\`\`new-tasks\n${owner ? `owner: ${owner}\n` : ""}${items.map((x) => `- ${x}`).join("\n")}\n\`\`\`\n`;
+        }
+        await vault.save(inbox.path, inbox.text, after, `Inbox: ${items.length} new ${items.length === 1 ? "line" : "lines"} for ${owner || "the team"}`);
+        return { saved: inbox.path, added: items };
+      },
+    },
+    {
+      name: "comment_on_task",
+      title: "Comment on a task",
+      description: "Add a comment to a task's Comments box, signed with your GitHub login and the time. Mention someone with @login.",
+      write: true,
+      input: {
+        task: { type: "string", about: "The task's ID, name or path." },
+        comment: { type: "string", about: "The comment, in Markdown." },
+      },
+      async run({ task, comment }) {
+        const n = await vault.findTask(task);
+        const who = await vault.identity();
+        if (!who.login) throw Error("Comments are signed with a GitHub login: set COMMONPLACE_LOGIN.");
+        const box = fences(n.text, "comments")[0];
+        if (!box) throw Error(`${noteName(n.path)} has no comments box (a \`\`\`comments block) to add to.`);
+        const after = addComment(n.text, box.start, box.close, String(comment ?? ""), who.login);
+        if (after === toLf(n.text)) throw Error("Nothing to add: the comment is empty.");
+        const id = text(n.props.id);
+        await vault.save(n.path, n.text, after, `${id ? id + ": " : ""}comment by ${who.login}`);
+        return { saved: n.path };
+      },
+    },
+    {
+      name: "claim_task",
+      title: "Claim a task",
+      description: "Claim a free task for your agent: its status becomes In Progress, its assignee \"Name (Agent)\", and it joins the current sprint. Refused when someone else has it, or it's an epic, in review or finished.",
+      write: true,
+      input: {
+        task: { type: "string", about: "The task's ID, name or path." },
+        agent: { type: "string", about: "Your agent's name, as it goes in the assignee, like Claude or Codex." },
+      },
+      async run({ task, agent }) {
+        const st = await setup();
+        const n = await vault.findTask(task);
+        const who = await vault.identity();
+        const bot = String(agent ?? "").replace(/[()]/g, "").trim();
+        if (!who.name) throw Error("A claim needs your name: set COMMONPLACE_NAME.");
+        if (!bot) throw Error("Say your agent's name, like Claude or Codex.");
+        const statusKey = fieldProp(st, "status"), assigneeKey = fieldProp(st, "assignee");
+        const status = text(n.props[statusKey]), id = text(n.props.id), name = noteName(n.path);
+        if (foldName(n.props[fieldProp(st, "type")]) === "epic") throw Error(`${name} is an epic: claim its parts instead.`);
+        if (isDoneStatus(status, st) || /^(testing|review|in review)$/i.test(status)) throw Error(`${name} is ${status}: there's nothing to claim.`);
+        const now = text(n.props[assigneeKey]);
+        if (now && !assigneeMatches(now, who)) throw Error(`${name} is ${now}'s.`);
+        const value = `${who.name} (${bot})`;
+        const inProgress = statusValue(st, "in progress", "In Progress");
+        if (now === value && status === inProgress) return { saved: false, already: `${name} is already yours.` };
+        const pause = isPaused(n.props, statusKey) ? pauseEdits(n.props, { statusKey, action: "resume", done: (v) => isDoneStatus(v, st) }).slice(1) : [];
+        let after = setProps(n.text, [[statusKey, inProgress], [assigneeKey, value], ...pause]);
+        if (!after) throw Error(`${name} has no properties to change.`);
+        after = withProps(after, workSprintProps(noteProps(after), { setup: st, current: await vault.currentSprint() }));
+        await vault.save(n.path, n.text, after, `${id ? id + ": " : ""}claimed by ${value}`);
+        return { saved: n.path, status: inProgress, assignee: value };
+      },
+    },
+    {
+      name: "set_task_status",
+      title: "Change a task's status",
+      description: "Set a task's status to one of the vault's statuses (vault_info lists them). Paused saves the status it leaves; leaving Paused adds up the paused time, as the app does.",
+      write: true,
+      input: {
+        task: { type: "string", about: "The task's ID, name or path." },
+        status: { type: "string", about: "The new status, any case." },
+      },
+      async run({ task, status }) {
+        const st = await setup();
+        const n = await vault.findTask(task);
+        const statusKey = fieldProp(st, "status"), name = noteName(n.path), id = text(n.props.id);
+        const values = st.fields.find((f) => f.key === "status")?.values ?? [];
+        const value = values.find((v) => v.toLowerCase() === String(status ?? "").trim().toLowerCase());
+        if (!value) throw Error(`${status} isn't a status here. Use one of: ${values.join(", ")}.`);
+        if (value.toLowerCase() === text(n.props[statusKey]).toLowerCase()) return { saved: false, already: `${name} is already ${value}.` };
+        const done = (v) => isDoneStatus(v, st);
+        let edits = [[statusKey, value]];
+        if (isPausedStatus(value)) {
+          if (!isPaused(n.props, statusKey)) edits = pauseEdits(n.props, { statusKey, action: "pause", done });
+        } else if (isPaused(n.props, statusKey)) edits.push(...pauseEdits(n.props, { statusKey, action: "resume", done }).slice(1));
+        let after = setProps(n.text, edits);
+        if (!after) throw Error(`${name} has no properties to change.`);
+        const who = await vault.identity();
+        const props = noteProps(after);
+        const person = splitAssignee(who.name).name || (who.login ? "@" + who.login : "");
+        after = withProps(after, [...workAssigneeProps(props, { setup: st, person }),
+          ...workSprintProps(props, { setup: st, current: await vault.currentSprint() })]);
+        await vault.save(n.path, n.text, after, `${id ? id + ": " : ""}status set to ${value}`);
+        return { saved: n.path, status: value };
+      },
+    },
+  ];
+}

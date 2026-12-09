@@ -64,6 +64,7 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 | `vendor/mermaid.min.js` | Mermaid, copied by `tools/vendor`; loaded only when a page has a diagram |
 | `example-vault/` | The example vault to copy into a notes repo |
 | `examples/` | Four starter vaults for solo projects, teams and personal notes |
+| `connector/` | The AI app connector: a local MCP server (`server.mjs`, the only file using the MCP library), its tools (`tools.mjs`, on the app's `src/vault.js`), the folder and GitHub stores (`storage.mjs`), and `pack.mjs`, which builds the Claude desktop extension. Its own `package.json`; tests in `tests/connector.test.js` |
 | `tools/task-commits/` | The GitHub Action (and its script) that adds commits to their tasks, to copy into a notes repo |
 | `ROADMAP.md`, `roadmap/` | What we're working on and what's next: a list, and the same as a task board (one note per task, and `Roadmap.base`) |
 | `tools/download/` | The download to try it out: `build.mjs` makes `dist/commonplace-md/` (the app as one plain script, the example notes packed into `vault-data.js`, a page with no network) and its zip; `.github/workflows/download.yml` adds it to every release |

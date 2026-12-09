@@ -16,6 +16,7 @@ These are Commonplace.md's guides. In the app, the **Help** button (the question
 | Change a vault's settings, task fields and sprints | [Settings reference](settings.md) |
 | Share a vault, invite people, use inboxes | [Sharing and inboxes](collaboration.md) |
 | Let an AI agent work in your vault | [Working with AI agents](ai-agents.md) |
+| Let Claude, Codex or another AI app on your computer read and change your vault from its chat | [The AI app connector](connector.md) |
 | Try the example notes, or start from a starter vault | [Example vaults](example-vaults.md) |
 | Know what is kept where, and what the app connects to | [Privacy and security](privacy.md) |
 

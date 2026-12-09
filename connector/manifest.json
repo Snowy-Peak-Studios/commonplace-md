@@ -1,0 +1,53 @@
+{
+  "manifest_version": "0.3",
+  "name": "commonplace-md",
+  "display_name": "Commonplace.md",
+  "version": "0.1.0",
+  "description": "Read and change your Commonplace.md vault's notes and tasks: find notes, list tasks, see your inbox, claim a task, comment, change a status.",
+  "long_description": "A local connector for a Commonplace.md vault, in a folder on this computer or in a GitHub repo. It runs on your computer and talks only to your files, or to GitHub with your own token. Writes follow the app's rules: a claim sets the status, the assignee and the sprint; a change is refused when the note changed since it was read.",
+  "author": { "name": "Snowy Peak Studios", "url": "https://github.com/Snowy-Peak-Studios" },
+  "repository": { "type": "git", "url": "https://github.com/Snowy-Peak-Studios/commonplace-md" },
+  "documentation": "https://github.com/Snowy-Peak-Studios/commonplace-md/blob/main/docs/connector.md",
+  "icon": "icon.png",
+  "license": "MIT",
+  "keywords": ["notes", "tasks", "markdown", "wiki", "vault"],
+  "server": {
+    "type": "node",
+    "entry_point": "connector/server.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/connector/server.mjs"],
+      "env": {
+        "COMMONPLACE_FOLDER": "${user_config.folder}",
+        "COMMONPLACE_REPO": "${user_config.repo}",
+        "COMMONPLACE_BRANCH": "${user_config.branch}",
+        "COMMONPLACE_TOKEN": "${user_config.token}",
+        "COMMONPLACE_NAME": "${user_config.name}",
+        "COMMONPLACE_LOGIN": "${user_config.login}",
+        "COMMONPLACE_READ_ONLY": "${user_config.read_only}"
+      }
+    }
+  },
+  "user_config": {
+    "folder": { "type": "directory", "title": "Vault folder", "description": "The vault's folder on this computer (the one with .commonplace.json). Leave empty to use a GitHub repo instead.", "required": false },
+    "repo": { "type": "string", "title": "GitHub repo", "description": "owner/repo of a vault on GitHub, when you don't use a folder.", "required": false },
+    "branch": { "type": "string", "title": "Branch", "description": "The repo's branch.", "required": false, "default": "main" },
+    "token": { "type": "string", "title": "GitHub token", "description": "A fine-grained token with Contents read and write on the repo (read only is enough with Read only on).", "required": false, "sensitive": true },
+    "name": { "type": "string", "title": "Your name", "description": "Your name as the vault writes it (an inbox's owner, a task's assignee).", "required": false },
+    "login": { "type": "string", "title": "Your GitHub login", "description": "Signs your comments. A GitHub vault finds it from the token.", "required": false },
+    "read_only": { "type": "boolean", "title": "Read only", "description": "Only the reading tools: no claims, comments, status changes or inbox lines.", "required": false, "default": false }
+  },
+  "tools": [
+    { "name": "vault_info", "description": "What the vault is, its task statuses and fields, and who the connector acts for." },
+    { "name": "find_notes", "description": "Search notes by words in their name, path or text." },
+    { "name": "read_note", "description": "Read one note: its properties and Markdown." },
+    { "name": "list_tasks", "description": "The vault's tasks, like the Backlog page, with filters." },
+    { "name": "read_task", "description": "Read one task by its ID, name or path." },
+    { "name": "my_inbox", "description": "Reviews, questions, claimed tasks, inbox lines and free tasks for you." },
+    { "name": "add_to_inbox", "description": "Add lines to your own or someone's inbox." },
+    { "name": "comment_on_task", "description": "Add a signed comment to a task." },
+    { "name": "claim_task", "description": "Claim a free task for your agent." },
+    { "name": "set_task_status", "description": "Change a task's status, pausing and resuming like the app." }
+  ],
+  "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "node": ">=20" } }
+}

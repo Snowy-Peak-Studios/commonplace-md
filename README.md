@@ -64,6 +64,7 @@ Every guide in `docs/`, in one place.
 | The two example folders: `example-vault/` shows every feature, `examples/` has starter vaults for kinds of use | [Example vaults](docs/example-vaults.md#two-example-folders) |
 | Team access, invite links and inboxes | [Sharing and inboxes](docs/collaboration.md) |
 | Agent setup, rules and skills, and switching agents | [Working with AI agents](docs/ai-agents.md) · [Switch AI agents](example-vault/How%20To/Switch%20AI%20agents.md) |
+| Your inbox and tasks from the chat of Claude, Codex or another AI app on your computer | [The AI app connector](docs/connector.md) |
 | Tokens, local storage and network access | [Privacy and security](docs/privacy.md) |
 | Running locally, tests and code layout | [Contributing](docs/contributing.md) |
 

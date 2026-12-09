@@ -1,0 +1,136 @@
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cleanPath, folderStorage } from "../connector/storage.mjs";
+import { createTools, openVault } from "../connector/tools.mjs";
+import { isoDate } from "../src/vault.js";
+
+const today = isoDate();
+const files = {
+  ".commonplace.json": JSON.stringify({
+    label: "Test vault", folder: "Wiki", inbox: "Notes/Inbox.md", inboxes: "Notes/Inboxes",
+    tasks: { fields: { sprint: { on: true, folder: "Sprints" }, reviewer: { on: true } } },
+  }),
+  "README.md": "Outside the vault folder: pineapple",
+  "Wiki/Home.md": "# Home\n\nThe garden plan lives here.\n",
+  "Wiki/.trash/Home.md": "# Old home\n\nThe garden plan was here.\n",
+  "Wiki/Notes/Inbox.md": "---\nowner: Ada Example\n---\n\n# Inbox\n\n```new-tasks\n- Water the ferns\n```\n",
+  "Wiki/Notes/Inboxes/Ben Sample.md": "---\nowner: Ben Sample\ngithub: ben-sample\n---\n\n# Ben\n",
+  "Wiki/Sprints/Sprint 1.md": `---\nstart: ${today}\nend: 2999-01-01\n---\n`,
+  "Wiki/Tasks/Free one.md": "---\nid: T-3\nstatus: To Do\npriority: High\n---\n\n# Free one\n\n```comments\n```\n",
+  "Wiki/Tasks/Taken.md": "---\nid: T-2\nstatus: In Progress\nassignee: Ben Sample (Codex)\n---\n",
+  "Wiki/Tasks/Mine to review.md": "---\nid: T-1\nstatus: Testing\nassignee: Ben Sample\nreviewer: Ada Example\n---\n",
+  "Wiki/Tasks/Asked.md": "---\nid: T-4\nstatus: To Do\nrequested_by: Ada Example\nquestion: Which pot?\n---\n",
+  "Wiki/Tasks/Big.md": "---\nid: T-5\nstatus: To Do\ntype: Epic\n---\n",
+  "Wiki/Tasks/Old.md": "---\nid: T-0\nstatus: Done\n---\n",
+};
+
+let root, tools;
+const env = { COMMONPLACE_NAME: "Ada Example", COMMONPLACE_LOGIN: "ada-example" };
+const tool = (name) => tools.find((t) => t.name === name);
+const run = (name, args = {}) => tool(name).run(args);
+const read = (path) => readFile(join(root, path), "utf8");
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "cp-connector-"));
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(join(root, path, ".."), { recursive: true });
+    await writeFile(join(root, path), text);
+  }
+  tools = createTools(openVault(folderStorage(root), env));
+});
+
+test("paths outside the vault are refused", () => {
+  for (const bad of ["../x.md", "a/../../x.md", ".git/config", "C:/x.md", ""]) assert.throws(() => cleanPath(bad));
+  assert.equal(cleanPath("\\Wiki\\Home.md"), "Wiki/Home.md");
+});
+
+test("vault_info reads the settings file and says who the connector acts for", async () => {
+  const info = await run("vault_info");
+  assert.equal(info.label, "Test vault");
+  assert.equal(info.folder, "Wiki");
+  assert.deepEqual(info.you, { name: "Ada Example", login: "ada-example" });
+  assert.ok(info.task_fields.some((f) => f.field === "status" && f.values.includes("Paused")));
+});
+
+test("find_notes searches only inside the vault folder, not in hidden folders", async () => {
+  assert.deepEqual((await run("find_notes", { query: "garden plan" })).notes.map((n) => n.path), ["Home.md"]);
+  assert.equal((await run("find_notes", { query: "pineapple" })).count, 0);
+});
+
+test("read_note and read_task find a note by path, name or ID", async () => {
+  assert.equal((await run("read_note", { note: "Home" })).path, "Home.md");
+  assert.equal((await run("read_task", { task: "t-3" })).path, "Tasks/Free one.md");
+  assert.equal((await run("read_task", { task: "Taken" })).properties.id, "T-2");
+  await assert.rejects(run("read_task", { task: "T-99" }), /No task T-99/);
+});
+
+test("list_tasks lists open tasks like the Backlog page, with filters", async () => {
+  const ids = async (args) => (await run("list_tasks", args)).tasks.map((t) => t.id);
+  assert.deepEqual(await ids({}), ["T-3", "T-5", "T-4", "T-2", "T-1"]); // the High one first
+  assert.deepEqual(await ids({ statuses: ["testing"] }), ["T-1"]);
+  assert.deepEqual(await ids({ assignee: "Ben Sample" }), ["T-2", "T-1"]);
+  assert.ok((await ids({ done: true })).includes("T-0"));
+});
+
+test("my_inbox gathers reviews, questions, new-task lines and free tasks", async () => {
+  const box = await run("my_inbox");
+  assert.equal(box.inbox, "Notes/Inbox.md");
+  assert.deepEqual(box.to_review.map((t) => t.id), ["T-1"]);
+  assert.deepEqual(box.questions.map((t) => [t.id, t.question]), [["T-4", "Which pot?"]]);
+  assert.deepEqual(box.new_task_lines, [{ note: "Notes/Inbox.md", items: ["Water the ferns"] }]);
+  assert.deepEqual(box.free_tasks.map((t) => t.id), ["T-3", "T-4"]);
+});
+
+test("add_to_inbox adds lines to the own inbox's box, or a new box in someone else's", async () => {
+  await run("add_to_inbox", { lines: ["Repot the basil", "Buy\nsoil"] });
+  assert.match(await read("Wiki/Notes/Inbox.md"), /- Water the ferns\n- Repot the basil\n- Buy soil\n```/);
+  await run("add_to_inbox", { lines: ["Check the hose"], person: "ben-sample" });
+  assert.match(await read("Wiki/Notes/Inboxes/Ben Sample.md"), /```new-tasks\nowner: Ben Sample\n- Check the hose\n```\n$/);
+  await assert.rejects(run("add_to_inbox", { lines: ["x"], person: "Nobody Here" }), /No inbox/);
+});
+
+test("comment_on_task signs the comment with the login", async () => {
+  await run("comment_on_task", { task: "T-3", comment: "Started on it." });
+  assert.match(await read("Wiki/Tasks/Free one.md"), /```comments\n- \*\*ada-example\*\* · \d{4}-\d\d-\d\d \d\d:\d\d UTC\n\n {4}Started on it\.\n```/);
+  await assert.rejects(run("comment_on_task", { task: "T-2", comment: "Hi" }), /no comments box/);
+});
+
+test("claim_task claims a free task for the agent and puts it in the current sprint", async () => {
+  const res = await run("claim_task", { task: "T-3", agent: "Claude" });
+  assert.equal(res.assignee, "Ada Example (Claude)");
+  const text = await read("Wiki/Tasks/Free one.md");
+  assert.match(text, /status: In Progress/);
+  assert.match(text, /assignee: Ada Example \(Claude\)/);
+  assert.match(text, /sprint: "\[\[Sprint 1\]\]"/);
+  assert.equal((await run("claim_task", { task: "T-3", agent: "Claude" })).saved, false);
+});
+
+test("claim_task refuses someone else's task, an epic and finished work", async () => {
+  await assert.rejects(run("claim_task", { task: "T-2", agent: "Claude" }), /Ben Sample \(Codex\)'s/);
+  await assert.rejects(run("claim_task", { task: "T-5", agent: "Claude" }), /epic/);
+  await assert.rejects(run("claim_task", { task: "T-0", agent: "Claude" }), /nothing to claim/);
+  await assert.rejects(run("claim_task", { task: "T-1", agent: "Claude" }), /nothing to claim/);
+});
+
+test("set_task_status uses the vault's statuses and pauses like the app", async () => {
+  await assert.rejects(run("set_task_status", { task: "T-3", status: "Someday" }), /isn't a status here/);
+  await run("set_task_status", { task: "T-3", status: "paused" });
+  let text = await read("Wiki/Tasks/Free one.md");
+  assert.match(text, /status: Paused/);
+  assert.match(text, /paused_from: To Do/);
+  await run("set_task_status", { task: "T-3", status: "To Do" });
+  text = await read("Wiki/Tasks/Free one.md");
+  assert.match(text, /status: To Do/);
+  assert.doesNotMatch(text, /paused_from: To Do/);
+  assert.match(text, /paused_minutes: 0/);
+});
+
+test("a save is refused when the note changed after it was read", async () => {
+  const storage = folderStorage(root);
+  const before = await storage.read("Wiki/Home.md");
+  await writeFile(join(root, "Wiki/Home.md"), "# Changed\n");
+  await assert.rejects(storage.write("Wiki/Home.md", "# Mine\n", before.sha), /changed since/);
+});

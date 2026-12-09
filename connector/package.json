@@ -1,0 +1,22 @@
+{
+  "name": "commonplace-md-connector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A local MCP connector for Commonplace.md: AI apps such as Claude and Codex read and change a vault's notes and tasks on your computer.",
+  "bin": {
+    "commonplace-connector": "server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "pack": "node pack.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "license": "MIT"
+}

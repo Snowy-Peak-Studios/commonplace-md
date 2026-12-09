@@ -17,6 +17,8 @@ AI agents that can run git (Claude Code, Codex and others) can work in your vaul
 - asks you on the task when it needs a decision, with a line under **Needs attention** in your inbox that links to it, and works on something else while it waits.
 - **uses fewer credits** on ordinary work: scripts and fixed commands first, searching instead of reading the whole vault, a code graph before changing code, and bookkeeping handed to a subagent on a smaller model, if your agent has one.
 
+No git, or just asking from a chat? The [AI app connector](connector.md) lets Claude, Codex and other AI apps on your computer read your vault, see your inbox, claim tasks and comment, the same way.
+
 This is how the makers of Commonplace.md use it with their own agents: these are our rules and skills, made general. Change them to fit how you work.
 
 ### The skills

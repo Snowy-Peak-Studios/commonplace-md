@@ -16,6 +16,7 @@ const SHELL = [
   "docs/ai-agents.md",
   "docs/blocks.md",
   "docs/collaboration.md",
+  "docs/connector.md",
   "docs/example-vaults.md",
   "docs/faq.md",
   "docs/getting-started.md",

@@ -1,0 +1,119 @@
+# The AI app connector
+
+[README](../README.md) · [Working with AI agents](ai-agents.md) · [Settings reference](settings.md)
+
+The connector lets an AI app on your computer, like the Claude desktop app, Claude Code or Codex, read and change your vault without git or a terminal. You ask in the chat: "what's in my inbox?", "claim T-12 for you", "add this to Ben's inbox". The app calls the connector, and the connector does it the way Commonplace.md does.
+
+It is a small program in the app's repo (`connector/`). It runs on your computer and works on one vault: a folder on this computer, or a GitHub repo. It talks to nothing else: only your files, or `api.github.com` with your own token.
+
+> [!NOTE]
+> **Only apps on your computer.** This is a local connector (an MCP server that the app starts on your computer). Claude in the browser, the phone apps and ChatGPT can't start programs on your computer, so they can't use it yet.
+
+## What it can do
+
+| Tool | What it does |
+| --- | --- |
+| `vault_info` | The vault's name, task statuses and fields, its inboxes, and who the connector acts for |
+| `find_notes` | Finds notes by words in their name, path or text |
+| `read_note` | Reads one note: its properties and its Markdown |
+| `list_tasks` | The tasks, as the Backlog page lists them, by status, words or assignee |
+| `read_task` | Reads one task by its ID (`T-12`), name or path |
+| `my_inbox` | What waits for you: reviews, questions, tasks claimed for you or your agent, lines in your inbox's new-tasks box, and free tasks |
+| `add_to_inbox` | Adds lines to your inbox's new-tasks box, or to someone else's inbox |
+| `comment_on_task` | Adds a comment to a task's Comments box, signed with your GitHub login |
+| `claim_task` | Claims a free task for the agent: status **In Progress**, assignee `Your Name (Agent)`, and the current sprint |
+| `set_task_status` | Changes a task's status to one of the vault's statuses; **Paused** saves the status it left, and leaving it adds up the paused time |
+
+The writes follow the app's rules:
+
+- A claim is refused when someone else has the task, when it's an epic (claim its parts) and when it's in review or finished.
+- A change is refused when the note changed since the connector read it. Ask again and it reads the new one.
+- In a GitHub vault each change is one commit, starting with the task's ID (`T-12: claimed by Ann Example (Claude)`). In a folder the files change, and you commit them yourself, if the folder is a git repo.
+
+The connector doesn't give the app your vault's rules. An agent that works in the vault still follows its `AGENTS.md` (see [Working with AI agents](ai-agents.md)). With **read only** on, the app gets only the reading tools.
+
+## Set it up
+
+You need [Node.js](https://nodejs.org) 20 or newer, and the app's repo on your computer:
+
+```sh
+git clone https://github.com/Snowy-Peak-Studios/commonplace-md.git
+cd commonplace-md/connector
+npm install
+```
+
+Then tell your AI app to start it. In the examples, change the paths to yours: where you cloned the repo, and your vault's folder (the one with `.commonplace.json`).
+
+### Claude desktop app
+
+Build the one-click extension, then open it with the Claude desktop app:
+
+```sh
+npm run pack
+```
+
+This makes `connector/dist/commonplace-md.mcpb`. Double-click it (or drag it onto **Settings › Extensions** in the app), press **Install**, and fill in the settings: your vault's folder (or a GitHub repo and token), your name, and your GitHub login.
+
+### Claude Code
+
+```sh
+claude mcp add commonplace --scope user -e COMMONPLACE_NAME="Ann Example" -e COMMONPLACE_LOGIN=ann-example -- node /path/to/commonplace-md/connector/server.mjs --folder "/path/to/vault"
+```
+
+Leave out `--scope user` to use it in the current project only. `claude mcp list` shows whether it started.
+
+### Codex
+
+Add this to `~/.codex/config.toml` (the Codex app and the `codex` command both read it):
+
+```toml
+[mcp_servers.commonplace]
+command = "node"
+args = ["/path/to/commonplace-md/connector/server.mjs", "--folder", "/path/to/vault"]
+env = { COMMONPLACE_NAME = "Ann Example", COMMONPLACE_LOGIN = "ann-example" }
+```
+
+On Windows, write the paths with `/` (`D:/Notes/My vault`) or double the backslashes.
+
+### Other apps
+
+Any app that can use a local (stdio) MCP server can start it the same way: the command `node`, the arguments `/path/to/commonplace-md/connector/server.mjs --folder /path/to/vault`, and the settings below.
+
+## A vault on GitHub
+
+Use `--github owner/repo` instead of `--folder`, and give the connector a token in `COMMONPLACE_TOKEN`:
+
+```toml
+args = ["/path/to/commonplace-md/connector/server.mjs", "--github", "owner/notes"]
+env = { COMMONPLACE_NAME = "Ann Example", COMMONPLACE_TOKEN = "github_pat_..." }
+```
+
+Make a fine-grained token for that repo only, with **Contents** read and write (read only is enough with read only on), like the [one the app uses](getting-started.md). The app's config file keeps it in plain text, so don't use a token that opens more than the notes. The first look at a big vault takes a few seconds; after that only what changed is read again. The connector finds your GitHub login from the token.
+
+## Settings
+
+| Argument | Or in the environment | What it is |
+| --- | --- | --- |
+| `--folder <path>` | `COMMONPLACE_FOLDER` | The vault's folder on this computer |
+| `--github <owner/repo>` | `COMMONPLACE_REPO` | A vault on GitHub (instead of a folder) |
+| `--branch <name>` | `COMMONPLACE_BRANCH` | The repo's branch, `main` if not given |
+| | `COMMONPLACE_TOKEN` (or `GITHUB_TOKEN`) | The GitHub token, for `--github` |
+| | `COMMONPLACE_NAME` | Your name as the vault writes it: an inbox's `owner`, a task's assignee |
+| | `COMMONPLACE_LOGIN` | Your GitHub login, which signs your comments |
+| `--read-only` | `COMMONPLACE_READ_ONLY=true` | Only the reading tools |
+
+Without a name, the connector takes the `owner` of your inbox: the inbox note whose `github` property is your login, else the vault's Inbox page. A claim needs a name, and a comment needs a login.
+
+The vault's own settings, like its folder, inboxes and task fields, come from its `.commonplace.json`, as in the app ([Settings reference](settings.md)).
+
+## Ask it
+
+Once it's set up, ask in plain words. For example:
+
+- "What's in my Commonplace inbox?"
+- "List the open bugs in the vault."
+- "Read T-12, claim it for you, and tell me your plan."
+- "Add 'Check the backup' to my inbox."
+- "Comment on T-12 that the fix is in, then set it to Testing."
+
+The app asks you before it uses a tool that changes something, unless you've told it not to.
