@@ -35,7 +35,12 @@ Use **Download a copy** for a ZIP of your local vault. You can also copy the con
 example-vault/
 ├── Home.md                      start page: links, a table, a callout, an embedded section, the top tasks, a Mermaid diagram, an image
 ├── Guide.md                     the navigation box, wikilinks with headings and aliases, embeds, callouts, checkboxes, folding lists, diagrams
-├── Task Board.md                current goals, the tasks' base embedded with ![[Tasks.base]], the sprints, and an optional Areas table
+├── Boards/                      the board, one page per view, each short to open
+│   ├── Task Board.md            current goals, the tasks' base embedded with ![[Tasks.base]], the cards, the sprints, and an optional Areas table
+│   ├── Backlog.md               every open task, in a base with its own filters
+│   ├── Delivery plan.md         what lands in which sprint, one row per epic
+│   ├── Sprint burndown.md       one sprint's open work, day by day
+│   └── Sprint velocity.md       how much each ended sprint finished
 ├── Set up tasks.md              how to set up your tasks' fields, with a link that opens Task fields
 ├── How To/                      short how-to pages, one per thing people do, linked with plain Markdown links (they read the same on GitHub)
 ├── Other kinds of files.md      what opens how: tables, text with colours, PDFs, pictures, and downloads for the rest

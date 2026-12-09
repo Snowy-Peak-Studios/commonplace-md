@@ -276,7 +276,7 @@ views:
       - status
 ```
 
-To use a shared file, write `![[Bases/Tasks.base]]`. The [Task Board](../Task%20Board.md) shows that full view with its tabs.
+To use a shared file, write `![[Bases/Tasks.base]]`. The [Task Board](../Boards/Task%20Board.md) shows that full view with its tabs.
 
 ## Contents and subpages
 

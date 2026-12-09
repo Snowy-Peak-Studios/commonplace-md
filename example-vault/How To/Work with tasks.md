@@ -71,4 +71,4 @@ Write in the Comments box and press **Post** to save a comment with its author a
 
 ## See them all
 
-The [Task Board](../Task%20Board.md) shows the tasks as a table, with views by status, by parent and more. Your [inbox](Use%20your%20inbox.md) shows the top ones to start.
+The [Task Board](../Boards/Task%20Board.md) shows the tasks as a table, with views by status, by parent and more. Your [inbox](Use%20your%20inbox.md) shows the top ones to start.

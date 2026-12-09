@@ -18,7 +18,7 @@ A small layout that works for most teams: shared notes in a folder per topic, an
 
 ```text
 Home.md               the shared start page: a link to each topic
-Task Board.md
+Boards/               the Task Board, the Backlog and other board views, a page each
 Product/              one folder per topic, shared with the whole team
 Design/
 Engineering/

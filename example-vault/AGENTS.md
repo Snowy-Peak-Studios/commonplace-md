@@ -59,7 +59,7 @@ Your person may switch agents, or start a new session, at any time. What isn't s
 ## Every session starts the same way
 
 1. `git pull --rebase --autostash`, in your own folder ([Several agents at once](#several-agents-at-once)). People write from their phones and other devices all day. If the rebase stops on a conflict, sort it out first, keeping both sides' edits.
-2. Read the **current goals** at the top of `Task Board.md`. Weigh every task you pick and everything you propose against them, say which goal a task serves, and flag work that serves none.
+2. Read the **current goals** at the top of `Boards/Task Board.md`. Weigh every task you pick and everything you propose against them, say which goal a task serves, and flag work that serves none.
 3. Read **your own person's inbox**, and no one else's: the note in `Notes/Inboxes/` whose `owner` is your `git config user.name` (`grep -rl "^owner: <name>$" Notes`); if there's none, the shared `Notes/Inbox.md`.
    - **New tasks:** every ` ```new-tasks ` block in the vault whose `owner:` is your person, on any page (`grep -rln '^```new-tasks' --include=*.md .`), and the items written under **New tasks** in their inbox: turn each item into a task note (or add it to a task that already covers it), with `requested_by` your person. Then take the item out after its task is saved. For another vault, follow Sibling vaults and routing below before removing it. Blocks with someone else's `owner:`, or none, are not yours.
    - **Notes:** leave them as they are.
@@ -96,7 +96,7 @@ Tasks that belong here can still be committed with their source cleanup in one s
 - Your person names one, or you take the next one in this order:
   1. **Tasks your person claimed for you**: `assignee` is exactly their name, with no agent after it (e.g. `Ann Example`), and the task isn't done. That's how they pick your next task, for example with **Claim** in the app's inbox. The highest priority first.
   2. **Free tasks**: no `assignee`, not *Paused* or *Waiting* (your person put it aside: leave it until they resume it), the highest priority that serves the current goals, and within a priority the **newest first** (the highest ID).
-- If `Task Board.md` has an **Areas** table, pick only free tasks whose `area` belongs to your person.
+- If `Boards/Task Board.md` has an **Areas** table, pick only free tasks whose `area` belongs to your person.
 - A task with an agent in its `assignee` (e.g. `Ann Example (Claude)`) is taken, whatever its status: another session is on it. So is a task with someone else's name.
 - **Is it ready?** Don't build a task that needs a decision first: an open criterion about deciding ("Decided with ..."), "TBD", or `ready: decision`. Ask the decision on the task (see Questions), and pick another task meanwhile. Skip a placeholder (a title starting with "Placeholder" or ending in "- placeholder", the `placeholder` tag, `ready: placeholder`, or criteria still "..."): it isn't written out yet. The app's inbox shows each task's state the same way.
 - Before you build an old task, check that it still fits the notes and the goals. If it doesn't, rewrite or narrow it, or ask (see Questions). Never build a stale task as written.

@@ -14,6 +14,10 @@ Which fields a task has is set up per project: **[Set up task fields](#/settings
 2. Keep one list of tasks that everyone can see.
 3. Write things down while they're fresh.
 
+## Board pages
+
+The board is five pages in `Boards/`, so each one stays short: this Task Board, the [[Backlog]] (every open task), the [[Delivery plan]] (what lands in which sprint), the [[Sprint burndown]] and the [[Sprint velocity]]. Give a new view its own page there too.
+
 ## Tasks
 
 ![[Tasks.base]]
@@ -28,18 +32,6 @@ Use the card's status menu or drag the card to move it to a different column. Op
 swimlanes: area
 limits: In Progress 5, Testing 3
 ```
-
-## Delivery plan
-
-The tasks on a timeline of sprints, one row per epic: what lands when. Drag a card to another sprint, or pick one in its menu, to plan it; the running sprint shows where today is, and each sprint's end is its release. [[Review the example vault]] has no sprint, only a due date, so it sits in the sprint that holds that day. The Unplanned column lists the open tasks with no sprint.
-
-```delivery-plan
-rows: epic
-sprints: 3
-unplanned: yes
-```
-
-Use `rows: area` for a row per area, and `sprints:` and `past:` for how many sprints show.
 
 ## AI work history
 
@@ -84,17 +76,3 @@ Optional: who looks after which tasks. AI agents following the [[AGENTS|agent ru
 | Sharing | Who can read and edit the notes | Your name |
 | Notes | The notes themselves, lists and data | Your name |
 | Docs | The start page and the guides | Your name |
-
-## Sprint charts
-
-These charts read this GitHub vault’s saved task history; in a local copy they explain why history is unavailable. The burndown names an example sprint so it remains useful after its dates pass. Open Chart data for the values.
-
-```sprint-chart
-show: burndown
-sprint: Sprint 1
-```
-
-```sprint-chart
-show: velocity
-range: 6
-```

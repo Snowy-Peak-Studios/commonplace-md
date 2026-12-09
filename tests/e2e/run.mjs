@@ -1005,7 +1005,7 @@ const taskPaths = new Set(candidatePaths(tasksBase, taskNotes.map((n) => n.path)
 const expected = tasksBase.views.map((v, i) => ({ name: v.name, ...runView(tasksBase, i, taskNotes.filter((n) => taskPaths.has(n.path))) }));
 await page.setViewport({ width: 1280, height: 860 });
 await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
-await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
+await page.goto(at("Boards/Task Board.md"), { waitUntil: "networkidle0" });
 await page.reload({ waitUntil: "networkidle0" });
 check(await until(() => !!document.querySelector(".base-view .base-table"), 40000), "the Task Board's base shows as a table");
 check(!(await page.$(".base-view .note.error")), "with no error: " + await page.$eval(".base-view .note.error", (e) => e.textContent).catch(() => "none"));
@@ -1268,7 +1268,7 @@ await page.evaluate(() => [...document.querySelectorAll("dialog[open] button")].
 // and Add subtask makes a new task under it.
 const epic = "Tasks/Get set up.md";
 // On the Task Board, a ```subtasks block with task: T-6 shows the epic's subtasks there, read only, naming the epic.
-await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
+await page.goto(at("Boards/Task Board.md"), { waitUntil: "networkidle0" });
 await until(() => document.querySelectorAll(".note-body .subtasks .st-list li").length === 3, 15000);
 const boardSubs = await page.evaluate(() => {
   const box = document.querySelector(".note-body .subtasks");
@@ -1419,7 +1419,7 @@ check(commitWrites.at(-1)?.message === "Start Sprint 3, with 1 unfinished task f
   "one commit, the branch moved to it, and nothing else saved: " + commitWrites.at(-1)?.message);
 check(await until(() => document.querySelector(".sprint-box .sprint-done")?.textContent === "0 of 1 task done · 0 of 2 points", 15000),
   "the new sprint has the moved task");
-await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
+await page.goto(at("Boards/Task Board.md"), { waitUntil: "networkidle0" });
 check(await until(() => {
   const v = document.querySelectorAll(".base-view")[1];
   return !!v?.querySelector('.base-tab[aria-selected="true"]') && /\d/.test(v.querySelector(".base-count")?.textContent ?? "");
@@ -1570,7 +1570,7 @@ await fresh.close();
 
 // The Task Board moves one card, in one intercepted save.
 await page.setViewport({ width: 1280, height: 860 });
-await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
+await page.goto(at("Boards/Task Board.md"), { waitUntil: "networkidle0" });
 const boardPicker = '.task-board select[aria-label="Status of T-3"]';
 check(await until(() => new Set([...document.querySelectorAll(".task-board .board-column")].map(el=>el.dataset.status || el.getAttribute("aria-label"))).size === 6 && !!document.querySelector('.board-column[data-status="Testing"], .board-column[aria-label="Testing"]'), 15000),
   "the board shows a column for each configured status");
@@ -1676,7 +1676,7 @@ await page.goto(at("How To/Write and link notes.md"), { waitUntil: "networkidle0
 await page.waitForSelector(".note-rating [role=radio]");
 check(await page.$$eval(".note-rating [role=radio]", (bs) => bs.length === 6 && bs.every((b) => b.disabled)), "a read-only page with a rating block shows the stars but can't change them");
 await shot("10-read-only");
-await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
+await page.goto(at("Boards/Task Board.md"), { waitUntil: "networkidle0" });
 check(await until(() => !!document.querySelector(".board-card a"), 15000)
   && !(await page.$('.task-board .board-edit, .task-board select, .task-board [draggable="true"]')), "a read-only board shows cards without move controls");
 readOnlyRepo = false;
@@ -1810,7 +1810,7 @@ await off.reload({ waitUntil: "networkidle0" });
 check(await until(() => /Guide/.test(document.querySelector(".preview h1")?.textContent || ""), 20000, off), "with GitHub out of reach, the vault opens from the copy");
 check(await until(() => !document.querySelector("#local-note").hidden && /Offline/.test(document.querySelector("#local-note").textContent), 5000, off),
   "and the line above the note says it's the copy on this device");
-await off.click("#tree a.file[data-path='Task Board.md']").catch(() => {});
+await off.evaluate(() => document.querySelector("#tree a.file[data-path='Boards/Task Board.md']")?.click());
 check(await until(() => /Task Board/.test(document.querySelector(".preview h1")?.textContent || "") && !!document.querySelector(".preview table tbody tr"), 20000, off),
   "a link opens another note from the copy, and its base view is filled from the copy");
 await off.screenshot({ path: `${OUT}/17-offline-copy.png` });

@@ -12,7 +12,7 @@ Use it for everything that makes your life and work easier: your notes and wiki,
 | Page | What it holds |
 |---|---|
 | [[Guide]] | Links, embeds, callouts, checkboxes, folding lists, diagrams and the navigation box |
-| [[Task Board]] | The tasks in `Tasks/`, shown as a table from [[Tasks.base]] |
+| [[Task Board]] | The tasks in `Tasks/`, shown as a table from [[Tasks.base]]; the [[Backlog]], [[Delivery plan]] and sprint charts are beside it in `Boards/` |
 | [[Set up tasks]] | Which fields your tasks have: [set them up](#/settings?fields) for the whole project |
 | [[How To]] | Short steps for each thing you do here: connect, add a vault, invite someone, tasks, sprints, the inbox, saving, the phone |
 | [[Inbox]] | Quick notes, new tasks and questions; each person can have their own in `Notes/Inboxes/` |

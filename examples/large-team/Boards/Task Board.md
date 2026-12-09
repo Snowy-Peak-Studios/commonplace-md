@@ -11,6 +11,8 @@ The demo has two epics. [[Make the station playable]] gets the route, lighting a
 | [[Route sprint]] | Finish one walkable route |
 | [[Demo sprint]] | Hand a clean build to a tester |
 
+The board's other pages are in `Boards/` beside this one: the [[Backlog]], the [[Delivery plan]], the [[Sprint burndown]] and the [[Sprint velocity]].
+
 ```base
 filters: 'file.inFolder("Tasks")'
 views:

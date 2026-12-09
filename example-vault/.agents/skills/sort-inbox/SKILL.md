@@ -13,7 +13,7 @@ How every working session starts (`AGENTS.md`, Every session starts the same way
 
 ## 2. The goals
 
-Read the **current goals** at the top of `Task Board.md`. Weigh every new task's priority and everything you propose against them.
+Read the **current goals** at the top of `Boards/Task Board.md`. Weigh every new task's priority and everything you propose against them.
 
 ## 3. Your person's inbox
 
@@ -34,7 +34,7 @@ For each of your items (each line in the block but `owner:`):
    - The title is the file name, so no `: * ? " < > | / \` in it (use ` - `).
    - A user story ("**As** ..., **I want** ..., **so that** ...") and acceptance criteria you can check.
    - `requested_by`: the inbox's owner. `status: To Do`, `assignee: ""`.
-   - `area`: from the Areas table on `Task Board.md`, if there is one. `priority`: by the current goals.
+   - `area`: from the Areas table on `Boards/Task Board.md`, if there is one. `priority`: by the current goals.
    - In its notes, quote the item word for word, with the date: `From <owner>'s inbox, <date>: "..."`.
 3. **Unclear?** Make the task with what you know, and ask the rest on it: `question:` in its properties, a *Question* part with the options and an **Answer:** line, and, if the inbox has no ` ```needs-attention ` block showing questions, one line under **Needs attention** linking to the task (`AGENTS.md`, Questions).
 4. Delete the item from its block (or the inbox). Keep the block itself, with its `owner:` line, even when it's empty.

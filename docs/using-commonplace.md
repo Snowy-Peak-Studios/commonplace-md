@@ -64,6 +64,8 @@ That one gives a note 0 to 5 stars. Put it in a template and every note made fro
 | The whole project | ` ```board ` (task cards by status), ` ```delivery-plan ` (tasks on a timeline of sprints, one row per epic), ` ```sprint ` (a sprint's progress), ` ```occupied ` (files tasks in progress plan to change), ` ```ai-work-time ` (AI time by area and type), ` ```local-only-links ` (links from shared notes into a `_local_only` folder, which stays on one device) |
 | Any page | ` ```rating ` (stars), ` ```base ` (a table of notes), ` ```toc ` (this page's headings), ` ```subpages ` (the pages under this one), ` ```mermaid ` (a diagram) |
 
+Keep each project view on a page of its own, together in one folder: the example vaults have `Boards/` with the Task Board, a Backlog (a ` ```base ` of the open tasks), the Delivery plan and the sprint charts, so each page stays short to open.
+
 Board blocks can group cards into assignee, area, type or epic swimlanes and show advisory per-column work limits. Drag between lanes or use a card’s lane selector; status and lane changes save together ([options](blocks.md#board)). A delivery plan puts the tasks on a timeline of sprints: drag a card to another sprint, or use its sprint menu, to plan it ([options](blocks.md#delivery-plan)).
 
 Each block's options, with examples: the [block reference](blocks.md).

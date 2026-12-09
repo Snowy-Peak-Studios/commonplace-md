@@ -4,7 +4,9 @@ parent: "[[Home]]"
 
 # Task Board
 
-Finish the first run screen before adding saved presets. Check both outdoor readability and silent mode before releasing.
+This week's goal is to log one watering and see the next reminder. Open a task to see who is doing it and who reviews it.
+
+The board's other pages are in `Boards/` beside this one: the [[Backlog]].
 
 ```base
 filters: 'file.inFolder("Tasks")'
