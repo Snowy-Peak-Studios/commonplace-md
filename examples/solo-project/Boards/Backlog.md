@@ -15,7 +15,7 @@ formulas:
 views:
   - type: table
     name: Open
-    order: [file.name, status, priority, area, assignee, reviewer]
+    order: [file.name, status, priority, area, assignee]
     sort:
       - property: formula.status_rank
         direction: ASC
@@ -24,7 +24,7 @@ views:
   - type: table
     name: To Do
     filters: 'status == "To Do"'
-    order: [file.name, priority, area, reviewer]
+    order: [file.name, priority, area]
     sort:
       - property: formula.priority_rank
         direction: ASC
