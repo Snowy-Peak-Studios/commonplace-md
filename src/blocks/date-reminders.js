@@ -11,7 +11,7 @@ export default {
   inserts: [
     { id: "date-reminders", group: "Views", label: "Date reminders", about: "Open tasks due today or overdue, from their due dates.",
       text: "```date-reminders\ndays: 0\n```", select: "0",
-      sample: "**Date reminders**\n\n*Overdue*\n\n- T-4 Fix the form · due Dec 7\n\n*Due today*\n\n- T-6 Send the draft · In Progress" },
+      sample: "**Date reminders**\n\n*Overdue*\n\n- T-4 Fix the form · Dec 7 · 3 days late · To Do\n\n*Due today*\n\n- T-6 Send the draft · Dec 10 · today · In Progress" },
   ],
   fill: fillReminders,
 };
@@ -34,6 +34,8 @@ export function dateRemindersOptions(src) {
   return options;
 }
 
+/** True when `day` is a real calendar day: 2026-02-30 would roll over to Mar 2, so it is not. */
+const realDay = (day) => { const t = Date.parse(`${day}T00:00:00Z`); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === day; };
 const dayNumber = (day) => Date.parse(`${day}T00:00:00Z`) / 86400000;
 
 /**
@@ -50,7 +52,7 @@ export function dateReminders(notes, setup, today, { days = 0 } = {}) {
   for (const n of notes ?? []) {
     const props = n.props ?? {};
     const due = isoDay(props[key.due]);
-    if (!due || Number.isNaN(dayNumber(due))) continue;
+    if (!due || !realDay(due)) continue;
     if (foldName(props[key.type]) === "epic" || isDoneStatus(props[key.status], setup)) continue;
     const away = dayNumber(due) - now;
     const group = away < 0 ? "overdue" : away === 0 ? "today" : away <= days ? "soon" : null;

@@ -16,7 +16,7 @@ Which fields a task has is set up per project: **[Set up task fields](#/settings
 
 ## Board pages
 
-The board is five pages in `Boards/`, so each one stays short: this Task Board, the [[Backlog]] (every open task), the [[Delivery plan]] (what lands in which sprint), the [[Sprint burndown]] and the [[Sprint velocity]]. Give a new view its own page there too.
+The board is six pages in `Boards/`, so each one stays short: this Task Board, the [[Backlog]] (every open task), the [[Delivery plan]] (what lands in which sprint), the [[Sprint burndown]], the [[Sprint velocity]] and [[Due soon]] (tasks due or overdue). Give a new view its own page there too.
 
 ## Tasks
 
@@ -31,14 +31,6 @@ Use the card's status menu or drag the card to move it to a different column. Op
 ```board
 swimlanes: area
 limits: In Progress 5, Testing 3
-```
-
-## Due soon
-
-Open tasks that are overdue or due today, from their `due` dates. Add `days: 3` to also list the next three days. It only reads, and sends no notifications.
-
-```date-reminders
-days: 3
 ```
 
 ## AI work history

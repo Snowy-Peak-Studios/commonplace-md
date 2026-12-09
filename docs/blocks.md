@@ -358,7 +358,7 @@ days: 3
 | --- | --- |
 | `days` | Also lists the tasks due in the next N days, soonest first. A whole number from 0 to 30. Default: 0 (only overdue and due today). |
 
-Tasks that are finished (Done, Cancelled, or the last status in Task fields) and epics are left out, and so are tasks with no due date or due later. The block follows the project's Task fields, so a renamed due date property, another tasks folder and your own statuses all work. Turn on the due date in **Set up task fields** first. "Today" is the device's own day.
+Tasks that are finished (Done, Cancelled, or the last status in Task fields) and epics are left out, and so are tasks with no due date or due later. The block follows the project's Task fields, so a renamed due date property, another tasks folder and your own statuses all work. Turning on the due date in **Set up task fields** makes the task form offer a due date; the block reads the due property either way. "Today" is the device's own day.
 
 The block only reads: it changes no task. It works inside the app only and sends no notifications to your device, so it reminds you when you open the note. Put it directly in a note, outside embeds.
 

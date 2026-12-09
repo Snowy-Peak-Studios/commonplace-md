@@ -665,7 +665,7 @@ export const EXAMPLE_FILES = [
   ".agents/skills/wrap-up-task/SKILL.md", ".claude/skills/public-check/SKILL.md", ".claude/skills/sort-inbox/SKILL.md",
   ".claude/skills/start-task/SKILL.md", ".claude/skills/wrap-up-task/SKILL.md", "AGENTS.md", "Attachments/A short chime.mp3",
   "Attachments/A test pattern.mp4", "Attachments/An example PDF.pdf",
-  "Attachments/commonplace.svg", "Bases/Sprints.base", "Bases/Tasks.base", "Boards/Backlog.md", "Boards/Delivery plan.md",
+  "Attachments/commonplace.svg", "Bases/Sprints.base", "Bases/Tasks.base", "Boards/Backlog.md", "Boards/Delivery plan.md", "Boards/Due soon.md",
   "Boards/Sprint burndown.md", "Boards/Sprint velocity.md", "Boards/Task Board.md", "CLAUDE.md", "Data/Pantry.tsv",
   "Data/Reading list.csv", "Data/settings.json", "Data/word_count.py", "Guide.md", "Home.md", "How To/Add a vault.md",
   "How To/Connect to GitHub.md", "How To/How To.md", "How To/Invite someone.md", "How To/Markdown and blocks.md",

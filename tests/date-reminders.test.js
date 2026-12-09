@@ -30,6 +30,7 @@ test("tasks with no due date, a bad one or a later one are left out", () => {
     { path: "Tasks/Empty.md", props: { status: "To Do", due: "" } },
     { path: "Tasks/Not a date.md", props: { status: "To Do", due: "soon" } },
     { path: "Tasks/Later.md", props: { status: "To Do", due: "2026-03-11" } },
+    { path: "Tasks/Impossible.md", props: { status: "To Do", due: "2026-02-30" } },
   ];
   assert.deepEqual(dateReminders(notes, setup, today), { overdue: [], today: [], soon: [] });
 });
