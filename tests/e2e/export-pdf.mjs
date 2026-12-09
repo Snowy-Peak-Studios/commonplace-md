@@ -10,7 +10,12 @@ const page=await browser.newPage(),errors=[],requests=[];
 page.on("dialog",dialog=>dialog.accept());
 page.on("pageerror",e=>errors.push(e.message));await page.setBypassServiceWorker(true);
 await page.setRequestInterception(true);page.on("request",r=>{if(r.url().startsWith(BASE)||r.url().startsWith("blob:")||r.url().startsWith("data:"))return r.continue();requests.push(r.url());return r.abort();});
-await page.evaluateOnNewDocument(()=>{window.__prints=0;window.print=()=>{window.__prints++;};});
+await page.evaluateOnNewDocument(()=>{window.__prints=0;window.print=()=>{window.__prints++;};
+ // Record how the PDF renderer cuts its canvas into pages: html2canvas's scale, and html2pdf's page slices.
+ const scales=new WeakMap(),scale=CanvasRenderingContext2D.prototype.scale,draw=CanvasRenderingContext2D.prototype.drawImage;
+ CanvasRenderingContext2D.prototype.scale=function(x,y){if(!scales.has(this.canvas))scales.set(this.canvas,x);return scale.call(this,x,y);};
+ CanvasRenderingContext2D.prototype.drawImage=function(src,...a){if(a.length===8&&src instanceof HTMLCanvasElement&&src.height>a[3])(window.__slices||=[]).push({sy:a[1],sh:a[3],width:src.width,height:src.height,scale:scales.get(src)});return draw.call(this,src,...a);};
+});
 const docs={
  "Print.md":"# Print sample\n\n## Folded heading\n\nFOLDED HEADING CONTENT\n\n```text\nFOLDED BLOCK CONTENT\n```\n\n> [!tip] Keep this callout\n> Its content stays visible on paper.\n\n<details><summary>Closed section</summary>\n\nFOLDED DETAIL CONTENT\n\n</details>\n\n- Parent item\n  - FOLDED LIST CONTENT\n\n```mermaid\nflowchart LR\n  A[Write] --> B[Share]\n```\n\n![[Embedded]]\n\n![[mark.svg]]\n\n| Item | Amount |\n| --- | --- |\n"+Array.from({length:65},(_,i)=>`| Row ${i+1} | ${i+1} |`).join("\n")+"\n\nEND OF PRINT SAMPLE\n",
  "Embedded.md":"# Embedded note\n\nEMBEDDED CONTENT\n",
@@ -21,7 +26,47 @@ const docs={
 };
 
 docs['Long.md'] = '# Long\n\n' + 'A long paragraph.\n\n'.repeat(1200);
+// A note many pages long: paragraphs, a long list, a table, and a code block, a paragraph and a callout taller than a page.
+const words=n=>Array.from({length:n},(_,i)=>['alpha','bravo','charlie','delta','echo','foxtrot','golf','hotel'][i%8]).join(' '),id=(c,i,n=2)=>c+String(i).padStart(n,'0');
+const markers=[];const mark=m=>(markers.push(m),m);
+let long='# Long sample\n\n';
+for(let i=1;i<=14;i++)long+=`${mark(id('P',i)+'s')} ${words(70)} ${mark(id('P',i)+'e')}.\n\n`;
+long+='## A list\n\n'+Array.from({length:30},(_,i)=>`- ${mark(id('L',i+1)+'s')} ${words(i%3===0?30:6)} ${mark(id('L',i+1)+'e')}`).join('\n')+'\n\n';
+long+='## A table\n\n| Key | Text |\n| --- | --- |\n'+Array.from({length:30},(_,i)=>`| ${mark(id('T',i+1)+'s')} | ${words(i%4===0?40:5)} ${mark(id('T',i+1)+'e')} |`).join('\n')+'\n\n';
+long+='## A code block taller than a page\n\n```text\n'+Array.from({length:90},(_,i)=>`${mark(id('C',i+1,3))} code line ${words(4)}`).join('\n')+'\n```\n\n';
+long+='## One paragraph taller than a page\n\n'+Array.from({length:60},(_,i)=>`${mark(id('Q',i+1))} ${words(9)}.`).join(' ')+'\n\n';
+long+='> [!note] A tall callout\n'+Array.from({length:60},(_,i)=>`> ${mark(id('K',i+1))} callout line ${words(5)}\n>`).join('\n')+'\n\n';
+for(let i=1;i<=3;i++)long+=`## Heading ${mark(id('H',i))}\n\n${mark(id('R',i))} ${words(40)}\n\n`;
+long+=mark('LONGEND')+'\n';
+docs['Long export.md']=long;
 const go=async path=>{await page.goto(BASE+'#/print-local/'+path.split('/').map(encodeURIComponent).join('/'),{waitUntil:'networkidle0'});await page.reload({waitUntil:'networkidle0'});if(path.endsWith('.csv'))await page.waitForFunction(()=>document.querySelector('#export-pdf-btn')?.hidden);else await page.waitForSelector('.note-body');};
+// When the PDF renderer's copy appears, record each line, row and picture box, and what follows each heading.
+const watchLayout=()=>page.evaluate(()=>{window.__slices=[];window.__layout=null;const observer=new MutationObserver(()=>{const c=document.querySelector('.html2pdf__container');if(!c||window.__layout)return;observer.disconnect();window.__layout='waiting';
+ // The renderer draws once the copy's pictures have loaded again: measure then, while its container is still there.
+ Promise.all([...c.querySelectorAll('img')].map(i=>i.decode().catch(()=>{}))).then(()=>{
+ const top=c.getBoundingClientRect().top,rel=r=>({top:r.top-top,bottom:r.bottom-top}),items=[],range=document.createRange(),walker=document.createTreeWalker(c,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT);
+ for(let n=walker.nextNode();n;n=walker.nextNode()){
+  if(n.nodeType===3){if(!n.data.trim()||n.parentElement.closest('svg'))continue;range.selectNodeContents(n);const inHeading=!!n.parentElement.closest('h1,h2,h3,h4,h5,h6');for(const r of range.getClientRects())if(r.height)items.push({kind:'line',inHeading,text:n.data.trim().slice(0,24),...rel(r)});}
+  else if(n.matches('h1,h2,h3,h4,h5,h6'))items.push({kind:'heading',text:n.textContent.trim(),...rel(n.getBoundingClientRect())});
+  else if(n.matches('tr,img,hr,.callout,.mermaid-diagram')&&!n.matches('.pdf-page-gap')){const r=n.getBoundingClientRect();if(r.height)items.push({kind:'box',text:n.tagName+' '+n.textContent.trim().slice(0,24),...rel(r)});}
+ }
+ for(const h of items.filter(i=>i.kind==='heading')){const after=items.slice(items.indexOf(h)+1).find(i=>i.kind==='box'||i.kind==='line'&&!i.inHeading);h.next=after?after.top:null;}
+ window.__layout={items,height:c.getBoundingClientRect().height,width:c.getBoundingClientRect().width,text:c.textContent,gaps:[...c.querySelectorAll('.pdf-page-gap')].reduce((s,g)=>s+g.getBoundingClientRect().height,0)};});});observer.observe(document.body,{childList:true,subtree:true});});
+// No line, row or picture that fits on a page runs across a page cut, no heading ends a page, and the text is whole and in order.
+const checkPages=async(file,label,expected=markers)=>{
+ const{layout,slices}=await page.evaluate(()=>({layout:window.__layout,slices:window.__slices}));assert.ok(layout&&layout!=='waiting','the renderer copy was seen');
+ const big=Math.max(...slices.map(s=>s.height)),cuts=slices.filter(s=>s.height===big),scale=cuts[0].scale,step=cuts[0].sh/scale;
+ assert.ok(scale>=1&&cuts.every((s,i)=>s.sy===i*cuts[0].sh),'one slice per page, in order');
+ const pdfPages=(fs.readFileSync(file,'latin1').match(/\/Type\s*\/Page[^s]/g)||[]).length;
+ assert.equal(pdfPages,cuts.length,'one PDF page per slice');assert.equal(cuts.length,Math.ceil(Math.floor(Math.ceil(layout.height)*scale)/cuts[0].sh),'the slices cover the whole copy');
+ assert.ok(cuts.length<=Math.ceil((layout.height-layout.gaps)/step)+1,`at most one extra page from the gaps (${cuts.length} pages)`);
+ const bad=[];for(let k=1;k<cuts.length;k++){const cut=k*step;
+  for(const i of layout.items)if(i.kind!=='heading'&&(i.kind==='line'||i.bottom-i.top<=step)&&i.top<cut-0.5&&i.bottom>cut+0.5)bad.push(`page ${k} cut at ${cut.toFixed(1)} runs through ${i.kind} "${i.text}" (${i.top.toFixed(1)}-${i.bottom.toFixed(1)})`);
+  for(const h of layout.items.filter(i=>i.kind==='heading'))if(h.bottom<=cut+0.5&&h.top>cut-step+6&&h.next!=null&&h.next>=cut-0.5)bad.push(`heading "${h.text}" ends page ${k}`);}
+ assert.deepEqual(bad,[],label);
+ let at=-1;for(const m of expected){const i=layout.text.indexOf(m);assert.ok(i>at,`${m} is there, once, in order`);assert.equal(layout.text.indexOf(m,i+1),-1,`${m} is not repeated`);at=i;}
+ return cuts.length;
+};
 const download=async(label)=>{
  const dir=OUT+'/'+label;fs.mkdirSync(dir,{recursive:true});const cdp=await browser.target().createCDPSession();await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:path.resolve(dir),eventsEnabled:true});
  await page.evaluate(()=>{window.__pdfSnapshot=null;const observer=new MutationObserver(()=>{const e=document.querySelector('#print-note.pdf-copy');if(e)window.__pdfSnapshot={text:e.textContent,color:getComputedStyle(e).color,buttons:e.querySelectorAll('button,form').length,folded:e.querySelectorAll('.folded,.heading-fold-hidden').length,diagram:!!e.querySelector('.mermaid-diagram svg'),foreign:e.querySelectorAll('.mermaid-diagram foreignObject').length};});observer.observe(document.body,{subtree:true,childList:true,attributes:true});window.__pdfObserver=observer;});
@@ -36,8 +81,9 @@ try{
  for(const[width,scheme]of[[1280,'light'],[1280,'dark'],[390,'light'],[390,'dark']]){
   await page.setViewport({width,height:900});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);await go('Print.md');await page.waitForSelector('.mermaid-diagram.drawn');if(width<700){await page.evaluate(()=>document.getElementById('side-close')?.click());await page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);}
   await page.$eval('.note-body h2 > .fold-part',e=>e.click());const folds=await page.evaluate(()=>localStorage.getItem('commonplace:folds:print-local:Print.md'));
-  const{file,snapshot}=await download(width+'-'+scheme);assert.ok(snapshot.text.includes('EMBEDDED CONTENT'));assert.ok(snapshot.text.includes('FOLDED HEADING CONTENT'));assert.ok(snapshot.text.includes('END OF PRINT SAMPLE'));assert.equal(snapshot.color,"rgb(22, 22, 22)");assert.equal(snapshot.buttons,0);assert.equal(snapshot.folded,0);assert.equal(snapshot.diagram,true);assert.equal(snapshot.foreign,0);assert.equal(await page.evaluate(()=>localStorage.getItem('commonplace:folds:print-local:Print.md')),folds);await page.screenshot({path:OUT+'/screen-'+width+'-'+scheme+'.png'});console.log('PASS direct multipage PDF with expanded folds, image, table and SVG labels: '+file);
+  await watchLayout();const{file,snapshot}=await download(width+'-'+scheme);await checkPages(file,'Print sample at '+width+' '+scheme,['Print sample','EMBEDDED CONTENT','END OF PRINT SAMPLE']);assert.ok(snapshot.text.includes('EMBEDDED CONTENT'));assert.ok(snapshot.text.includes('FOLDED HEADING CONTENT'));assert.ok(snapshot.text.includes('END OF PRINT SAMPLE'));assert.equal(snapshot.color,"rgb(22, 22, 22)");assert.equal(snapshot.buttons,0);assert.equal(snapshot.folded,0);assert.equal(snapshot.diagram,true);assert.equal(snapshot.foreign,0);assert.equal(await page.evaluate(()=>localStorage.getItem('commonplace:folds:print-local:Print.md')),folds);await page.screenshot({path:OUT+'/screen-'+width+'-'+scheme+'.png'});console.log('PASS direct multipage PDF with expanded folds, image, table and SVG labels: '+file);
  }
+ for(const width of[1280,390]){await page.setViewport({width,height:900});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);await go('Long export.md');if(width<700)await page.evaluate(()=>document.getElementById('side-close')?.click());await watchLayout();const{file}=await download('long-'+width);const pages=await checkPages(file,'long note at '+width);console.log(`PASS long note at ${width}px: ${pages} pages, no line, row or code line cut by a page break, no heading alone at a page end, text whole: ${file}`);}
  await page.setViewport({width:1280,height:1000});await go('Tasks/Example.md');const task=await download('task');assert.ok(task.snapshot.text.includes('Example Reader'));assert.ok(task.snapshot.text.includes('SAVED HISTORY CONTENT'));assert.ok(task.snapshot.text.includes('Completed check'));console.log('PASS task fields, criteria and saved comments/history survive');
  await page.click('#mode button:nth-child(2)');await page.click('.editor-pane .cm-content');await page.keyboard.down('Control');await page.keyboard.press('End');await page.keyboard.up('Control');await page.keyboard.type('\nUNSAVED PDF TEXT');await page.waitForFunction(()=>Object.keys(localStorage).some(k=>k.includes(':draft:')));const before=await page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.includes(':draft:')));const draft=await download('unsaved');assert.ok(draft.snapshot.text.includes('UNSAVED PDF TEXT'));assert.equal(await page.$eval('#save-btn',e=>e.disabled),false);assert.deepEqual(await page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.includes(':draft:'))),before);console.log('PASS unsaved text is included without saving or discarding the draft');
  await page.reload({waitUntil:'networkidle0'});await go('Broken image.md');await download('broken');console.log('PASS broken image keeps a readable export');

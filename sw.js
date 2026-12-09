@@ -88,6 +88,7 @@ const SHELL = [
   "src/mirror.js",
   "src/note-export.js",
   "src/pdf-export.js",
+  "src/pdf-pages.js",
   "src/print.css",
   "src/print.js",
   "src/settings-tabs.js",

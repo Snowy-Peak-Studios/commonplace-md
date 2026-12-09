@@ -44,6 +44,7 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 | `src/app.js` | Routing, the file tree, the views, saving, drafts, new notes, settings, invite links |
 | `src/help.js` | The Help page's guides: which `docs/` files it shows, their links and headings, and loading them (fetched, or packed in the download) |
 | `src/print.js`, `src/print.css` | A light print/PDF copy of the rendered note, with expanded folds and no app controls |
+| `src/pdf-export.js`, `src/pdf-pages.js` | Export as PDF: the copy drawn locally and cut into A4 pages, with every page cut moved between lines first |
 | `src/inbox-overview.js`, `src/inbox-overview-view.js` | Optional selected-source overview: strict bindings, source-scoped rows, lazy view and private setup |
 | `src/github.js` | The GitHub REST and GraphQL calls |
 | `src/local.js` | Local vaults: the same calls for a folder on the disk or the browser's storage, and a zip of a vault |
