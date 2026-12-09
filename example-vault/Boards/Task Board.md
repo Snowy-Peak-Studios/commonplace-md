@@ -33,6 +33,14 @@ swimlanes: area
 limits: In Progress 5, Testing 3
 ```
 
+## Due soon
+
+Open tasks that are overdue or due today, from their `due` dates. Add `days: 3` to also list the next three days. It only reads, and sends no notifications.
+
+```date-reminders
+days: 3
+```
+
 ## AI work history
 
 This chart uses fictional AI-only `work_time` minutes from completed tasks. An unfinished task with the same Area and Type shows its historical average beside its fields; [[Try the app on a phone]] has one matching sample. It never measures people or changes a manual estimate.

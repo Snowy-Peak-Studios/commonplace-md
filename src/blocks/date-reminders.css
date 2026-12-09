@@ -1,0 +1,23 @@
+/* The ```date-reminders block: open tasks due today or overdue. Its rows use the task lists' .st-list look. */
+
+.date-reminders { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raise); }
+.date-reminders-block .bad { color: var(--danger); }
+.dr-group { margin-top: 10px; }
+.preview .dr-label { margin: 0 0 2px; font-size: 13px; font-weight: 650; color: var(--text-2); }
+.dr-overdue .dr-label, .dr-overdue .dr-due { color: var(--warn); }
+.date-reminders .st-list li { flex-wrap: wrap; row-gap: 2px; }
+/* The ID stays whole ("T-7", not "T-" and "7") when a long name wraps. */
+.date-reminders .st-id { white-space: nowrap; }
+.date-reminders .st-list a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.dr-meta { margin-left: auto; text-align: right; font-size: 13px; color: var(--text-2); }
+.dr-due { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 600px) {
+  .dr-meta { margin-left: 0; flex-basis: 100%; text-align: left; }
+}
+
+/* On touch screens the whole row opens the task, so the tap target is the row's height; the focus ring stays on the link. */
+@media (pointer: coarse) {
+  .date-reminders .st-list li { position: relative; }
+  .date-reminders .st-list a::after { content: ""; position: absolute; inset: 0; }
+}

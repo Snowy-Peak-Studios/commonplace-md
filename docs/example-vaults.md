@@ -36,7 +36,7 @@ example-vault/
 ├── Home.md                      start page: links, a table, a callout, an embedded section, the top tasks, a Mermaid diagram, an image
 ├── Guide.md                     the navigation box, wikilinks with headings and aliases, embeds, callouts, checkboxes, folding lists, diagrams
 ├── Boards/                      the board, one page per view, each short to open
-│   ├── Task Board.md            current goals, the tasks' base embedded with ![[Tasks.base]], the cards, the sprints, and an optional Areas table
+│   ├── Task Board.md            current goals, the tasks' base embedded with ![[Tasks.base]], the cards, the due-date reminders, the sprints, and an optional Areas table
 │   ├── Backlog.md               every open task, in a base with its own filters
 │   ├── Delivery plan.md         what lands in which sprint, one row per epic
 │   ├── Sprint burndown.md       one sprint's open work, day by day

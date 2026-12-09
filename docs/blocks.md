@@ -24,6 +24,7 @@ In **Edit**, **Insert** in the editing row beside the formatting controls, lists
 | [sprint](#sprint) | A sprint's progress and tasks |
 | [board](#board) | Task cards in status columns |
 | [delivery-plan](#delivery-plan) | Tasks on a timeline of sprints, one row per epic or area |
+| [date-reminders](#date-reminders) | Open tasks due today or overdue, from their due dates |
 | [ai-work-time](#ai-work-time) | Recorded AI work time grouped as a chart |
 | [base](#base) | Tables with filters, formulas and views |
 | [rating](#rating) | The note's 0 to 5 stars, to press |
@@ -344,6 +345,22 @@ group: area-type
 ```
 
 The only supported setting is `group`: `area-type` (default), `area` or `type`. Tasks need the corresponding grouping properties and valid AI time records. The block uses the project's task settings and stays inert in embedded pages.
+
+## date-reminders
+
+Lists the open tasks that are overdue or due today, from each task's due date. Overdue tasks come first, oldest first, then the tasks due today. Each row links to the task, with its ID, name, due date and status.
+
+```date-reminders
+days: 3
+```
+
+| Option | Values and default |
+| --- | --- |
+| `days` | Also lists the tasks due in the next N days, soonest first. A whole number from 0 to 30. Default: 0 (only overdue and due today). |
+
+Tasks that are finished (Done, Cancelled, or the last status in Task fields) and epics are left out, and so are tasks with no due date or due later. The block follows the project's Task fields, so a renamed due date property, another tasks folder and your own statuses all work. Turn on the due date in **Set up task fields** first. "Today" is the device's own day.
+
+The block only reads: it changes no task. It works inside the app only and sends no notifications to your device, so it reminds you when you open the note. Put it directly in a note, outside embeds.
 
 ## rating
 
