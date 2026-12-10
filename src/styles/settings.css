@@ -160,6 +160,25 @@
 .font-sample.preview { padding-top: 10px; font-size: 16px; line-height: 1.6; }
 .font-sample.preview p { margin: 0; }
 .font-sample-edit { white-space: pre-wrap; overflow-wrap: break-word; font-size: 15px; line-height: 1.7; }
+/* Settings › Look › Code colours: the choice, and a sample in the colours chosen (like a code block in a note). */
+.code-colours-pick { max-width: 280px; }
+.code-sample {
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--code-box-bg, var(--code-bg));
+  color: var(--code-box-text, var(--text));
+  font: 13.5px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.code-sample .code-keyword { color: var(--code-keyword, var(--syn-keyword)); }
+.code-sample .code-string { color: var(--code-string, var(--syn-string)); }
+.code-sample .code-number { color: var(--code-number, var(--syn-number)); }
+.code-sample .code-comment { color: var(--code-comment, var(--syn-comment)); font-style: italic; }
+.code-sample .code-property { color: var(--code-property, var(--syn-property)); }
+.code-sample .code-type { color: var(--code-type, var(--syn-type)); }
+.code-sample .code-function { color: var(--code-function, var(--syn-function)); }
 @media (max-width: 640px) { .welcome-choices { grid-template-columns: 1fr; } }
 
 .task-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; font-size: 13px; }

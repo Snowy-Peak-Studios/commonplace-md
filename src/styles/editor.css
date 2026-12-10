@@ -11,6 +11,29 @@
 .cm-content { padding: 10px 0 40vh !important; }
 .cm-line { padding: 0 2px !important; }
 .cm-wikilink { color: var(--link); }
+/* A code file wears this device's code colours (Settings › Look › Code colours): a scheme other than the app's own puts
+   class code-scheme and its --code-* colours on <html> (src/code-colours.js), and its own box behind the code. */
+html.code-scheme .doc.code-file .cm-editor {
+  --syn-keyword: var(--code-keyword);
+  --syn-string: var(--code-string);
+  --syn-number: var(--code-number);
+  --syn-comment: var(--code-comment);
+  --syn-property: var(--code-property);
+  --syn-type: var(--code-type);
+  --syn-function: var(--code-function);
+  --syn-meta: var(--code-meta);
+  --syn-invalid: var(--code-invalid);
+  --syn-link: var(--code-link);
+  --syn-mono: var(--code-box-text);
+  border-radius: var(--radius);
+  background-color: var(--code-box-bg);
+  color: var(--code-box-text);
+}
+html.code-scheme .doc.code-file .cm-line { padding: 0 14px !important; }
+html.code-scheme .doc.code-file .cm-content { caret-color: var(--code-box-text); }
+html.code-scheme .doc.code-file :is(.cm-cursor, .cm-dropCursor) { border-left-color: var(--code-box-text); }
+html.code-scheme .doc.code-file .cm-searchMatch { outline-color: var(--code-link); }
+html.code-scheme .doc.code-file .cm-activeLine { background-color: color-mix(in srgb, var(--code-box-text) 7%, transparent); }
 .cm-missing { color: var(--danger); text-decoration: underline wavy var(--danger); text-underline-offset: 3px; }
 .cm-nav {
   display: flex;

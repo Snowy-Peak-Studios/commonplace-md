@@ -1159,6 +1159,30 @@ await page.setViewport({ width: 1280, height: 860 });
 await page.reload({ waitUntil: "networkidle0" });
 await shot("8b-settings-desktop");
 
+// 8b2. Code colours (Settings › Look): Monokai colours a code file and a note's code block at once; the app's own takes them off.
+await page.goto(BASE + "#/settings?tab=look", { waitUntil: "networkidle0" });
+await page.waitForSelector("#code-colours");
+await page.select("#code-colours", "monokai");
+check(await page.evaluate(() => document.documentElement.dataset.codeColours === "monokai" && localStorage.getItem("commonplace:codeColours") === '"monokai"'
+  && getComputedStyle(document.querySelector(".code-sample .code-keyword")).color === "rgb(250, 79, 141)"),
+  "picking Monokai in Settings › Look › Code colours colours the sample and is kept on this device");
+await shot("8b2-code-colours-monokai");
+await page.goto(at("Data/settings.json"), { waitUntil: "networkidle0" });
+await page.waitForSelector(".doc.code-file .cm-content");
+check(await page.evaluate(() => getComputedStyle(document.querySelector(".doc.code-file .cm-editor")).backgroundColor === "rgb(39, 40, 34)"
+  && [...document.querySelectorAll(".cm-content span")].some((s) => getComputedStyle(s).color === "rgb(253, 151, 31)")),
+  "a code file shows Monokai's background and its colour for names");
+await page.goto(at("How To/Markdown and blocks.md"), { waitUntil: "networkidle0" });
+check(await until(() => getComputedStyle(document.querySelector(".preview pre") || document.body).backgroundColor === "rgb(39, 40, 34)"),
+  "a note's code block shows Monokai's background");
+await page.goto(BASE + "#/settings?tab=look", { waitUntil: "networkidle0" });
+await page.waitForSelector("#code-colours");
+await page.select("#code-colours", "app");
+check(await page.evaluate(() => !document.documentElement.classList.contains("code-scheme") && !document.documentElement.style.getPropertyValue("--code-box-bg")
+  && getComputedStyle(document.querySelector(".code-sample")).backgroundColor !== "rgb(39, 40, 34)"),
+  "the app's own takes the scheme's colours off again");
+await page.goto(BASE + "#/settings?tab=vaults", { waitUntil: "networkidle0" });
+
 // 8c. Task fields: a repo with no task setup opens with a new project's fields; saving writes them to its .commonplace.json.
 await page.$eval(".repo-card summary", (el) => el.click());
 await page.evaluate(() => [...document.querySelectorAll(".repo-card[open] button")].find((b) => /Task fields/.test(b.textContent)).click());

@@ -70,6 +70,7 @@ const SHELL = [
   "src/blocks/task-boxes.js",
   "src/blocks/top-tasks.css",
   "src/blocks/top-tasks.js",
+  "src/code-colours.js",
   "src/csv.js",
   "src/editor.js",
   "src/fonts.js",

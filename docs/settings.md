@@ -7,7 +7,7 @@ Settings is in five tabs, one shown at a time:
 | Tab | What's in it |
 | --- | --- |
 | **Vaults** | The notes repos and the vaults on this device: add one, look for vaults, each repo's fields, Task fields, sharing |
-| **Look** | How notes look on this device: [note width](#note-width), [line length](#line-length), [Edit and Read side by side](#edit-and-read-side-by-side), [fonts](#fonts) |
+| **Look** | How notes look on this device: [note width](#note-width), [line length](#line-length), [Edit and Read side by side](#edit-and-read-side-by-side), [fonts](#fonts), [code colours](#code-colours) |
 | **GitHub** | This device's token, and tokens for other owners |
 | **This device** | The inbox overview, saves waiting to upload, the copies of the vaults, unsaved drafts, the app version |
 | **About** | Support Commonplace.md |
@@ -66,6 +66,18 @@ Headings line up by their own line, and a long line that wraps lines up by its f
 | A font on this device… | Any font installed on the device, typed by its name (common ones are offered as you type). The app's default stays behind it, so a font that's missing, or missing letters, falls back safely. Settings says whether the font was found. |
 
 The choice is kept in this browser's storage, so each device has its own, and it's not in invite links or .commonplace.json. It changes only how notes look on this device: the note's text is never changed. The rest of the app (the file list, the bars, Settings) keeps its own font.
+
+### Code colours
+
+**Settings › Look › Code colours** sets the colours code is shown in: code blocks in a note's reading view, and code files (`.js`, `.py`, `.json` and other text files with colours) in the editor. Pick one from the list, by mouse, touch or keyboard; the page changes at once, and a sample under the list shows the colours.
+
+| Choice | What it looks like |
+|---|---|
+| The app's own (the default) | The app's own colours, light or dark with the page |
+| Monokai, Dracula, One Dark, GitHub Dark, Solarized Dark | A dark code box with that scheme's colours, on a light page too |
+| Solarized Light, GitHub Light | A light code box with that scheme's colours, on a dark page too |
+
+Each scheme brings its own background, so its colours always read well. A few of a scheme's colours are a little lighter or darker than in a code editor, so that all of them stand out from the background enough (at least 4.5:1). A note's reading view shows the code in the scheme's background and text colour; the editor colours each part of a code file (keywords, text in quotes, numbers, comments and names). A printed note or a PDF keeps the app's own light code colours. The choice is kept in this browser's storage, so each device has its own; the notes don't change.
 
 
 ### Task fields

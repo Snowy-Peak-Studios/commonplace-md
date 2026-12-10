@@ -39,6 +39,7 @@ import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
 import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength } from "./fonts.js";
+import { CODE_COLOURS, codeColoursId, applyCodeColours as putCodeColours } from "./code-colours.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 import { SETTINGS_TABS, settingsTab, tabForKey } from "./settings-tabs.js";
 import { HELP_TOPICS, SOURCE_URL, helpFile, helpTopic, helpHref, helpLink, helpAsset, helpSlug, helpMarkdown, loadHelp } from "./help.js";
@@ -91,6 +92,14 @@ function applyFonts(prefs = fontPrefs()) {
   root.setProperty("--read-font", fontStack(prefs.read));
   root.setProperty("--edit-font", fontStack(prefs.edit));
   app.file?.editor?.requestMeasure?.();
+}
+
+// ---- the colours code is shown in on this device (Settings › Look › Code colours) ----
+
+const codeColours = () => codeColoursId(store.get("codeColours", "app"));
+/** Puts this device's code colours on the page (src/code-colours.js; preview.css and editor.css use them). */
+function applyCodeColours(id = codeColours()) {
+  putCodeColours(document.documentElement, id);
 }
 
 // ---- how wide a note is on this device (Settings › Look › Note width) ----
@@ -1054,7 +1063,8 @@ function fileView(repo, path, sha, kind) {
 
 function renderFile() {
   const f = app.file;
-  const view = h("div", { class: `doc kind-${f.kind}` });
+  // A code file (a text file with colours) wears this device's code colours in the editor (editor.css).
+  const view = h("div", { class: `doc kind-${f.kind}${f.kind === "text" && hasLanguage(f.path) ? " code-file" : ""}` });
   f.dom = {
     view,
     banners: h("div", { class: "banners" }),
@@ -2901,6 +2911,33 @@ function fontSettings() {
     h("small", { class: "hint" }, "Kept on this device only. Your notes don't change: only how they look here."));
 }
 
+/** A sample of code in every colour, shown under the choice, in the colours chosen. */
+const CODE_SAMPLE = [
+  [["comment", "// The tasks that are done"]],
+  [["keyword", "const"], " ", ["function", "done"], " = (tasks: ", ["type", "Task"], "[]) =>"],
+  ["  tasks.", ["function", "filter"], "((t) => t.", ["property", "status"], " === ", ["string", '"Done"'], ");"],
+  [["keyword", "if"], " (", ["function", "done"], "(list).", ["property", "length"], " > ", ["number", "10"], ") ", ["function", "archive"], "();"],
+];
+
+/** Which colours code is shown in: the app's own, or a scheme known from code editors, with a sample. */
+function codeColourSettings() {
+  const now = codeColours();
+  const option = (s) => h("option", { value: s.id, selected: s.id === now }, s.label);
+  const select = h("select", { class: "input code-colours-pick", id: "code-colours" },
+    option(CODE_COLOURS[0]),
+    h("optgroup", { label: "Dark code box" }, ...CODE_COLOURS.filter((s) => s.dark).map(option)),
+    h("optgroup", { label: "Light code box" }, ...CODE_COLOURS.filter((s) => s.colours && !s.dark).map(option)));
+  const sample = h("pre", { class: "code-sample", "aria-hidden": "true" },
+    ...CODE_SAMPLE.flatMap((line, i) => [i ? "\n" : "",
+      ...line.map((part) => (typeof part === "string" ? part : h("span", { class: `code-${part[0]}` }, part[1])))]));
+  select.addEventListener("change", () => {
+    if (!store.set("codeColours", select.value)) { toast("Can't keep this setting in this browser.", "error"); return; }
+    applyCodeColours(select.value);
+  });
+  return h("div", { class: "field code-colours-setting" }, h("span", {}, h("label", { for: "code-colours" }, "Code colours")), select, sample,
+    h("small", { class: "hint" }, "For code blocks in notes and for code files in the editor. The app's own colours follow light and dark; any other choice brings its own background. Kept on this device only."));
+}
+
 /** Whole width or the middle column, for every note, text file and base file on this device. */
 function noteWidthSettings() {
   const CHOICES = [["full", "Whole width"], ["column", "Middle column"]];
@@ -3039,6 +3076,7 @@ async function openOverviewSetup() {
 window.addEventListener("storage", (event) => {
   if (event.key === "commonplace:fonts") applyFonts();
   if (event.key === "commonplace:noteWidth") applyNoteWidth();
+  if (event.key === "commonplace:codeColours") applyCodeColours();
   if (event.key === "commonplace:lineLength") applyLineLength();
   if (event.key === "commonplace:alignViews") alignLater();
   if (["commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) { app.token = store.get("token", ""); gh = client(app.token, tokenMap()); }
@@ -6435,7 +6473,8 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     noteWidthSettings(),
     lineLengthSettings(),
     alignSettings(),
-    fontSettings());
+    fontSettings(),
+    codeColourSettings());
   const about = h("section", { class: "card" },
     h("h2", {}, "Support Commonplace.md"),
     h("a", { class: "btn", href: "https://ko-fi.com/jansnieg", target: "_blank", rel: "noopener noreferrer" }, "Support on Ko-fi"));
@@ -6662,6 +6701,7 @@ function start() {
   applyFonts();
   applyNoteWidth();
   applyLineLength();
+  applyCodeColours();
   fillIcons(document.body);
   renderWho();
   renderRepoPicker();

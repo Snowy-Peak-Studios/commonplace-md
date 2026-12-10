@@ -151,10 +151,11 @@ const highlight = HighlightStyle.define([
   { tag: t.heading3, fontSize: "1.1em", fontWeight: "700" },
   { tag: [t.heading4, t.heading5, t.heading6], fontWeight: "700" },
   { tag: t.strikethrough, textDecoration: "line-through" },
-  { tag: [t.link, t.url], color: "var(--accent)" },
-  { tag: t.monospace, fontFamily: "var(--mono)", color: "var(--code)" },
-  { tag: [t.processingInstruction, t.meta, t.quote], color: "var(--muted)" },
-  { tag: t.list, color: "var(--accent)" },
+  // A colour with a --syn-<kind> before the page's own one takes the code colours in a code file (editor.css, code-scheme).
+  { tag: [t.link, t.url], color: "var(--syn-link, var(--accent))" },
+  { tag: t.monospace, fontFamily: "var(--mono)", color: "var(--syn-mono, var(--code))" },
+  { tag: [t.processingInstruction, t.meta, t.quote], color: "var(--syn-meta, var(--muted))" },
+  { tag: t.list, color: "var(--syn-link, var(--accent))" },
   // Code and other text files
   { tag: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword, t.modifier, t.self, t.tagName], color: "var(--syn-keyword)" },
   { tag: [t.string, t.special(t.string), t.regexp, t.character], color: "var(--syn-string)" },
@@ -164,7 +165,7 @@ const highlight = HighlightStyle.define([
   { tag: [t.typeName, t.className, t.namespace, t.standard(t.tagName)], color: "var(--syn-type)" },
   { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: "var(--syn-function)" },
   { tag: [t.inserted], color: "var(--syn-string)" },
-  { tag: [t.deleted, t.invalid], color: "var(--danger)" },
+  { tag: [t.deleted, t.invalid], color: "var(--syn-invalid, var(--danger))" },
 ]);
 
 // The older, simpler language modes, each made into a language once, the first time it's needed.
