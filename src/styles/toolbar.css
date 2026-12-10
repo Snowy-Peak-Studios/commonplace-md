@@ -63,9 +63,12 @@
 .nudge[hidden] { display: none; }
 .nudge > span { display: inline-flex; align-items: center; gap: 7px; }
 .nudge .icon { width: 16px; height: 16px; color: var(--accent); }
-/* a local vault: only on this device */
-.local-note { background: var(--bg-soft); }
-.local-note > span { text-align: center; }
+/* a local vault: only on this device. One slim line on a computer, its button beside the words; a long line wraps
+   beside the button, not under it. */
+.local-note { padding: 4px 12px; background: var(--bg-soft); }
+.local-note:has(> .local-download) { flex-wrap: nowrap; }
+.local-note > span { min-width: 0; }
+.local-note > .btn { flex: none; }
 .choices { display: grid; gap: 4px; }
 .choices .check-line { margin-bottom: 4px; }
 

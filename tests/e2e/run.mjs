@@ -265,7 +265,7 @@ await page.click("#inbox-btn");
 await page.waitForFunction(() => location.hash.includes("Inbox.md") && document.querySelector(".preview h2"));
 check(hashPath(page.url()) === `/${ID}/Notes/Inbox.md`, "the Inbox button opens Notes/Inbox.md: " + hashPath(page.url()));
 const inbox = await page.evaluate(() => ({
-  props: document.querySelector(".props")?.innerText,
+  props: document.querySelector(".props")?.textContent, // the inbox opens with its Properties folded, so innerText misses them
   missing: document.querySelectorAll(".preview a.wikilink.missing").length,
 }));
 check(inbox.props?.includes("owner") && inbox.props.includes("github"), "Inbox shows its properties");

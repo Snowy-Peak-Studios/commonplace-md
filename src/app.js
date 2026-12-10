@@ -3674,14 +3674,21 @@ function fillFolds(root, repo, fromPath) {
   for (const row of blockRows) {
     if (quiet.has(row.block)) continue;
     if (row.block.tagName === "DETAILS" && !folds.has(row.key) && !folds.has(`open:${row.key}`) && !row.block.open) folds.add(row.key);
-    const count = [...row.block.children].length;
+    const callout = row.block.matches(".callout");
+    // A folded callout keeps its title, so what it hides is what's in its body.
+    const count = [...((callout && row.block.querySelector(":scope > .callout-body")) || row.block).children].length;
+    // A callout with a title alone has nothing to fold.
+    if (callout && !count) continue;
     row.block.classList.add("has-fold", "fold-block");
-    const button = buttonFor(row.key, "block", count, (folded) => {
+    const button = buttonFor(row.key, callout ? "callout" : "block", count, (folded) => {
       row.block.classList.toggle("folded", folded);
       if (row.block.tagName === "DETAILS") row.block.open = !folded;
     });
-    if (row.block.tagName === "DETAILS" && row.block.querySelector(":scope > summary")) row.block.querySelector(":scope > summary").after(button);
-    else row.block.prepend(button);
+    // A callout's arrow starts its title line, so the callout doesn't open with an empty line. A folding callout
+    // (`[!tip]-`) has its own arrow on its title, the summary, so it gets no second one.
+    const summary = row.block.tagName === "DETAILS" && row.block.querySelector(":scope > summary");
+    if (summary) { if (!callout) summary.after(button); }
+    else ((callout && row.block.querySelector(":scope > .callout-title")) || row.block).prepend(button);
     if (row.block.tagName === "DETAILS") {
       button.showFoldState(folds.has(row.key));
       row.block.addEventListener("toggle", () => {
@@ -5719,15 +5726,20 @@ function renderLocalNote() {
     h("button", { class: "btn small", onclick: async () => { await upload(); reloadFromGitHub(); } }, icon("reload"), "Try again"));
   }
   const browser = r.local === "browser";
+  // On a phone the button is its icon alone (phone.css), so the words keep the room; its name stays for screen readers.
+  const download = h("button", { class: "btn small local-download", "aria-label": "Download a copy", title: "Download a copy", onclick: () => downloadCopy(r) },
+    icon("download"), h("span", { class: "label" }, "Download a copy"));
   if (DOWNLOAD) {
     return fill(el, h("span", {}, icon("device"), h("span", {}, h("b", {}, "Trying it out:"),
       " these are example notes. Your changes stay in this browser and never go to GitHub. To keep your own notes, ",
       h("a", { href: SETUP_URL, target: "_blank", rel: "noopener noreferrer" }, "set it up with GitHub"), ".")),
-    browser ? h("button", { class: "btn small", onclick: () => downloadCopy(r) }, icon("download"), "Download a copy") : null);
+    browser ? download : null);
   }
-  fill(el, h("span", {}, icon("device"), h("span", {}, h("b", {}, "Only on this device:"), " not on GitHub, not on your other devices.",
-    browser ? " Kept in this browser, so it's lost if the browser's data is cleared." : "")),
-  browser ? h("button", { class: "btn small", onclick: () => downloadCopy(r) }, icon("download"), "Download a copy") : null);
+  // One short line on a computer: where the notes are, and (kept in the browser) the risk and the way to keep a copy.
+  fill(el, h("span", {}, icon("device"), browser
+    ? h("span", {}, h("b", {}, "Only in this browser:"), " not on GitHub, and lost if the browser's data is cleared.")
+    : h("span", {}, h("b", {}, "Only on this device:"), " not on GitHub, not on your other devices.")),
+  browser ? download : null);
 }
 
 const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);

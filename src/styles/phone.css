@@ -44,6 +44,10 @@
   .settings-tab { padding: 9px 12px; }
   .repo-fields { grid-template-columns: 1fr; }
   .modal-foot .btn { flex: 1; }
+  /* The only-on-this-device line: its words beside a Download a copy button that is its icon alone, big enough to tap. */
+  .local-note { padding: 4px 6px 4px 12px; font-size: 13px; }
+  .local-note > .local-download { width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .local-note > .local-download .label { display: none; }
 }
 @media (max-width: 380px) {
   .save:disabled { display: none; }

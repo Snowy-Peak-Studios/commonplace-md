@@ -106,8 +106,11 @@
 .preview .fold-count { margin-left: 0.25em; font-size: 0.72em; font-weight: 500; white-space: nowrap; }
 .preview :is(h1, h2, h3, h4, h5, h6).has-fold { scroll-margin-top: 1rem; }
 .preview .heading-fold-hidden { display: none !important; }
-/* A folded block (src/app.js marks each with .fold-block): only its fold button, or its summary, stays. */
-.preview .fold-block.folded > :not(.fold-part):not(summary) { display: none !important; }
+/* A folded block (src/app.js marks each with .fold-block): only its fold button, its summary or a callout's title stays. */
+.preview .fold-block.folded > :not(.fold-part):not(summary):not(.callout-title) { display: none !important; }
+/* A callout's arrow starts its title line; folded, the title stays and its body goes. */
+.preview .callout-title > .fold-part { flex: none; margin: -2px -2px -2px -6px; }
+.preview .callout.folded > .callout-title > .fold-part .icon { transform: none; }
 .preview :is(h1, h2, h3, h4, h5, h6).folded > :not(.fold-part) { display: none; }
 .preview .has-fold > .fold-part { flex: none; }
 .preview :is(h1, h2, h3, h4, h5, h6) > .fold-part { font-size: 0.7em; vertical-align: middle; }
@@ -178,10 +181,8 @@
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
   cursor: pointer;
   padding: 2px 0;
 }

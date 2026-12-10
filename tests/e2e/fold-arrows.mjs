@@ -12,7 +12,7 @@ const json=(data,status=200)=>({status,contentType:"application/json",headers:{"
 const docs={
   ".commonplace.json":JSON.stringify({tasks:{folder:"Tasks",fields:{type:{on:true},part_of:{on:true}}}}),
   "Tasks/Pack the bags.md":"---\nid: X-1\nstatus: To Do\ntype: Story\n---\n\n# Pack the bags\n\n```subtasks\n```\n\n```description\nWarm clothes, a map and a torch.\n\nCheck the weather first.\n```\n\n```acceptance-criteria\n- [ ] The bags are packed\n- [ ] Nothing is left behind\n```\n\n```comments\n```\n",
-  "Home.md":"# Home\n\nA short note to start.\n\n## Only code\n\n```\nlet alone = true;\n```\n\n## Code and text\n\nSome words before the code.\n\n```\nlet together = true;\n```\n\n## A list\n\n- Fruit\n  - Apples\n  - Pears\n- Bread\n\n> [!note] A callout\n> It folds on its own.\n",
+  "Home.md":"# Home\n\nA short note to start.\n\n## Only code\n\n```\nlet alone = true;\n```\n\n## Code and text\n\nSome words before the code.\n\n```\nlet together = true;\n```\n\n## A list\n\n- Fruit\n  - Apples\n  - Pears\n- Bread\n\n> [!note] A callout\n> It folds on its own.\n\n> [!tip]- A folding callout\n> Its title opens it.\n",
 };
 const context=await browser.createBrowserContext(),page=await context.newPage();await page.setBypassServiceWorker(true);
 const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setRequestInterception(true);
@@ -71,6 +71,19 @@ try{
   assert.ok(a.some(x=>x.on==='list'),'a list item with subpoints keeps its arrow');
   assert.ok(a.some(x=>x.on.startsWith('block:')&&x.on.includes('callout')),'a callout beside other parts keeps its arrow');
   for(const h of ['Home','Only code','Code and text','A list'])assert.ok(a.some(x=>x.on==='heading:'+h),`${h} has its arrow`);
+  // A callout's arrow starts its title line (no empty line above the title); folded, the title stays.
+  const callout=()=>page.$eval('.preview .note-body > div.callout',c=>{const t=c.querySelector(':scope > .callout-title'),b=t.querySelector(':scope > .fold'),tr=t.getBoundingClientRect(),br=b.getBoundingClientRect();
+    return{own:c.querySelectorAll(':scope > .fold').length,sameLine:br.top<tr.bottom&&br.bottom>tr.top,top:Math.round(tr.top-c.getBoundingClientRect().top),label:b.getAttribute('aria-label'),title:t.offsetHeight>0,body:c.querySelector(':scope > .callout-body').offsetHeight>0};});
+  let c=await callout();
+  assert.deepEqual({own:c.own,sameLine:c.sameLine,label:c.label,title:c.title,body:c.body},{own:0,sameLine:true,label:'Fold callout (1 item)',title:true,body:true},'the callout arrow is on its title line: '+JSON.stringify(c));
+  assert.ok(c.top<=16,'nothing above the callout title but the padding: '+c.top);
+  await page.focus('.preview .note-body > div.callout > .callout-title > .fold');await page.keyboard.press('Enter');
+  c=await callout();assert.ok(c.title&&!c.body&&c.label==='Show callout (1 item hidden)','Enter folds the callout to its title: '+JSON.stringify(c));
+  await page.keyboard.press('Space');c=await callout();assert.ok(c.title&&c.body,'Space shows it again');
+  assert.equal(await page.$$eval('.preview .note-body > details.callout .fold',e=>e.length),0,'a folding callout has only its own arrow, on its title');
+  await page.$eval('.preview .note-body > details.callout',d=>{d.open=true;});
+  assert.equal(await page.$$eval('.preview .note-body > details.callout .fold',e=>e.length),0,'and none appears when it opens');
+  console.log('PASS a callout\'s arrow is on its title line and folds it by keyboard; a folding callout has no second arrow');
   await page.click('.preview .note-body > h2:nth-of-type(1) > .fold');
   assert.equal(await page.$eval('.preview .note-body > pre',p=>getComputedStyle(p).display),'none','folding Only code hides its code');
   await page.screenshot({path:`${OUT}/fold-arrows-note.png`});
