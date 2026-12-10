@@ -126,6 +126,10 @@ The box at the top of this page, between `%% nav: ... %%` and `%% /nav %%`, is m
 
 Use Back and Forward in the top bar to retrace the pages you opened. Forward is disabled at the newest page; opening a new page after going back starts a new path. Up opens the parent page. The buttons work with Tab and Enter on a keyboard and by touch on a phone.
 
+## Exporting a note
+
+Try **More (⋯) > Export** on this page. Choose **Plain text (.txt)** or **Markdown (.md)** for its full source, including properties, Markdown and image links, or **PDF (.pdf)** for a locally rendered, expanded light-theme copy. Unsaved edits are included. Exporting, cancelling or an error leaves the original note, draft and folds unchanged. PDF pages are images; their text cannot be selected or searched.
+
 ## Pausing and resuming work
 
 Use **Pause** in a task's fields to put a task aside, in any state but Testing and Done: a To Do task, a claimed one, In Progress or Blocked work, or an epic. One save sets Paused, a UTC start time (`paused_since`) and the state it left (`paused_from`); the assignee stays. A paused task leaves Tasks for today, active sprint totals and occupied assets, and shows on the folded *Paused* list under the top tasks. **Resume**, there or in the task's fields, works at any time: it puts the task back in the state it left, clears the start and adds the elapsed minutes to `paused_minutes`, in that same save, and active work follows the current-sprint assignment. Pause replaces the older Waiting status: a note that still says Waiting is read as Paused, and Resume returns it to To Do. Pause and Resume work by keyboard or touch. Pausing an epic affects only that epic. If all unfinished direct parts are Paused, the epic and its parts list show a computed Paused label without rewriting part statuses; resume open parts individually. Moving a card into or out of Paused on a board, or picking Paused in the Status menu, saves the same pause fields in that one save.

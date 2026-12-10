@@ -87,3 +87,6 @@ select.input { padding-right: 8px; }
 .combined-text { display: block; width: 100%; min-height: 200px; max-height: 45dvh; padding: 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg); color: var(--text); font: 14px/1.5 var(--mono); overflow: auto; }
 .combined-text .cm-editor { min-height: 180px; }
 @media (max-width: 600px) { .merge-options { grid-template-columns: minmax(0, 1fr); } }
+
+/* Keep the format chooser comfortable to use on touch screens. */
+.export-modal select.input { min-height: 40px; margin: 6px 0 14px; }

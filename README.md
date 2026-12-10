@@ -18,7 +18,7 @@
 
 The name comes from a **commonplace book**: a notebook where you collect ideas, quotes and useful information to return to later. **`.md`** is the file extension for Markdown, the plain-text format used for your notes.
 
-- **Notes that stay yours:** linked pages, pictures, checklists, diagrams and tables, with tags and 0 to 5 stars to find the best ones. More > Save a copy makes an independent Markdown or plain-text copy without changing the note. More > Export as PDF downloads a local PDF of the full expanded note, including unsaved edits, without changing it.
+- **Notes that stay yours:** linked pages, pictures, checklists, diagrams and tables, with tags and 0 to 5 stars to find the best ones. More > Export opens a chooser for plain text (.txt), Markdown (.md) or PDF (.pdf). Each includes unsaved edits and leaves the original unchanged; PDF downloads the full expanded note, rendered locally.
 - **Write Markdown with less typing:** format selected text with the editor toolbar, or use Insert for larger blocks.
 - **Fold as you read:** headings fold their section, and each block can fold on its own. Your device remembers per note; PDF export includes the full page.
 - **Tasks alongside the context:** boards, subtasks, relations, sprints and fields you choose. A task with a parent has an **Open parent** shortcut beside its Parent task picker.

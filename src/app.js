@@ -714,7 +714,6 @@ function renderHeader() {
   const title = $("#title");
   const writable = canWrite();
   $("#new-btn").hidden = !writable;
-  $("#export-pdf-btn").hidden = f?.kind !== "md";
   $("#export-note-btn").hidden = f?.kind !== "md";
   $("#side-new").hidden = !writable;
   if (f) {
@@ -2450,28 +2449,52 @@ async function exportNote() {
   if (f?.kind !== "md") return;
   const native = typeof globalThis.showSaveFilePicker === "function";
   const format = h("select", { id: "note-copy-format", class: "input" },
-    h("option", { value: "md" }, "Markdown (.md)"), h("option", { value: "txt" }, "Plain text (.txt)"));
+    h("option", { value: "md" }, "Markdown (.md)"), h("option", { value: "txt" }, "Plain text (.txt)"),
+    h("option", { value: "pdf" }, "PDF (.pdf)"));
   const status = h("p", { role: "status", class: "muted" });
-  let button;
-  await modal({ title: "Save a copy", body: [
+  const destination = h("p", { class: "muted" });
+  let button, active = true;
+  const updateDestination = () => {
+    destination.textContent = format.value === "pdf" ? "PDF downloads a formatted, expanded copy. PDF text cannot be selected or searched."
+      : native ? "Choose a name and destination in the next dialog."
+      : "Your browser will download the copy. Its download settings decide where it is saved.";
+  };
+  format.addEventListener("change", updateDestination);
+  updateDestination();
+  await modal({ title: "Export", cls: "export-modal", body: [
     h("p", {}, f.dirty ? "This copy includes your unsaved edits. Your note and its draft stay as they are." : "Your note stays as it is."),
-    h("p", {}, "Both formats contain the complete note source, including Markdown and properties. Images stay as links."),
+    h("p", {}, "Markdown and plain text keep the complete note source, including properties. Images stay as links."),
     h("label", { for: "note-copy-format" }, "File format"), format,
-    h("p", { class: "muted" }, native ? "Choose a name and destination in the next dialog."
-      : "Your browser will download the copy. Its download settings decide where it is saved."), status,
-  ], buttons: [{ label: "Cancel", value: false }, { label: native ? "Choose destination" : "Download copy", kind: "primary", icon: "download", onclick: async () => {
+    destination, status,
+  ], buttons: [{ label: "Cancel", value: false }, { label: "Export", kind: "primary", icon: "download", onclick: async () => {
     if (app.file !== f) { status.textContent = "The open note changed. Close this dialog and try again."; return false; }
     button.disabled = true;
     format.disabled = true;
+    const menuButton = $("#export-note-btn");
+    menuButton.disabled = true;
     try {
+      if (format.value === "pdf") {
+        // Flush unsaved edits into the preview without saving the note or its draft.
+        renderPreview();
+        status.textContent = "Preparing PDF...";
+        const blob = await exportPdf({ preview: f.dom.preview, title: shownName(f.path), isCurrent: () => active && app.file === f, drawDiagram: src => diagramSvg(src, "pdf") });
+        if (!active || app.file !== f) return false;
+        await saveNoteCopy({ name: shownName(f.path) + ".pdf", blob }, { picker: null });
+        toast("PDF download started. Your note is unchanged.", "ok");
+        return true;
+      }
       // This call reaches the native picker before awaiting anything, preserving the click's user activation.
       const result = await saveNoteCopy(noteCopy(f.path, f.text, format.value));
       if (result === "cancelled") { status.textContent = "Cancelled. Your note and draft are unchanged."; return false; }
       toast(result === "saved" ? "Copy saved. Your note is unchanged." : "Copy download started. Your note is unchanged.", "ok");
       return true;
     } catch (error) { status.textContent = "Copy not saved: " + error.message; return false; }
-    finally { button.disabled = false; format.disabled = false; }
-  } }], onOpen: ({ buttons }) => { button = buttons[1]; format.focus(); } });
+    finally { button.disabled = false; format.disabled = false; menuButton.disabled = false; }
+  } }], onOpen: ({ dlg, buttons }) => {
+    button = buttons[1];
+    dlg.addEventListener("close", () => { active = false; });
+    format.focus();
+  } });
 }
 
 // ---- the top tasks to start: in a ```top-tasks block, on an inbox or any other page ----
@@ -6690,22 +6713,6 @@ function start() {
   versionBtn.addEventListener("click", () => { closeMenu(); switchVersion(!DEV_BUILD); });
   versionBtn.hidden = DOWNLOAD;
   $("#export-note-btn").addEventListener("click", () => { closeMenu(); exportNote(); });
-  $("#export-pdf-btn").addEventListener("click", async () => {
-    closeMenu();
-    const f = app.file;
-    if (f?.kind !== "md" || !f.dom?.preview) return;
-    const button = $("#export-pdf-btn");
-    button.disabled = true;
-    try {
-      // Flush the current editor into the preview; no save or remote write is needed.
-      renderPreview();
-      toast("Preparing PDF...", "info", 15000);
-      const blob = await exportPdf({ preview: f.dom.preview, title: shownName(f.path), isCurrent: () => app.file === f, drawDiagram: src => diagramSvg(src, "pdf") });
-      await saveNoteCopy({ name: shownName(f.path) + ".pdf", blob }, { picker: null });
-      toast("PDF download started. Your note is unchanged.", "ok");
-    } catch (error) { toast(error.message, "error"); }
-    finally { button.disabled = false; }
-  });
   addEventListener("beforeprint", () => {
     const f = app.file;
     if (document.getElementById("print-note") || f?.kind !== "md" || !f.dom?.preview) return;
