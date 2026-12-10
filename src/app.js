@@ -17,7 +17,7 @@ import {
   taskAssets, assetConflicts, boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList,
   relationFields, taskRelations, blockedTasks, hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY,
   localOnlyLinks, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, addComment, commentReply,
-  blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage,
+  blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, mentionTaskIds, pickSprint, NOTE_SECTIONS, fenceLanguage,
   withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview,
   sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen,
   keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
@@ -2858,6 +2858,17 @@ function loadMentions(repo, login) {
   return mentionLoads.get(key);
 }
 
+/** `loadMentions`, each mention on a task note with its task's ID (`mentionTaskIds`), for the Needs attention rows. */
+async function loadMentionsWithIds(repo, login) {
+  const tasks = loadTaskSetup(repo).then(async (setup) => {
+    const entry = taskNotes(repo, setup);
+    await entry.load;
+    return entry.notes ?? [];
+  }).catch(() => []);
+  const [loaded, notes] = await Promise.all([loadMentions(repo, login), tasks]);
+  return { ...loaded, found: mentionTaskIds(loaded.found, notes) };
+}
+
 /** Apply a change from an inline note control and keep the reader's place. */
 function applyPreviewEdit(f, next) {
   if (app.file !== f || next === f.text) return false;
@@ -3322,7 +3333,8 @@ const ATTENTION_TITLES = { both: ["Needs your attention", "info"], questions: ["
  * What waits on someone, as one box or one of its halves (`show`): the questions waiting on `owner` (tasks with
  * a `question` property they asked for, review or whose agent has them), waiting for an answer first, then
  * answered; then the places that mention `@login`, newest first. Each row says which it is and links to the
- * task, or to the heading the mention is under. The head says whose, and what's missing from the block.
+ * task, or to the heading the mention is under; a row about a task shows its ID first. The head says whose,
+ * and what's missing from the block.
  * A mention with a reply right under it is left out (the head counts them); one marked **Seen** folds under
  * *Seen*. The seen list is the `seen_mentions` property of `note`, the open note the box is in.
  */
@@ -3363,14 +3375,15 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
     h("a", { href: hrefFor(repo, task.path), class: "suggest-name" }, task.id ? h("span", { class: "muted" }, task.id + " ") : null, shownName(task.path)),
     !seen && canMark ? h("button", { class: "btn small ghost attention-seen-btn", type: "button", title: "Mark assignment as seen", onclick: () => markSeen([], [task]) }, icon("check"), "Seen") : null);
   const mentionRow = (m, seen = false) => h("li", {}, show.length > 1 ? kind("mention") : null,
-    h("a", { href: hrefFor(repo, m.path, m.heading || null), class: "suggest-name" }, shownName(m.path), m.heading ? h("span", { class: "muted" }, ` › ${m.heading}`) : null),
+    h("a", { href: hrefFor(repo, m.path, m.heading || null), class: "suggest-name" }, m.taskId ? h("span", { class: "muted" }, `${m.taskId} `) : null,
+      shownName(m.path), m.heading ? h("span", { class: "muted" }, ` › ${m.heading}`) : null),
     m.date ? h("span", { class: "chip", title: m.date.toLocaleString() }, m.date.toLocaleDateString()) : null,
     !seen && canMark ? h("button", { class: "btn small ghost attention-seen-btn", type: "button", title: "Mark it as seen: it folds under Seen, and the Inbox dot stops counting it", onclick: () => markSeen([m]) }, icon("check"), "Seen") : null,
     h("span", { class: "attention-text" }, m.text));
   Promise.all([
     askR ? loadReviews(repo, owner, login, reviewStatuses, true) : [],
     askQ && hasTasks ? loadQuestions(repo, owner, login) : [],
-    askM ? loadMentions(repo, login) : { found: [], read: 0 },
+    askM ? loadMentionsWithIds(repo, login) : { found: [], read: 0 },
     askA ? loadAssignments(repo, owner, login) : [],
   ]).then(([reviews, tasks, { found, read }, assignments]) => {
     if (app.trees.get(repo.id) !== tree) return;

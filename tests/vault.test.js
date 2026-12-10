@@ -929,6 +929,17 @@ test("a task with an open question needs a decision until it's answered and clea
   assert.equal(taskState(`---\nid: T-1\nready: yes\nquestion: "Still?"\n---\n${body}`).state, "ready", "ready: yes wins");
 });
 
+test("a mention on a task note gets the task's ID; one on any other page, or on a task with no id, gets none", async () => {
+  const { findMentions, mentionTaskIds } = await import("../src/vault.js");
+  const on = (path, text) => findMentions(text).map((m) => ({ ...m, path }));
+  const found = [...on("Tasks/Fix it.md", "Ask @ann."), ...on("Guide.md", "Ask @ann."), ...on("Tasks/No id.md", "Ask @ann.")];
+  const tasks = [{ path: "Tasks/Fix it.md", props: { id: " X-1 " } }, { path: "Tasks/No id.md", props: {} }];
+  const withIds = mentionTaskIds(found, tasks);
+  assert.deepEqual(withIds.map((m) => [m.path, m.taskId]), [["Tasks/Fix it.md", "X-1"], ["Guide.md", undefined], ["Tasks/No id.md", undefined]]);
+  assert.equal(found[0].taskId, undefined, "the mentions read from the notes aren't changed");
+  assert.deepEqual(mentionTaskIds(found, []).map((m) => m.taskId), [undefined, undefined, undefined], "a vault without task notes shows no numbers");
+});
+
 test("mentions in a note: @login, not in code, an email or a path; with the heading above and the line", async () => {
   const { findMentions } = await import("../src/vault.js");
   const note = [

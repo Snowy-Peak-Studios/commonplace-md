@@ -799,6 +799,16 @@ export function withSeenMentions(seen, add, found) {
 }
 
 /**
+ * Mentions (each with its `path`) with the ID of the task note they are on as `taskId`, so a mention row can
+ * show it as the For review rows do. `tasks` are the vault's task notes ([{ path, props }]): a mention on any
+ * other page, or on a task with no `id`, gets none. The mentions themselves aren't changed.
+ */
+export function mentionTaskIds(found, tasks) {
+  const ids = new Map(tasks.map(({ path, props }) => [path, String(props?.id ?? "").trim()]));
+  return found.map((m) => (ids.get(m.path) ? { ...m, taskId: ids.get(m.path) } : m));
+}
+
+/**
  * In a Comments block, the reply line of the dated comment after line `at` of `prose` (`proseLines`): the first
  * line of words under the next `- **login** · date` header, when it starts with `@login`; else null.
  */

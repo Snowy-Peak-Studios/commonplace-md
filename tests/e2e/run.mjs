@@ -297,16 +297,18 @@ const attention = await page.evaluate(() => {
     rows: [...(box?.querySelectorAll(".attention-list li") ?? [])].map((li) => ({
       kind: li.querySelector(".chip.kind")?.textContent ?? "", name: li.querySelector(".suggest-name")?.textContent ?? "",
       state: li.querySelector(".chip.state")?.textContent ?? "", text: li.querySelector(".attention-text")?.textContent ?? "",
+      // A row about a task starts its link with the task's ID; a row about any other page doesn't.
+      id: li.querySelector(".suggest-name")?.firstChild?.nodeType === Node.ELEMENT_NODE ? li.querySelector(".suggest-name").firstChild.textContent.trim() : "",
       href: decodeURIComponent(li.querySelector("a")?.getAttribute("href") ?? "") })),
   };
 });
 const qRow = attention.rows.findIndex((r) => r.kind === "Question" && r.name.includes("Add a reading list") && r.state === "Waiting for your answer"
   && r.text === "Books only, or articles too?" && r.href.includes("Tasks/Add a reading list.md"));
 const mRow = attention.rows.findIndex((r) => r.kind === "Mention" && r.name.startsWith("Guide") && r.href.endsWith("/Guide.md?h=Comments")
-  && r.text.includes("@your-github-login"));
+  && r.text.includes("@your-github-login") && !r.id);
 check(!attention.code && attention.boxes === 1 && attention.underTop && attention.title === "Needs your attention"
   && attention.head.includes("for Your name") && attention.head.includes("of @your-github-login") && qRow >= 0 && mRow > qRow,
-  "the inbox's ```needs-attention block is one box under the top tasks: its question, then the Guide's mention, each linking to its place: " + JSON.stringify(attention));
+  "the inbox's ```needs-attention block is one box under the top tasks: its question, then the Guide's mention (not a task, so no ID), each linking to its place: " + JSON.stringify(attention));
 await page.evaluate(() => document.querySelector(".note-body .attention")?.scrollIntoView({ block: "center" }));
 await shot("2a-inbox-attention");
 
