@@ -15,6 +15,7 @@ AI agents that can run git (Claude Code, Codex and others) can work in your vaul
 - keeps the Task Board and the other notes up to date, and writes what it did and the commit into the task when it's done;
 - **saves its memory in the vault**: reports, decisions and checks on the task, and a handoff before it stops, so [another agent can carry on](#switch-agents) without its chat;
 - asks you on the task when it needs a decision, with a line under **Needs attention** in your inbox that links to it, and works on something else while it waits.
+- when you say **run the work loop**, takes the tasks one after another and hands each to you for review, until you say stop ([The work loop](#the-work-loop)).
 - **uses fewer credits** on ordinary work: scripts and fixed commands first, searching instead of reading the whole vault, a code graph before changing code, and bookkeeping handed to a subagent on a smaller model, if your agent has one.
 
 No git, or just asking from a chat? The [AI app connector](connector.md) lets Claude, Codex and other AI apps on your computer read your vault, see your inbox, claim tasks and comment, the same way.
@@ -31,6 +32,7 @@ Each skill is one file, `.agents/skills/<name>/SKILL.md`, that walks an agent th
 | [`start-task`](../example-vault/.agents/skills/start-task/SKILL.md) | Picks or makes a task, claims it before any other change, checks it still fits, and plans it. |
 | [`wrap-up-task`](../example-vault/.agents/skills/wrap-up-task/SKILL.md) | Checks every acceptance criterion, marks the task Done (or splits off what's left), keeps the notes in step, commits and pushes. |
 | [`public-check`](../example-vault/.agents/skills/public-check/SKILL.md) | Before a push to a public repo: checks the files and the commits for names, emails, tokens, private repo names and task IDs. |
+| [`work-loop`](../example-vault/.agents/skills/work-loop/SKILL.md) | When you say "run the work loop": takes the tasks one after another (sorts the inbox, picks, claims, builds, checks, hands to review), and waits and looks again when none are left, until you say stop. |
 
 Not using the example vault? Copy the `.agents` and `.claude` folders and [`AGENTS.md`](../example-vault/AGENTS.md) into your repo, and change the paths in them to yours.
 
@@ -56,6 +58,18 @@ To start a session, open the agent in the notes repo and paste:
 Read AGENTS.md and follow it: pull, read the current goals and my inbox, and sort my new tasks into
 task notes. Then tell me which task you'd pick next and why, and wait for my go-ahead before you start it.
 ```
+
+### The work loop
+
+You can let your agent work through the tasks by itself. Say **run the work loop**, and it follows the [`work-loop`](../example-vault/.agents/skills/work-loop/SKILL.md) skill until you say **stop**; nothing else starts or stops it. It works the same with Claude Code, Codex or another agent.
+
+- **Pass after pass**, it pulls, sorts your inbox (new tasks, your answers, mentions of it), picks the next ready task in the order of your inbox's **Tasks for today** box (tasks you claimed for it first), claims it, builds it, runs the checks, and hands it to you in **Testing** with a review block. If it can start a helper, the helper checks the work first: whoever built a task never reviews it. Then one line in the task's Work History, and the next pass.
+- **Put aside**: a task that needs your decision gets a question on the task; one it can't finish gets a handoff. It goes on with another.
+- **No tasks left** isn't a reason to stop: it waits about 30 minutes and looks again. Claude Code sets a wake-up for later; other agents wait in the shell.
+- **It stops** when you say stop, when its credits run low, or when something blocks every task. It sends you one short notification then, and one when the tasks first run out.
+- **Never** in a loop: publish or release, push to a code repo's main branch, change settings or permissions, resume a task you paused, claim an epic, force-push, or run twice in the same folder.
+
+How to start and stop one: [Run a work loop](../example-vault/How%20To/Run%20a%20work%20loop.md). A vault on this device that starts with the example vault has it; untick **The work loop for AI agents** in the dialog to leave it out.
 
 ### Several agents at once
 

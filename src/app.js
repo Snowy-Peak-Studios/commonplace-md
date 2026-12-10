@@ -2,7 +2,7 @@
 
 import { DOMPurify, yamlLoad } from "../vendor/vendor.js";
 import { GitHub, newTokenUrl, blobSha } from "./github.js";
-import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
+import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, hasWorkLoop, withoutWorkLoop, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
 import { Mirror, unreachable } from "./mirror.js";
 import { mergeLines, mergeNotes } from "./merge.js";
 import {
@@ -6229,6 +6229,11 @@ async function addLocalVault({ startWith = "empty" } = {}) {
   const examplePicker = h("select", { class: "input", "aria-label": "Example vault" },
     EXAMPLE_VAULTS.map((example) => h("option", { value: example.key }, example.label)));
   const selectedExample = () => EXAMPLE_VAULTS.find((example) => example.key === examplePicker.value);
+  // The starter's agent rules suggest the work loop; it's on unless unticked, and then its skill and rules are left out.
+  const workLoop = h("input", { type: "checkbox", name: "work-loop", checked: true });
+  const workLoopLine = h("label", { class: "check-line" }, workLoop,
+    h("span", {}, h("b", {}, "The work loop for AI agents"), h("br"),
+      h("small", { class: "muted" }, "Rules and a skill for your agent to take the tasks one after another, until you say stop. Untick to leave them out.")));
   const pickLocation = h("button", { class: "btn small", type: "button", onclick: async () => {
     const handle = await pickFolder();
     if (handle) { location = handle; sync(); }
@@ -6245,7 +6250,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
   const openedField = h("div", { class: "field" }, h("span", {}, "Folder"), h("div", { class: "pick-line" }, pickOpened, openedText),
     h("small", { class: "hint" }, "Nothing is added to it. An empty folder starts with no notes."));
   const keepField = h("div", { class: "field" }, h("span", {}, "Where it's kept"), keep);
-  const startField = h("div", { class: "field" }, h("span", {}, "Start with"), start, examplePicker, copyField);
+  const startField = h("div", { class: "field" }, h("span", {}, "Start with"), start, examplePicker, workLoopLine, copyField);
   const fine = h("p", { class: "fine" }, folderOk
     ? "The browser shows the app only the folder's name, not its whole path on the disk."
     : noFolderText("a new vault is kept in the browser. It's lost if the browser's data is cleared, so download a copy now and then (Settings, Download a copy)."));
@@ -6258,6 +6263,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
     openedField.hidden = !opening;
     startField.hidden = opening;
     examplePicker.hidden = value(start) !== "example";
+    workLoopLine.hidden = examplePicker.hidden || !hasWorkLoop(selectedExample());
     copyField.hidden = value(start) !== "copy";
     if (!opening && !named) name.value = !examplePicker.hidden ? selectedExample().name : !copyField.hidden && copy ? nameFromZip(copy.fileName) : "My notes";
     if (showCopy) {
@@ -6306,6 +6312,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
           problem.textContent = "Getting the example notes…";
           try { starter = await fetchExample(example); }
           catch (e) { problem.textContent = e.message; return false; }
+          if (hasWorkLoop(example) && !workLoop.checked) starter = { ...starter, files: withoutWorkLoop(starter.files) };
         }
         const restoring = !opening && value(start) === "copy";
         let handle = null;

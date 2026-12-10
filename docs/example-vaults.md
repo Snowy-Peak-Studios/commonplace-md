@@ -47,7 +47,7 @@ example-vault/
 ├── Other kinds of files.md      what opens how: tables, text with colours, PDFs, pictures, and downloads for the rest
 ├── AGENTS.md                    optional: the rules for AI agents working in the vault
 ├── CLAUDE.md                    optional: loads AGENTS.md for Claude Code
-├── .agents/skills/              optional: step-by-step skills for AI agents (sort-inbox, start-task, wrap-up-task, public-check)
+├── .agents/skills/              optional: step-by-step skills for AI agents (sort-inbox, start-task, wrap-up-task, work-loop, public-check)
 ├── .claude/skills/              optional: pointers to those skills, so Claude Code finds them
 ├── Bases/
 │   ├── Tasks.base               a base with four views (By status, By parent, Open, Done), a formula, groups, sorts and filters

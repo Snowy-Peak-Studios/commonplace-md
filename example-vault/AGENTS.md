@@ -138,6 +138,14 @@ Two agents, or an agent and your person at their computer, can work at the same 
 - **Files a tool makes** clash in every pair of branches: a build, a code graph, a version number raised by hand in each commit. Keep them out of git, or let the deploy make them, when you can.
 - Each agent still takes one task at a time.
 
+## The work loop
+
+Your person can let you work through the tasks by yourself: they say **run the work loop**, and you follow the `work-loop` skill until they say **stop**. Nothing else starts or stops it.
+
+- Pass after pass: pull, sort the inbox, pick the next ready task in the order of their Tasks for today box, claim it, build it, check it, hand it to review, log one line.
+- A task that needs their decision gets a question and is put aside; one you can't finish gets a handoff. With no task left, wait about 30 minutes and look again.
+- One loop per folder. In a loop, never publish or release, never push to a code repo's main branch, never change settings or permissions, resume a paused task, claim an epic or force-push.
+
 ## Questions
 
 A question lives on the task it's about, with its answer next to it. The inbox only points to it.
@@ -198,6 +206,7 @@ Step-by-step ways of doing the jobs above, one per folder in `.agents/skills/<na
 | Starting work on something | `start-task`: pick or make the task, claim it, check it still fits, plan it |
 | The work is done | `wrap-up-task`: the criteria, the checks, Done or split, the notes in step, commit and push |
 | Before a push to a public repo | `public-check`: nothing private in the files or the commits |
+| Your person says "run the work loop" | `work-loop`: the tasks one after another, until they say stop |
 
 A skill is kept in one place, `.agents/skills/`. To change one, change it there; a new skill also gets a pointer in `.claude/skills/` (the same `name` and `description`) and a line here.
 

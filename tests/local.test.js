@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { blobSha } from "../src/github.js";
-import { LocalSource, withLocal, isLocal, zipFiles, crc32, EXAMPLE_VAULTS, fetchExample, emptyVault, folderPermission } from "../src/local.js";
+import { LocalSource, withLocal, isLocal, zipFiles, crc32, EXAMPLE_VAULTS, fetchExample, emptyVault, folderPermission, WORK_LOOP_FILES, hasWorkLoop, withoutWorkLoop } from "../src/local.js";
 
 const enc = (s) => new TextEncoder().encode(s);
 
@@ -149,6 +149,30 @@ test("each example vault lists all of its files", () => {
     });
     assert.deepEqual([...example.files].sort(), walk(root).sort(), example.directory);
   }
+});
+
+test("a new vault can leave out the work loop: its files go, and nothing left names them", () => {
+  const example = EXAMPLE_VAULTS[0];
+  assert.ok(hasWorkLoop(example), "the feature guide comes with the work loop");
+  assert.ok(WORK_LOOP_FILES.every((path) => example.files.includes(path)), "every work loop file is in the starter");
+  const files = example.files.map((path) => ({ path, bytes: readFileSync(new URL(`../${example.directory}/${path}`, import.meta.url)) }));
+  const kept = withoutWorkLoop(files);
+  assert.deepEqual(kept.map((f) => f.path), example.files.filter((path) => !WORK_LOOP_FILES.includes(path)));
+  const text = (f) => new TextDecoder().decode(f.bytes);
+  for (const f of kept.filter((f) => f.path.endsWith(".md"))) {
+    assert.doesNotMatch(text(f), /work-loop|work loop|Run%20a%20work%20loop/i, `${f.path} still names the work loop`);
+  }
+  const agents = (list) => text(list.find((f) => f.path === "AGENTS.md"));
+  assert.equal(agents(kept), agents(files).replace(/^## The work loop\n[\s\S]*?(?=^## )/m, "").split("\n").filter((l) => !l.includes("`work-loop`")).join("\n"));
+  assert.match(agents(kept), /\n- Each agent still takes one task at a time\.\n\n## Questions\n/, "the parts around it join up");
+  const original = (f) => files.find((g) => g.path === f.path);
+  const changed = kept.filter((f) => f !== original(f));
+  assert.deepEqual(changed.map((f) => f.path).sort(), ["AGENTS.md", "How To/Add a vault.md", "How To/How To.md"], "only the files that name it change");
+  for (const f of changed.filter((f) => f.path !== "AGENTS.md")) {
+    const lines = (g) => text(g).split("\n");
+    assert.equal(lines(original(f)).length - lines(f).length, 1, `${f.path} loses only its one line about the loop`);
+  }
+  assert.ok(!hasWorkLoop(EXAMPLE_VAULTS.find((item) => item.key === "small-team")), "a starter without it offers no choice");
 });
 
 test("a starter fetch uses its marker and fails before returning an incomplete vault", async (t) => {
