@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { migratePrefix, upgradeRepo } from "../src/store.js";
+import { migratePrefix, upgradeRepo, artKey, readArt, artFor, keepArt } from "../src/store.js";
 
 /** A Storage-like object over a Map, as localStorage behaves. */
 function fakeStorage(entries = {}) {
@@ -52,4 +52,42 @@ test("older vault settings get the New notes folder and template they used to im
   assert.equal(upgradeRepo(plain), plain, "not a vault: unchanged");
   const chosen = { id: "c", vault: true, notes: "", template: "" };
   assert.equal(upgradeRepo(chosen), chosen, "already set (even empty): unchanged");
+});
+
+/** A store over a Map, with the same get and set as `store`. */
+function fakeStore() {
+  const m = new Map();
+  return { get: (k, fallback = null) => (m.has(k) ? JSON.parse(m.get(k)) : fallback), set: (k, v) => (m.set(k, JSON.stringify(v)), true), keys: () => [...m.keys()] };
+}
+
+test("art is kept per GitHub login, and on the device with no login", () => {
+  assert.equal(artKey("ann-example"), "art:ann-example");
+  assert.equal(artKey("Ann-Example"), "art:ann-example", "a login doesn't care about case");
+  assert.equal(artKey(""), "art");
+  assert.equal(artKey(null), "art");
+  assert.equal(artKey(undefined), "art");
+  assert.equal(artKey("  "), "art");
+});
+
+test("two people on one browser each get their own art", () => {
+  const s = fakeStore();
+  assert.ok(keepArt("ann-example", { strip: "hide", loading: "plain" }, s));
+  assert.deepEqual(artFor("ann-example", s), { strip: "hide", loading: "plain" });
+  assert.deepEqual(artFor("ANN-EXAMPLE", s), { strip: "hide", loading: "plain" });
+  assert.deepEqual(artFor("bob-example", s), { strip: "show", loading: "cabin" }, "another person keeps the defaults");
+  assert.deepEqual(artFor("", s), { strip: "show", loading: "cabin" }, "and so does the device with no login");
+  keepArt("", { strip: "hide" }, s);
+  assert.deepEqual(artFor(null, s), { strip: "hide", loading: "cabin" });
+  assert.deepEqual(artFor("bob-example", s), { strip: "show", loading: "cabin" }, "the device's choice isn't a person's");
+  assert.deepEqual(s.keys().sort(), ["art", "art:ann-example"]);
+});
+
+test("unknown or broken saved art reads as the defaults", () => {
+  const defaults = { strip: "show", loading: "cabin" };
+  for (const bad of [null, undefined, "hide", 3, [], ["hide"], {}, { strip: "maybe", loading: 1 }]) assert.deepEqual(readArt(bad), defaults, JSON.stringify(bad));
+  assert.deepEqual(readArt({ strip: "hide", loading: "smoke", extra: true }), { strip: "hide", loading: "cabin" }, "one known choice stays, the rest are defaults");
+  const s = fakeStore();
+  assert.deepEqual(artFor("ann-example", s), defaults, "nothing saved");
+  keepArt("ann-example", { strip: "gone", other: "x" }, s);
+  assert.deepEqual(s.get("art:ann-example"), defaults, "only known choices are kept");
 });

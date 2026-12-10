@@ -7,7 +7,7 @@ Settings is in five tabs, one shown at a time:
 | Tab | What's in it |
 | --- | --- |
 | **Vaults** | The notes repos and the vaults on this device: add one, look for vaults, each repo's fields, Task fields, sharing |
-| **Look** | How notes look on this device: [note width](#note-width), [line length](#line-length), [Edit and Read side by side](#edit-and-read-side-by-side), [fonts](#fonts), [code colours](#code-colours) |
+| **Look** | How notes look on this device: [note width](#note-width), [line length](#line-length), [Edit and Read side by side](#edit-and-read-side-by-side), [fonts](#fonts), [code colours](#code-colours), [art](#art) |
 | **GitHub** | This device's token, and tokens for other owners |
 | **This device** | The inbox overview, saves waiting to upload, the copies of the vaults, unsaved drafts, the app version |
 | **About** | Support Commonplace.md |
@@ -86,6 +86,19 @@ The choice is kept in this browser's storage, so each device has its own, and it
 | Solarized Light, GitHub Light | A light code box with that scheme's colours, on a dark page too |
 
 Each scheme brings its own background, so its colours always read well. A few of a scheme's colours are a little lighter or darker than in a code editor, so that all of them stand out from the background enough (at least 4.5:1). A note's reading view shows the code in the scheme's background and text colour; the editor colours each part of a code file (keywords, text in quotes, numbers, comments and names). A printed note or a PDF keeps the app's own light code colours. The choice is kept in this browser's storage, so each device has its own; the notes don't change.
+
+### Art
+
+**Settings › Look › Art** chooses which of the app's own pictures show:
+
+| Choice | Show (the default) | Other choice |
+|---|---|---|
+| **Night strip under the file list** | **Show**: the night sky at the foot of the file list | **Hide**: no picture there |
+| **While a note loads** | **The cabin**: the small cabin with smoke from its chimney | **Plain**: only the word *Loading…* |
+
+The page changes at once, in light and dark, on a computer and a phone. With nothing chosen, both show. If your device asks for less motion, the cabin's smoke stays still.
+
+Each person keeps their own: the choice is kept in this browser's storage for the GitHub account this device is signed in with, so two people who sign in with their own tokens in one browser each see their own art. With no token (only vaults on this device), it's kept for this device. The notes don't change.
 
 
 ### Task fields

@@ -1200,6 +1200,24 @@ await page.evaluate(() => [...document.querySelectorAll(".note-width-pick button
 await page.goto(at("How To/Markdown and blocks.md"), { waitUntil: "networkidle0" });
 check(await until(() => Math.round(document.querySelector(".doc")?.getBoundingClientRect().width) === document.querySelector("#main").clientWidth)
   && await page.evaluate(() => localStorage.getItem("commonplace:noteWidth") === '"full"'), "Whole width gives the note all the room again");
+
+// 8b4. Art (Settings › Look): Hide takes the night strip off the foot of the file list, for the person signed in; Show brings it back.
+await page.goto(BASE + "#/settings?tab=look", { waitUntil: "networkidle0" });
+await page.waitForSelector(".art-strip-pick");
+check(await page.evaluate(() => getComputedStyle(document.querySelector(".side-sky")).display !== "none"
+  && document.querySelector(".art-strip-pick button[data-value=show]").getAttribute("aria-pressed") === "true"), "the night strip shows to start with");
+await page.click(".art-strip-pick button[data-value=hide]");
+check(await page.evaluate(() => {
+  const login = JSON.parse(localStorage.getItem("commonplace:user") || "null")?.login?.toLowerCase();
+  return getComputedStyle(document.querySelector(".side-sky")).display === "none"
+    && JSON.parse(localStorage.getItem(login ? `commonplace:art:${login}` : "commonplace:art") || "{}").strip === "hide";
+}), "Hide takes the night strip away, kept for the signed-in account");
+await shot("8b4-art-strip-hidden");
+await page.reload({ waitUntil: "networkidle0" });
+check(await until(() => getComputedStyle(document.querySelector(".side-sky")).display === "none"), "it stays hidden after a reload");
+await page.waitForSelector(".art-strip-pick");
+await page.click(".art-strip-pick button[data-value=show]");
+check(await page.evaluate(() => getComputedStyle(document.querySelector(".side-sky")).display !== "none"), "Show brings the night strip back");
 await page.goto(BASE + "#/settings?tab=vaults", { waitUntil: "networkidle0" });
 
 // 8c. Task fields: a repo with no task setup opens with a new project's fields; saving writes them to its .commonplace.json.

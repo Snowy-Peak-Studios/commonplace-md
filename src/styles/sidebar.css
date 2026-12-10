@@ -179,3 +179,5 @@ details.fine > summary { cursor: pointer; color: var(--text-2); margin-bottom: 1
 @media (max-height: 480px) {
   .side-sky { display: none; }
 }
+/* Settings › Look › Art: the person signed in chose to hide it. */
+html.art-strip-hide .side-sky { display: none; }

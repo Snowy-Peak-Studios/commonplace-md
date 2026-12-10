@@ -113,3 +113,5 @@ a.btn[aria-disabled] { opacity: 0.5; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
   .loading-cabin { animation: none; background-position: 0 0; }
 }
+/* Settings › Look › Art › Plain: only the words while a note loads. */
+html.art-loading-plain .loading-cabin { display: none; }

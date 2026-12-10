@@ -28,7 +28,7 @@ import { createEditor, createCommentEditor, setEditorText, createMergeView, lang
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, reviveDates } from "./bases.js";
-import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
+import { store, upgradeRepo, upgradeInboxOverview, artFor, keepArt } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView } from "./print.js";
 import { exportPdf } from "./pdf-export.js";
@@ -122,6 +122,20 @@ function applyNoteWidth(width = noteWidth(), px = customNoteWidth()) {
   else root.style.removeProperty("--note-w");
   app.file?.editor?.requestMeasure?.();
   showNoteWidthValue(app.file);
+}
+
+// ---- which of the app's own pictures show, for the person signed in on this device (Settings › Look › Art) ----
+
+/** The GitHub login this device is signed in with, whose art choice is used; "" with no token. */
+const artLogin = () => store.get("user")?.login || "";
+/**
+ * Puts the signed-in person's art choice on the page (sidebar.css: html.art-strip-hide hides the night strip;
+ * document.css: html.art-loading-plain shows only the words while a note loads). Nothing saved: both show.
+ */
+function applyArt(art = artFor(artLogin())) {
+  const root = document.documentElement;
+  root.classList.toggle("art-strip-hide", art.strip === "hide");
+  root.classList.toggle("art-loading-plain", art.loading === "plain");
 }
 
 // ---- how long a note's lines of text are in Read mode on this device (Settings › Look › Line length) ----
@@ -738,6 +752,7 @@ function renderRepoPicker() {
 
 function renderWho() {
   const u = store.get("user");
+  applyArt(); // each person keeps their own art
   fill($("#who"), 
     u?.avatar ? h("img", { src: u.avatar, alt: "" }) : h("span", { class: "avatar" }),
     h("span", {}, u?.login || "Not connected"));
@@ -3157,6 +3172,41 @@ function noteWidthSettings() {
     h("div", { class: "seg note-width-pick", role: "group", "aria-label": "Note width" }, ...buttons), row, hint);
 }
 
+/**
+ * The night strip under the file list (Show or Hide) and the picture while a note loads (the cabin, or only the
+ * words), kept for the person signed in on this device (src/store.js: artFor, keepArt).
+ */
+function artSettings() {
+  const ROWS = [
+    ["strip", "Night strip under the file list", [["show", "Show"], ["hide", "Hide"]]],
+    ["loading", "While a note loads", [["cabin", "The cabin"], ["plain", "Plain"]]],
+  ];
+  const login = artLogin();
+  const groups = ROWS.map(([key, label, choices]) => {
+    const id = `art-${key}-label`;
+    const buttons = choices.map(([value, text]) => h("button", { type: "button", "data-value": value }, text));
+    return { key, buttons, row: h("div", { class: "art-row" }, h("b", { id }, label),
+      h("div", { class: `seg art-pick art-${key}-pick`, role: "group", "aria-labelledby": id }, ...buttons)) };
+  });
+  const show = (art) => {
+    for (const { key, buttons } of groups) {
+      for (const b of buttons) { const on = b.dataset.value === art[key]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    }
+  };
+  for (const { key, buttons } of groups) {
+    for (const b of buttons) b.addEventListener("click", () => {
+      const art = { ...artFor(login), [key]: b.dataset.value };
+      if (!keepArt(login, art)) { toast("Can't keep this setting in this browser.", "error"); return; }
+      applyArt(art);
+      show(art);
+    });
+  }
+  show(artFor(login));
+  return h("div", { class: "field art-setting" }, h("span", {}, "Art"), ...groups.map((g) => g.row),
+    h("small", { class: "hint" }, "Plain shows only the word Loading. "
+      + (login ? `Kept for ${login} on this device only; someone else signed in here keeps their own.` : "Kept on this device only.")));
+}
+
 /** How the reading view follows the editor beside it, in a wide window in Edit mode (src/align.js). */
 function alignSettings() {
   const hint = h("small", { class: "hint" });
@@ -3276,6 +3326,7 @@ window.addEventListener("storage", (event) => {
   if (event.key === "commonplace:noteWidth" || event.key === "commonplace:noteWidthCustom") applyNoteWidth();
   if (event.key === "commonplace:codeColours") applyCodeColours();
   if (event.key === "commonplace:lineLength") applyLineLength();
+  if (event.key === "commonplace:user" || event.key === "commonplace:art" || event.key?.startsWith("commonplace:art:")) applyArt();
   if (event.key === "commonplace:alignViews") alignLater();
   if (["commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) { app.token = store.get("token", ""); gh = client(app.token, tokenMap()); }
   if (["commonplace:inboxOverview", "commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) {
@@ -6674,7 +6725,8 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     lineLengthSettings(),
     alignSettings(),
     fontSettings(),
-    codeColourSettings());
+    codeColourSettings(),
+    artSettings());
   const about = h("section", { class: "card" },
     h("h2", {}, "Support Commonplace.md"),
     h("a", { class: "btn", href: "https://ko-fi.com/jansnieg", target: "_blank", rel: "noopener noreferrer" }, "Support on Ko-fi"));
