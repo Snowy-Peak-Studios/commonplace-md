@@ -5,7 +5,7 @@ import {
   inboxCandidates, isInboxPath, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
   TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
-  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, TASK_REF, taskIds, matchTaskRefs,
+  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, TASK_REF, taskIds, matchTaskRefs, taskIdsByPath, taskIdMatch,
   isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, sprintTasks, sprintSuggestions, taskCommitLinks,
   linkList, relationFields, taskRelations, blockedTasks, setProps, suggestTasks,
   pageListDepth, tocTree, subpagesOf,
@@ -1562,4 +1562,22 @@ test("task IDs: found in text, listed newest first, and matched by number or by 
   assert.equal(matchTaskRefs(tasks, "UTF-8"), null);
   assert.equal(matchTaskRefs(tasks, "c-1"), null);
   assert.equal(matchTaskRefs(tasks, "C-", 2).length, 2);
+});
+
+test("task IDs in the file list: each task's ID by path, and an ID found by search whatever its case", () => {
+  const byPath = taskIdsByPath(taskIds([
+    { path: "Tasks/Fix the build.md", props: { id: "C-9" } },
+    { path: "Tasks/No ID.md", props: {} },
+  ]));
+  assert.equal(byPath.get("Tasks/Fix the build.md"), "C-9");
+  assert.equal(byPath.has("Tasks/No ID.md"), false);
+  assert.equal(taskIdsByPath(null).size, 0);
+  assert.equal(taskIdMatch("C-12", "c-12"), 2);
+  assert.equal(taskIdMatch("C-12", " C-12 "), 2);
+  assert.equal(taskIdMatch("C-12", "c-1"), 1);
+  assert.equal(taskIdMatch("C-12", "c"), 1);
+  assert.equal(taskIdMatch("C-12", "c-2"), 0);
+  assert.equal(taskIdMatch("C-12", "12"), 0);
+  assert.equal(taskIdMatch("C-12", ""), 0);
+  assert.equal(taskIdMatch(undefined, "c-1"), 0);
 });

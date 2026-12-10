@@ -21,7 +21,7 @@ import {
   withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview,
   sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen,
   keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
-  backlogTasks, backlogParams, backlogHref, taskIds
+  backlogTasks, backlogParams, backlogHref, taskIds, taskIdsByPath, taskIdMatch
 } from "./vault.js";
 import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions } from "./markdown.js";
 import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
@@ -461,11 +461,61 @@ function treeChanged(repo, path, sha) {
 
 const fileRow = (repo, path, iconName = iconFor(path), label = shownName(path), sub = null, dot = "") => {
   const wait = !dot && COPY_BADGE[copyStatus(repo, path)]?.[0];
-  return h("a", { class: "row file", href: hrefFor(repo, path), "data-path": path, title: dot ? `${path}: ${dot}` : wait ? `${path}: ${wait}` : path },
-    icon(iconName), h("span", { class: "name" }, label, sub ? h("small", {}, sub) : null),
+  const id = sideTaskIds(repo)?.get(path);
+  return h("a", { class: "row file", href: hrefFor(repo, path), "data-path": path, "data-repo": repo.id, title: dot ? `${path}: ${dot}` : wait ? `${path}: ${wait}` : path },
+    icon(iconName), h("span", { class: "name" }, id ? sideTaskId(id) : null, label, sub ? h("small", {}, sub) : null),
     dot ? h("span", { class: "inbox-dot", role: "img", "aria-label": dot }) : null,
     wait ? h("span", { class: "wait-dot", role: "img", "aria-label": wait }) : null);
 };
+
+// ---- task IDs in the file list ----
+
+// The space after the ID is inside its span, so a screen reader reads the ID and the name as two words.
+const sideTaskId = (id) => h("span", { class: "task-id", "data-id": id }, `${id} `);
+const sideIdMaps = new WeakMap();
+const sideIdWaits = new WeakSet();
+
+/**
+ * Each task's ID by path for the file list (`taskIdsByPath`), from the task notes' properties that the task links and
+ * boxes read too (`taskNotes`: once per tree version, cached by blob sha). Null until they're in: the list is drawn at
+ * once, and the IDs are added when they arrive (`paintSideTaskIds`). Only the open repo's tasks.
+ */
+function sideTaskIds(repo) {
+  if (!repo || repo !== app.repo || !app.trees.has(repo.id)) return null;
+  const setup = taskSetupOf(repo);
+  if (!setup) {
+    const load = loadTaskSetup(repo);
+    if (!sideIdWaits.has(load)) { sideIdWaits.add(load); load.then(() => paintSideTaskIds(repo)); }
+    return null;
+  }
+  const entry = taskNotes(repo, setup);
+  if (entry.load && !sideIdWaits.has(entry.load)) {
+    sideIdWaits.add(entry.load);
+    // A failed read paints nothing, so it isn't tried again until the list is drawn again.
+    entry.load.then(() => { if (entry.notes) paintSideTaskIds(repo); });
+  }
+  if (!entry.notes) return null;
+  if (!sideIdMaps.has(entry.notes)) sideIdMaps.set(entry.notes, taskIdsByPath(taskIds(entry.notes)));
+  return sideIdMaps.get(entry.notes);
+}
+
+/** Once the task IDs are in, each row gets its ID in place; a search runs again when they changed, as an ID may match now. */
+let matchedIds = null;
+function paintSideTaskIds(repo) {
+  if (app.repo !== repo) return;
+  const ids = sideTaskIds(repo);
+  if (!ids) return;
+  const same = (a, b) => a === b || (!!a && !!b && a.size === b.size && [...a].every(([p, id]) => b.get(p) === id));
+  if ($("#filter").value.trim() && !same(ids, matchedIds)) return renderTree();
+  for (const row of document.querySelectorAll("#side a.row.file")) {
+    if (row.dataset.repo !== repo.id) continue;
+    const id = ids.get(row.dataset.path) ?? "";
+    const tag = row.querySelector(":scope > .name > .task-id");
+    if ((tag?.dataset.id ?? "") === id) continue;
+    tag?.remove();
+    if (id) row.querySelector(":scope > .name")?.prepend(sideTaskId(id));
+  }
+}
 
 // ---- the Inbox dot: something in your own inbox needs you ----
 
@@ -602,12 +652,17 @@ function renderTree() {
 }
 
 function renderMatches(host, repo, tree, q, run) {
+  // A task's ID counts as part of its name: the whole ID first, then IDs and names that start with what's typed.
+  const ids = matchedIds = sideTaskIds(repo);
+  const idHit = (p) => taskIdMatch(ids?.get(p), q);
   const score = (p) => {
     const name = baseName(p).toLowerCase();
-    return name.startsWith(q) ? 0 : name.includes(q) ? 1 : 2;
+    const hit = idHit(p);
+    return hit === 2 ? -1 : hit || name.startsWith(q) ? 0 : name.includes(q) ? 1 : 2;
   };
-  const nameMatches = [...tree.files.keys()].filter((p) => p.toLowerCase().includes(q))
-    .sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+  const byId = (a, b) => (idHit(a) && idHit(b) ? ids.get(b).localeCompare(ids.get(a), undefined, { numeric: true }) : !!idHit(b) - !!idHit(a));
+  const nameMatches = [...tree.files.keys()].filter((p) => p.toLowerCase().includes(q) || idHit(p))
+    .sort((a, b) => score(a) - score(b) || byId(a, b) || a.localeCompare(b));
   const namePaths = new Set(nameMatches);
   const matches = nameMatches.slice(0, 100);
   const status = h("p", { class: "side-empty search-progress", role: "status", "aria-live": "polite" }, "Searching page text…");

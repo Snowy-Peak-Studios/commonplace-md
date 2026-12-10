@@ -119,6 +119,9 @@ details.fine > summary { cursor: pointer; color: var(--text-2); margin-bottom: 1
 .row .icon { width: 16px; height: 16px; color: var(--muted); }
 .row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .count { font-size: 12px; color: var(--muted); }
+/* a task's ID at the start of its name, muted like the IDs in task lists: a long name is cut at its end, so the ID stays */
+.row .task-id { margin-right: 2px; font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.row.active .task-id { color: var(--accent); }
 .row.active { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
 .row.active .icon { color: var(--accent); }
 .row small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

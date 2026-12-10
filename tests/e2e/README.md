@@ -77,6 +77,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node comment-reply.mjs <screenshots-folder>` makes a local browser vault with fictional people: a mention in a task's Comments and an unrelated one in another note. It replies with **Post** in the Comments box and checks the saved dated comment, that the answered mention leaves Needs attention while the other stays, and that the Inbox dot agrees, before and after a reload. No token or remote calls.
 
+## Task IDs in the file list
+
+`node sidebar-task-ids.mjs <screenshots-folder>` uses fictional notes with every GitHub request intercepted and writes refused; no token. It checks that a task's ID shows before its name in the tree and in Recent, that a note outside the tasks folder (even with an `id` property) and a task without an ID show none, that the search finds a task by its whole ID or its start in any case (the whole ID first) and still by name, Ctrl+K, Tab and Enter to open it, and at phone width in light and dark that a long name is cut while its ID stays. `BASE` defaults to port 8785.
+
 ## Stuck folder check
 
 `node local-stuck.mjs <screenshots-folder>` keeps a folder vault in the browser's own private file system and makes the browser never answer whether the page may open it, as Chrome has been seen to do for a folder kept from an earlier visit. Within a few seconds the app must ask to pick the folder again instead of staying on "Loading the files…", and picking it opens the vault. No token or network calls.

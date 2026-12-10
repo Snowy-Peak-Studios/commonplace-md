@@ -1732,6 +1732,20 @@ export function matchTaskRefs(tasks, typed, limit = 30) {
   return found.slice(0, limit);
 }
 
+/** Each task's ID by its path (a Map), from `taskIds`' list: what the file list shows before a task's name. */
+export const taskIdsByPath = (tasks) => new Map((tasks || []).map((t) => [t.path, t.id]));
+
+/**
+ * How well a task's ID answers a search in the file list, ignoring case: 2 when it's the whole ID (`t-3`), 1 when the
+ * ID starts with it (`t-`, `T-1` for T-12), 0 when not, or when there's no ID.
+ */
+export function taskIdMatch(id, query) {
+  const q = String(query ?? "").trim().toLowerCase();
+  const own = String(id ?? "").toLowerCase();
+  if (!q || !own) return 0;
+  return own === q ? 2 : own.startsWith(q) ? 1 : 0;
+}
+
 // ---- sprints ----
 
 /** A date property as `YYYY-MM-DD`: YAML gives a Date, JSON a string; "" when it isn't one. */
