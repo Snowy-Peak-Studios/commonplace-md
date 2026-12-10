@@ -38,7 +38,7 @@ import { isPaused, isPausedStatus, canPause, pauseEdits, pauseClears, pausedMinu
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
-import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength } from "./fonts.js";
+import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength, NOTE_WIDTH, readNoteWidth } from "./fonts.js";
 import { CODE_COLOURS, codeColoursId, applyCodeColours as putCodeColours } from "./code-colours.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 import { SETTINGS_TABS, settingsTab, tabForKey } from "./settings-tabs.js";
@@ -104,12 +104,24 @@ function applyCodeColours(id = codeColours()) {
 
 // ---- how wide a note is on this device (Settings › Look › Note width) ----
 
-/** "full": a note uses the whole width beside the side list (the default); "column": the old column in the middle. */
-const noteWidth = () => (store.get("noteWidth", "full") === "column" ? "column" : "full");
-/** Puts this device's note width on the page (document.css: html.note-column keeps the middle column). */
-function applyNoteWidth(width = noteWidth()) {
-  document.documentElement.classList.toggle("note-column", width === "column");
+/**
+ * "full": a note uses the whole width beside the side list (the default); "column": the old column in the middle;
+ * "custom": a column as wide as the person set it (store key "noteWidthCustom", in pixels; src/fonts.js).
+ */
+const noteWidth = () => { const w = store.get("noteWidth", "full"); return w === "column" || w === "custom" ? w : "full"; };
+const customNoteWidth = () => readNoteWidth(store.get("noteWidthCustom", NOTE_WIDTH.usual));
+/**
+ * Puts this device's note width on the page (document.css: html.note-column keeps the middle column, html.note-custom
+ * a column --note-w wide; base-files.css keeps base files wider), and on the handle at a note's edge.
+ */
+function applyNoteWidth(width = noteWidth(), px = customNoteWidth()) {
+  const root = document.documentElement;
+  root.classList.toggle("note-column", width === "column");
+  root.classList.toggle("note-custom", width === "custom");
+  if (width === "custom") root.style.setProperty("--note-w", `${px}px`);
+  else root.style.removeProperty("--note-w");
   app.file?.editor?.requestMeasure?.();
+  showNoteWidthValue(app.file);
 }
 
 // ---- how long a note's lines of text are in Read mode on this device (Settings › Look › Line length) ----
@@ -1075,6 +1087,8 @@ function renderFile() {
   f.dom.banners.append(f.dom.linkWarn);
   if (f.kind === "md" && canWrite(f.repo)) setupImageTools(f);
   view.append(f.dom.banners, h("div", { class: "panes" }, f.dom.editorPane, f.dom.preview));
+  // Notes and text files get a handle on their right edge to set their width; tables and base files keep their own.
+  if (f.kind === "md" || f.kind === "text") view.append(f.dom.widthHandle = noteWidthHandle(f));
   showMain(view);
   f.dom.preview.addEventListener("click", onPreviewClick);
   if (!app.alignWatch) {
@@ -1084,11 +1098,102 @@ function renderFile() {
   // Wide tables are fitted again when the window changes size, and when a base view's rows arrive.
   app.wideWatch?.disconnect();
   if (f.kind === "md" && "ResizeObserver" in window) {
-    app.wideWatch = new ResizeObserver(() => { fitWide(f); alignLater(); });
+    app.wideWatch = new ResizeObserver(() => { fitWide(f); alignLater(); showNoteWidthValue(f); });
     app.wideWatch.observe($("#main"));
     app.wideWatch.observe(f.dom.preview);
   }
   applyMode();
+  showNoteWidthValue(f);
+}
+
+/**
+ * The custom note width (in pixels, as Settings shows it) that gives a file's column this width on the page: as
+ * document.css draws it, a text file's column is 140 px wider, and in Edit mode with the reading view beside the
+ * editor it holds two of them (twice the width, less 20).
+ */
+const noteWidthFor = (f, columnWidth) => (f?.kind === "text" ? columnWidth - 140 : sideBySide(f) ? (columnWidth + 20) / 2 : columnWidth);
+
+/** The handle's range and value for screen readers: from the narrowest to the room there is, and the width now. */
+function showNoteWidthValue(f) {
+  const handle = f?.dom?.widthHandle;
+  if (!handle?.isConnected) return;
+  const room = Math.max(NOTE_WIDTH.min, Math.round(noteWidthFor(f, $("#main").clientWidth)));
+  const now = Math.min(room, Math.max(NOTE_WIDTH.min, Math.round(noteWidthFor(f, f.dom.view.getBoundingClientRect().width))));
+  handle.setAttribute("aria-valuemin", String(NOTE_WIDTH.min));
+  handle.setAttribute("aria-valuemax", String(room));
+  handle.setAttribute("aria-valuenow", String(now));
+  handle.setAttribute("aria-valuetext", noteWidth() === "full" ? "Whole width" : `${now} pixels`);
+}
+
+/**
+ * The handle on the right edge of a note's column, on a computer (document.css hides it on a phone): dragging it sets
+ * a custom note width (Settings › Look › Note width), and so do the arrow keys on it (Shift for bigger steps); a
+ * double-click or Home goes back to the whole width. The column stays in the middle, so it grows on both sides.
+ */
+function noteWidthHandle(f) {
+  const handle = h("div", { class: "note-resize", role: "separator", "aria-orientation": "vertical", "aria-label": "Width of the note",
+    tabindex: "0", title: "Drag to change the note's width; double-click for the whole width" });
+  const room = () => noteWidthFor(f, $("#main").clientWidth);
+  const columnWidth = () => f.dom.view.getBoundingClientRect().width;
+  const keep = (width, px) => {
+    const ok = width === "full" ? store.set("noteWidth", "full") : store.set("noteWidthCustom", px) && store.set("noteWidth", "custom");
+    if (!ok) toast("Can't keep this setting in this browser.", "error");
+  };
+  // The width asked for, within the room beside the file list and the limits; shown at once, and kept when asked.
+  const set = (px, save = false) => {
+    const w = readNoteWidth(Math.min(room(), px));
+    applyNoteWidth("custom", w);
+    if (save) keep("custom", w);
+    return w;
+  };
+  const whole = () => { applyNoteWidth("full"); keep("full"); };
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || isPhone()) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const x0 = e.clientX;
+    const w0 = columnWidth();
+    let moved = false;
+    let last = null;
+    const to = (ev) => noteWidthFor(f, w0 + 2 * (ev.clientX - x0));
+    const move = (ev) => {
+      if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+      moved = true;
+      document.body.classList.add("note-resizing");
+      last = set(to(ev));
+    };
+    let done = false;
+    const end = (ev) => {
+      if (done) return;
+      done = true;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      handle.removeEventListener("lostpointercapture", end);
+      document.removeEventListener("lostpointercapture", end, true);
+      document.body.classList.remove("note-resizing");
+      // A click without a drag changes nothing, so a double-click can go back to the whole width.
+      if (moved) set(ev.type === "pointerup" ? to(ev) : last, true);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+    // The capture can also go when the page is drawn again mid-drag: end the drag then too, so the page doesn't stay in resizing.
+    handle.addEventListener("lostpointercapture", end);
+    document.addEventListener("lostpointercapture", end, true);
+  });
+  handle.addEventListener("dblclick", whole);
+  handle.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 100 : 20;
+    const now = Math.min(room(), noteWidthFor(f, columnWidth()));
+    if (e.key === "Home") { e.preventDefault(); whole(); return; }
+    if (e.key === "ArrowRight" && noteWidth() === "full") { e.preventDefault(); return; }
+    const to = { ArrowLeft: now - step, ArrowRight: now + step }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    set(to, true);
+  });
+  return handle;
 }
 
 /**
@@ -2938,25 +3043,52 @@ function codeColourSettings() {
     h("small", { class: "hint" }, "For code blocks in notes and for code files in the editor. The app's own colours follow light and dark; any other choice brings its own background. Kept on this device only."));
 }
 
-/** Whole width or the middle column, for every note, text file and base file on this device. */
+/**
+ * Whole width, the middle column or a custom width (a slider, or the handle on a note's right edge), for every note,
+ * text file and base file on this device.
+ */
 function noteWidthSettings() {
-  const CHOICES = [["full", "Whole width"], ["column", "Middle column"]];
+  const CHOICES = [["full", "Whole width"], ["column", "Middle column"], ["custom", "Custom"]];
   const hint = h("small", { class: "hint" });
   const buttons = CHOICES.map(([value, label]) => h("button", { type: "button", "data-width": value }, label));
+  // The slider goes from a narrow column to the room a note has beside the file list now.
+  const room = () => {
+    const w = $("#main")?.clientWidth || innerWidth;
+    return Math.max(NOTE_WIDTH.min, Math.min(NOTE_WIDTH.max, Math.floor(w / NOTE_WIDTH.step) * NOTE_WIDTH.step));
+  };
+  // A width set in a wider window stays on the slider, so it isn't cut down just by opening Settings.
+  const widest = () => Math.max(room(), customNoteWidth());
+  const slider = h("input", { type: "range", id: "note-width-range", class: "line-length-range", min: String(NOTE_WIDTH.min), max: String(widest()),
+    step: String(NOTE_WIDTH.step), value: String(customNoteWidth()), "aria-label": "Note width in pixels" });
+  const value = h("output", { class: "line-length-value", for: "note-width-range", "aria-live": "polite" });
+  const reset = h("button", { type: "button", class: "btn small ghost" }, "Back to whole width");
+  const row = h("div", { class: "line-length-row note-width-row" }, slider, value, reset);
   const show = (now) => {
     for (const b of buttons) { const on = b.dataset.width === now; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    row.hidden = now !== "custom";
+    value.textContent = `${slider.value} px`;
     hint.textContent = now === "full"
       ? "A note uses all the room beside the file list. Kept on this device only."
-      : "A note stays in a column in the middle, with shorter lines. Kept on this device only.";
+      : now === "column"
+        ? "A note stays in a column in the middle, with shorter lines. Kept on this device only."
+        : "A note stays in a column in the middle, as wide as you set it. On a computer you can also drag the note's right edge; double-click it for the whole width. Text files are a little wider, and Edit mode with the reading view beside the editor has two columns this wide. On a phone a note uses the whole width. Kept on this device only.";
   };
-  for (const b of buttons) b.addEventListener("click", () => {
-    if (!store.set("noteWidth", b.dataset.width)) { toast("Can't keep this setting in this browser.", "error"); return; }
-    applyNoteWidth(b.dataset.width);
-    show(b.dataset.width);
-  });
+  const choose = (width) => {
+    if (!store.set("noteWidth", width)) { toast("Can't keep this setting in this browser.", "error"); return; }
+    if (width === "custom") { slider.max = String(widest()); slider.value = String(customNoteWidth()); }
+    applyNoteWidth(width);
+    show(width);
+  };
+  for (const b of buttons) b.addEventListener("click", () => choose(b.dataset.width));
+  reset.addEventListener("click", () => { choose("full"); buttons[0].focus(); });
+  // The page follows the slider at once; the width is kept when it's let go (and from the keyboard, a moment later).
+  const kept = debounce(() => {
+    if (!store.set("noteWidthCustom", readNoteWidth(slider.value))) toast("Can't keep this setting in this browser.", "error");
+  }, 250);
+  slider.addEventListener("input", () => { value.textContent = `${slider.value} px`; applyNoteWidth("custom", readNoteWidth(slider.value)); kept(); });
   show(noteWidth());
   return h("div", { class: "field note-width-setting" }, h("span", {}, "Note width"),
-    h("div", { class: "seg note-width-pick", role: "group", "aria-label": "Note width" }, ...buttons), hint);
+    h("div", { class: "seg note-width-pick", role: "group", "aria-label": "Note width" }, ...buttons), row, hint);
 }
 
 /** How the reading view follows the editor beside it, in a wide window in Edit mode (src/align.js). */
@@ -3075,7 +3207,7 @@ async function openOverviewSetup() {
 
 window.addEventListener("storage", (event) => {
   if (event.key === "commonplace:fonts") applyFonts();
-  if (event.key === "commonplace:noteWidth") applyNoteWidth();
+  if (event.key === "commonplace:noteWidth" || event.key === "commonplace:noteWidthCustom") applyNoteWidth();
   if (event.key === "commonplace:codeColours") applyCodeColours();
   if (event.key === "commonplace:lineLength") applyLineLength();
   if (event.key === "commonplace:alignViews") alignLater();

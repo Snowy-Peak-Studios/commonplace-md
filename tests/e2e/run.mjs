@@ -1181,6 +1181,23 @@ await page.select("#code-colours", "app");
 check(await page.evaluate(() => !document.documentElement.classList.contains("code-scheme") && !document.documentElement.style.getPropertyValue("--code-box-bg")
   && getComputedStyle(document.querySelector(".code-sample")).backgroundColor !== "rgb(39, 40, 34)"),
   "the app's own takes the scheme's colours off again");
+
+// 8b3. Note width (Settings › Look): Custom with the slider sets the note's column, and Whole width brings it back.
+await page.evaluate(() => [...document.querySelectorAll(".note-width-pick button")].find((b) => b.textContent === "Custom").click());
+await page.evaluate(() => { const r = document.querySelector("#note-width-range"); r.value = "640"; r.dispatchEvent(new Event("input", { bubbles: true })); });
+await new Promise((r) => setTimeout(r, 400));
+check(await page.evaluate(() => localStorage.getItem("commonplace:noteWidth") === '"custom"' && localStorage.getItem("commonplace:noteWidthCustom") === "640"),
+  "Custom note width with the slider is kept on this device");
+await page.goto(at("How To/Markdown and blocks.md"), { waitUntil: "networkidle0" });
+check(await until(() => Math.round(document.querySelector(".doc")?.getBoundingClientRect().width || 0) === 640 && !!document.querySelector(".doc > .note-resize[role=separator][aria-label]")),
+  "the note's column is 640 px wide, with a handle on its edge");
+await shot("8b3-note-width-custom");
+await page.goto(BASE + "#/settings?tab=look", { waitUntil: "networkidle0" });
+await page.waitForSelector(".note-width-pick");
+await page.evaluate(() => [...document.querySelectorAll(".note-width-pick button")].find((b) => b.textContent === "Whole width").click());
+await page.goto(at("How To/Markdown and blocks.md"), { waitUntil: "networkidle0" });
+check(await until(() => Math.round(document.querySelector(".doc")?.getBoundingClientRect().width) === document.querySelector("#main").clientWidth)
+  && await page.evaluate(() => localStorage.getItem("commonplace:noteWidth") === '"full"'), "Whole width gives the note all the room again");
 await page.goto(BASE + "#/settings?tab=vaults", { waitUntil: "networkidle0" });
 
 // 8c. Task fields: a repo with no task setup opens with a new project's fields; saving writes them to its .commonplace.json.

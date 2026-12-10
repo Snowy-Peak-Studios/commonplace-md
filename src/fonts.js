@@ -91,3 +91,17 @@ export function readLineLength(value) {
   if (n === 0) return 0;
   return Number.isInteger(n) && n >= LINE_LENGTH.min && n <= LINE_LENGTH.max ? n : LINE_LENGTH.usual;
 }
+
+/**
+ * How wide a note is when Settings › Look › Note width is Custom, in pixels (store key "noteWidthCustom"): the
+ * note's whole column, its side margins included. The narrowest is a narrow column; the widest is more than most
+ * screens have, so the column then simply fills the room beside the file list. The middle column is 760.
+ */
+export const NOTE_WIDTH = { min: 480, max: 2400, step: 10, usual: 960 };
+
+/** The saved custom note width, kept within the limits and rounded to whole pixels; the usual one when it isn't a number. */
+export function readNoteWidth(value) {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isFinite(n)) return NOTE_WIDTH.usual;
+  return Math.round(Math.min(NOTE_WIDTH.max, Math.max(NOTE_WIDTH.min, n)));
+}

@@ -37,11 +37,19 @@ Settings live in this browser's storage, so each device has its own. An invite l
 
 ### Note width
 
-**Settings › Look › Note width** sets how wide a note is on a computer: **Whole width** (the default) uses all the room beside the file list, in Read and in Edit, for notes, text files and base files; **Middle column** keeps a note in a column in the middle, with shorter lines (760 px; text files 900 px, base files 1400 px, Edit with the preview beside it 1500 px). On a phone a note always uses the whole width. The choice is kept in this browser's storage, so each device has its own.
+**Settings › Look › Note width** sets how wide a note is on a computer:
+
+- **Whole width** (the default) uses all the room beside the file list, in Read and in Edit, for notes, text files and base files.
+- **Middle column** keeps a note in a column in the middle, with shorter lines (760 px; text files 900 px, base files 1400 px, Edit with the preview beside it 1500 px).
+- **Custom** keeps a note in a column in the middle as wide as you like: move the slider, from 480 px to all the room there is, and the note follows at once. Text files are 140 px wider than a note. In Edit mode with the preview beside the editor, the page holds two columns of that width (less 20 px). Base files stay at least 1400 px wide, as in the middle column, and wider if you set a wider column. **Back to whole width** returns to the default.
+
+On a computer you can also drag the right edge of a note or a text file: point at the edge and a thin line shows; drag it out or in, and the column grows or shrinks on both sides. That sets **Custom** to the new width. The edge also takes the keyboard: Tab to it, then the left and right arrows make it narrower or wider (hold Shift for bigger steps), and Home returns to the whole width. A double-click on the edge returns to the whole width too.
+
+CSV files and wide tables in a note keep the room they have today, whatever the width. On a phone a note always uses the whole width, and there's no edge to drag. The choice is kept in this browser's storage, so each device has its own.
 
 ### Line length
 
-**Settings › Look › Line length** sets how many characters a line of a note's text may have in Read mode, so your eyes find the start of the next line easily. It's 68 to start with; about 60 to 75 is comfortable. Move the slider (45 to 120) and the note follows at once; **Usual (68)** puts it back, and **No limit** lets the text use the whole width. It limits a note's own text: paragraphs, lists, quotes, callouts and headings, also in a task's sections. Tables, boards and other blocks, bases, diagrams, pictures and code keep the whole width, and the text stays where it starts. Edit mode isn't changed. On a phone the screen is already narrower than the limit. It works with either **Note width**. The choice is kept in this browser's storage, so each device has its own.
+**Settings › Look › Line length** sets how many characters a line of a note's text may have in Read mode, so your eyes find the start of the next line easily. It's 68 to start with; about 60 to 75 is comfortable. Move the slider (45 to 120) and the note follows at once; **Usual (68)** puts it back, and **No limit** lets the text use the whole width. It limits a note's own text: paragraphs, lists, quotes, callouts and headings, also in a task's sections. Tables, boards and other blocks, bases, diagrams, pictures and code keep the whole width, and the text stays where it starts. Edit mode isn't changed. On a phone the screen is already narrower than the limit. It works with any **Note width**. The choice is kept in this browser's storage, so each device has its own.
 
 ### Edit and Read side by side
 

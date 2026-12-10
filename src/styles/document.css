@@ -1,20 +1,44 @@
 /* ================================================================
    A document
    ================================================================ */
-/* A note uses the whole width beside the side list; Settings › This device › Note width › Middle column
-   (html.note-column, set by applyNoteWidth in src/app.js) keeps the old widths below. */
-.doc { max-width: none; margin: 0 auto; padding: 8px 32px 120px; }
+/* A note uses the whole width beside the side list; Settings › Look › Note width › Middle column
+   (html.note-column, set by applyNoteWidth in src/app.js) keeps the old widths below, and Custom (html.note-custom)
+   a column --note-w wide: text files 140px wider, and Edit with the reading view beside it two columns' worth, as the
+   middle column does (760, 900, 1500). noteWidthFor in src/app.js follows these sums. Tables keep their own room. */
+.doc { position: relative; max-width: none; margin: 0 auto; padding: 8px 32px 120px; }
 .note-column .doc { max-width: 760px; }
-.doc.kind-csv, .note-column .doc.kind-csv { max-width: none; padding-left: 24px; padding-right: 24px; }
+.note-custom .doc { max-width: var(--note-w, 960px); }
+.doc.kind-csv, .note-column .doc.kind-csv, .note-custom .doc.kind-csv { max-width: none; padding-left: 24px; padding-right: 24px; }
 .note-column .doc.kind-text { max-width: 900px; }
+.note-custom .doc.kind-text { max-width: calc(var(--note-w, 960px) + 140px); }
 .editor-pane { display: none; }
 .doc.editing .editor-pane { display: block; }
 .doc.editing .preview, .doc.editing .table-pane { display: none; }
 @media (min-width: 1180px) {
   .note-column .doc.kind-md.editing { max-width: 1500px; }
+  .note-custom .doc.kind-md.editing { max-width: calc(2 * var(--note-w, 960px) - 20px); }
   .doc.kind-md.editing .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
   .doc.kind-md.editing .preview { display: block; padding-left: 40px; border-left: 1px solid var(--line); }
 }
+/* The handle on a note's right edge sets its width on a computer (noteWidthHandle in src/app.js), drawn like the file
+   list's edge: a thin line shows on hover, on focus and while dragging. It runs the whole height of the page, under
+   the note's content, so a wide table that reaches past the edge is still clicked and selected as before. */
+.doc:has(> .note-resize) { isolation: isolate; }
+@media (min-width: 861px) {
+  .doc:has(> .note-resize) { min-height: 100%; }
+}
+.note-resize { position: absolute; top: 0; right: 0; z-index: -1; width: 12px; height: 100%; cursor: col-resize; touch-action: none; }
+.note-resize::after { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; background: transparent; transition: background 0.12s; }
+.note-resize:hover::after, .note-resize:focus-visible::after, body.note-resizing .note-resize::after { background: var(--accent); }
+.note-resize:focus-visible { outline: none; }
+body.note-resizing { cursor: col-resize; user-select: none; }
+@media (pointer: coarse) { .note-resize { width: 28px; } .note-resize::after { left: 13px; } }
+/* On a phone a note always uses the whole width, with no handle. */
+@media (max-width: 860px) {
+  .note-custom .doc, .note-custom .doc.kind-text { max-width: none; }
+  .note-resize { display: none; }
+}
+
 /* Edit and Read side by side (src/align.js): the reading view's contents slide to stay level with the editor. */
 .preview[data-slide] > * { transform: translateY(var(--slide, 0)); }
 
@@ -52,6 +76,7 @@
 .empty p { margin: 0 0 18px; }
 .skeleton { margin: 0 auto; padding: 40px 32px; min-height: min(50dvh, 360px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; opacity: 0; animation: loading-appear 0s 300ms forwards; }
 .note-column .skeleton { max-width: 760px; }
+.note-custom .skeleton { max-width: var(--note-w, 960px); }
 .sk { height: 13px; border-radius: 6px; background: var(--bg-soft); margin: 14px 0; animation: pulse 1.3s ease-in-out infinite; }
 .sk.h { height: 28px; width: 45%; margin-bottom: 28px; }
 .sk:nth-child(3) { width: 92%; }

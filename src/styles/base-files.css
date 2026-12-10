@@ -2,4 +2,6 @@
    Base views: .base tables, with their views as tabs
    ================================================================ */
 .note-column .doc.kind-base { max-width: 1400px; }
+/* A custom note width keeps a base file at least as wide as the middle column does, and wider when it's set wider. */
+.note-custom .doc.kind-base { max-width: max(1400px, var(--note-w, 960px)); }
 .panes > * { min-width: 0; }

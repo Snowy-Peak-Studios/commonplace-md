@@ -70,3 +70,17 @@ test("the line length is a whole number of characters in range, 0 for no limit, 
   assert.equal(readLineLength(0), 0, "no limit");
   assert.equal(readLineLength("0"), 0);
 });
+
+test("the custom note width is kept between a narrow column and more than a screen, in whole pixels", async () => {
+  const { NOTE_WIDTH, readNoteWidth } = await import("../src/fonts.js");
+  assert.equal(NOTE_WIDTH.min, 480);
+  assert.ok(NOTE_WIDTH.max >= 1920, "wide enough for a large screen");
+  assert.ok(NOTE_WIDTH.usual > NOTE_WIDTH.min && NOTE_WIDTH.usual < NOTE_WIDTH.max);
+  for (const v of [null, undefined, "", " ", "wide", NaN, Infinity, -Infinity, [], {}, true]) assert.equal(readNoteWidth(v), NOTE_WIDTH.usual, String(v));
+  for (const v of [480, 600, 760, 1234, 2400]) assert.equal(readNoteWidth(v), v);
+  assert.equal(readNoteWidth("900"), 900, "a number kept as text still counts");
+  assert.equal(readNoteWidth(100), 480, "too narrow stops at the narrowest");
+  assert.equal(readNoteWidth(-5), 480);
+  assert.equal(readNoteWidth(99999), 2400, "too wide stops at the widest");
+  assert.equal(readNoteWidth(700.6), 701, "whole pixels");
+});
