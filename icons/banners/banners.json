@@ -1,0 +1,12 @@
+[
+  {"name": "coding-desk", "label": "Desk", "theme": "coding", "dark": "coding-desk-dark.png", "light": "coding-desk-light.png"},
+  {"name": "coding-servers", "label": "Servers", "theme": "coding", "dark": "coding-servers-dark.png", "light": "coding-servers-light.png"},
+  {"name": "gaming-arcade", "label": "Arcade", "theme": "gaming", "dark": "gaming-arcade-dark.png", "light": "gaming-arcade-light.png"},
+  {"name": "gaming-dungeon", "label": "Dungeon gate", "theme": "gaming", "dark": "gaming-dungeon-dark.png", "light": "gaming-dungeon-light.png"},
+  {"name": "people-campfire", "label": "Campfire", "theme": "people", "dark": "people-campfire-dark.png", "light": "people-campfire-light.png"},
+  {"name": "people-village", "label": "Village", "theme": "people", "dark": "people-village-dark.png", "light": "people-village-light.png"},
+  {"name": "wiki-library", "label": "Library", "theme": "wiki", "dark": "wiki-library-dark.png", "light": "wiki-library-light.png"},
+  {"name": "wiki-map", "label": "Map and compass", "theme": "wiki", "dark": "wiki-map-dark.png", "light": "wiki-map-light.png"},
+  {"name": "general-mountains", "label": "Mountains", "theme": "general", "dark": "general-mountains-dark.png", "light": "general-mountains-light.png"},
+  {"name": "general-forest", "label": "Forest lake", "theme": "general", "dark": "general-forest-dark.png", "light": "general-forest-light.png"}
+]
