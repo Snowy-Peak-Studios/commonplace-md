@@ -82,7 +82,11 @@
   .pdf-copy pre, .pdf-copy code { white-space: pre-wrap; overflow-wrap: anywhere; }
   .pdf-copy .base-scroll, .pdf-copy .wide-table, .pdf-copy .mermaid-diagram, .pdf-copy .board-columns { width: auto !important; max-width: 100% !important; min-width: 0 !important; overflow: visible !important; }
   .pdf-copy table { display: table; width: 100%; table-layout: auto; font-size: 9pt; }
-  .pdf-copy td, .pdf-copy th { white-space: normal !important; overflow-wrap: anywhere; }
+  /* A cell's words stay whole: each column is at least as wide as its longest word. A long word (a link, a hash) is
+     marked .pdf-long-word before the layout and may break anywhere, so the table never runs off the paper. */
+  .pdf-copy td, .pdf-copy th { white-space: normal !important; overflow-wrap: break-word; word-break: normal; }
+  .pdf-copy :is(td, th) code { overflow-wrap: break-word; }
+  .pdf-copy .pdf-long-word { overflow-wrap: anywhere; }
   .pdf-copy thead { display: table-header-group; }
   .pdf-copy tr, .pdf-copy img, .pdf-copy .callout { break-inside: avoid; }
   .pdf-copy img, .pdf-copy svg:not(.mermaid-diagram svg) { max-width: 100% !important; min-width: 0 !important; height: auto; }

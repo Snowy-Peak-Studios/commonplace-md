@@ -3,10 +3,11 @@
 
 const EDGE = 0.5;   // how far a box may touch a page cut (CSS px) before it counts as cut
 const PAD = 2;      // room left above a box moved to the top of a page
-const GAP = "pdf-page-gap", PADDED = "data-pdf-padding", SIZED = "data-pdf-size";
+const GAP = "pdf-page-gap", HEAD = "pdf-head-copy", PADDED = "data-pdf-padding", SIZED = "data-pdf-size";
 const ATOMIC = "tr, img, svg, hr, canvas, .mermaid-diagram, .callout, .board-column";
 const NO_DESCEND = "svg, img, canvas, video, iframe";
-const HEADINGS = "h1, h2, h3, h4, h5, h6, summary";
+// A table's header row is kept with the rows under it, as a heading is.
+const HEADINGS = "h1, h2, h3, h4, h5, h6, summary, thead > tr:not(.pdf-page-gap)";
 const FLOW = new Set(["block", "list-item", "flow-root", "table-cell", "table-caption", "inline-block"]);
 
 /** Paper height over width inside the margins (mm), A4 portrait by default. */
@@ -261,12 +262,28 @@ export function fitPages(origin, page) {
   /** Move a whole block, or the outermost block that starts with it, to the top of the next page. */
   const pushBlock = (el, cut) => {
     if (el.matches("tr")) {
-      if (isAtPageTop(topOf(el), cut, page)) { skip.add(el); return; }   // a row taller than a page: it can't fit one
+      const head = el.closest("table")?.tHead, heads = head ? [...head.rows].filter(r => !isGap(r)) : [];
+      const inHead = heads.includes(el), rows = head ? [...head.parentElement.rows].filter(r => !isGap(r) && !heads.includes(r)) : [];
+      // The first row under the header: the header goes to the next page with it.
+      if (heads.length && rows[0] === el && !isAtPageTop(topOf(heads[0]), cut, page)) return pushBlock(heads[0], cut);
+      // A row already at the top of its page, below the header drawn again there, or a row taller than a page: it can't fit one.
+      let lead = el;
+      while (lead.previousElementSibling?.classList.contains(HEAD)) lead = lead.previousElementSibling;
+      if (isAtPageTop(topOf(lead), cut, page)) { skip.add(el); return; }
       const row = document.createElement("tr"), cell = spacer("td");
       row.className = GAP; row.setAttribute("aria-hidden", "true");
       cell.colSpan = 1000; Object.assign(cell.style, { display: "table-cell", background: "transparent" });
       row.append(cell); el.before(row);
-      return place(h => { cell.style.height = h + "px"; }, () => topOf(el), cut);
+      // A table that goes on to the next page shows its header row again at the top of it, when both fit one page.
+      const height = [...heads, el].reduce((sum, r) => sum + r.getBoundingClientRect().height, 0);
+      const copies = inHead || height > page - 4 * PAD ? [] : heads.map(r => {
+        const copy = r.cloneNode(true);
+        copy.classList.add(GAP, HEAD); copy.setAttribute("aria-hidden", "true");
+        [copy, ...copy.querySelectorAll("[id]")].forEach(e => e.removeAttribute("id"));
+        return copy;
+      });
+      el.before(...copies);
+      return place(h => { cell.style.height = h + "px"; }, () => topOf(copies[0] || el), cut);
     }
     // Climb to the outermost box that starts with it: a block's first child, a flex or grid box's first row, a table cell's row.
     let target = el;

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { innerRatio, pageHeight, pdfScale, copyWidth, isCut, isAtPageTop, isOrphanHeading, highestOnLine, paintsBox, splitLine, fittedWidth, sliceSide } from "../src/pdf-pages.js";
+import { outsideCopy, isScreenSize, hasLongWord } from "../src/pdf-export.js";
 
 const A4 = innerRatio(16), WIDTH = 178 * 96 / 25.4;   // 178 mm of paper inside 16 mm margins, in CSS px
 
@@ -99,4 +100,22 @@ test("split pieces are sliced like a wrapped box: nothing where the line breaks,
   assert.deepEqual(Object.keys(right).sort(), ["border-bottom-right-radius", "border-right-width", "border-top-right-radius", "margin-right", "padding-right"]);
   assert.deepEqual(Object.keys(left).sort(), ["border-bottom-left-radius", "border-left-width", "border-top-left-radius", "margin-left", "padding-left"]);
   assert.ok(Object.values({ ...right, ...left }).every(v => v === "0"), "a whole clone's padding would not fit where the line broke, and the piece would wrap again");
+});
+
+test("rules for the screen's size are kept off the PDF copy, at the same specificity", () => {
+  const guard = ":where(:not(.pdf-copy, .pdf-copy *))";
+  assert.equal(outsideCopy(".preview h1"), ".preview h1" + guard);
+  assert.equal(outsideCopy("body.side-open #side, .bar .label"), `body.side-open #side${guard}, .bar .label${guard}`);
+  // A pseudo-element stays last; commas and colons inside brackets are not split on.
+  assert.equal(outsideCopy(".note-resize::after"), `.note-resize${guard}::after`);
+  assert.equal(outsideCopy("a:hover:before"), `a:hover${guard}:before`);
+  assert.equal(outsideCopy(':is(td, th) .x:not(.a, .b)[title="a, b"]'), `:is(td, th) .x:not(.a, .b)[title="a, b"]${guard}`);
+  assert.equal(outsideCopy(outsideCopy(".preview h1")), ".preview h1" + guard, "kept off once only");
+  for (const media of ["(max-width: 860px)", "(min-width: 1180px)", "(width <= 600px)", "(max-height: 480px)", "(orientation: portrait)"]) assert.ok(isScreenSize(media), media);
+  for (const media of ["print", "(prefers-color-scheme: dark)", "(pointer: coarse)", "(hover: none)", "(prefers-reduced-motion: reduce)"]) assert.ok(!isScreenSize(media), media);
+});
+
+test("only a long word in a table cell may break anywhere", () => {
+  for (const text of ["Short", "Example key", "a sentence of ordinary words, with commas and full stops."]) assert.ok(!hasLongWord(text), text);
+  for (const text of ["see https://example.com/a/long/path/to/a/page", "0123456789abcdef0123456789abcdef", "src/part-1/a-longer-file-name.js"]) assert.ok(hasLongWord(text), text);
 });
