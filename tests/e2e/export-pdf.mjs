@@ -36,9 +36,28 @@ long+='## A table\n\n| Key | Text |\n| --- | --- |\n'+Array.from({length:30},(_,
 long+='## A code block taller than a page\n\n```text\n'+Array.from({length:90},(_,i)=>`${mark(id('C',i+1,3))} code line ${words(4)}`).join('\n')+'\n```\n\n';
 long+='## One paragraph taller than a page\n\n'+Array.from({length:60},(_,i)=>`${mark(id('Q',i+1))} ${words(9)}.`).join(' ')+'\n\n';
 long+='> [!note] A tall callout\n'+Array.from({length:60},(_,i)=>`> ${mark(id('K',i+1))} callout line ${words(5)}\n>`).join('\n')+'\n\n';
+long+='## A diagram taller than a page\n\n```mermaid\nflowchart TD\n'+Array.from({length:15},(_,i)=>`  N${i}[Step ${i+1}] --> N${i+1}[Step ${i+2}]`).join('\n')+'\n```\n\n';
 for(let i=1;i<=3;i++)long+=`## Heading ${mark(id('H',i))}\n\n${mark(id('R',i))} ${words(40)}\n\n`;
 long+=mark('LONGEND')+'\n';
 docs['Long export.md']=long;
+// A long task in the shape of a real one: its fields box, then its blocks, with long history lines full of code chips and task IDs.
+const taskMarkers=[];const tmark=m=>(taskMarkers.push(m),m);
+const chips=i=>`\`src/part-${i}/a-longer-file-name-${i}.js\` and \`tests/check-${i}.test.js\`${i%3===0?` (commit \`${(0xa1b2c3d+i*4099).toString(16)}\`), see T-${1+i%5}`:''}`;
+let task='---\nid: T-9\nstatus: In Progress\npriority: High\nassignee: Example Writer (Agent)\nreviewer: Example Reviewer\nrequested_by: Example Reviewer\narea: Features\ntype: Bug\ndue: 2026-12-20\nwork_time: 95\n---\n# A long task\n\n';
+task+='```description\n'+tmark('TDESC')+' As a reader, I want a long task to print whole. '+words(60)+'\n```\n\n';
+task+='```acceptance-criteria\n'+Array.from({length:12},(_,i)=>`- [${i%3?' ':'x'}] ${tmark(id('A',i+1))} ${words(14+i%4*4)} with ${chips(i)}`).join('\n')+'\n```\n\n';
+task+='```assets\nsrc/one-file.js\nsrc/another-file.js\ndocs/a-guide.md\n```\n\n';
+task+='```review\nchanged:\n- '+words(16)+'\ntest:\n- '+words(20)+'\n```\n\n';
+task+='```comments\n'+Array.from({length:8},(_,i)=>`- 2026-11-${10+i} Example Reviewer: ${tmark(id('M',i+1))} ${words(20+i%3*8)}, see ${chips(i)}.`).join('\n')+'\n```\n\n```commits\n```\n\n```task-history\n```\n\n';
+task+='```work-history\n'+Array.from({length:40},(_,i)=>`- 2026-11-${String(1+i%28).padStart(2,'0')} Example Writer (Agent): ${tmark(id('W',i+1))} ${words(12+i%6*5)}. Changed ${chips(i)}. Took ${5+i} minutes.`).join('\n')+'\n```\n';
+tmark('Took 44 minutes');
+// Notes: many paths, hashes, links and highlights in code chips, so dozens of chips wrap at every width.
+let seed=7;const rnd=n=>(seed=(seed*1103515245+12345)%2147483648,Math.floor(seed/65536)%n),hex=n=>Array.from({length:n},()=>'abcdef0123456789'[rnd(16)]).join('');
+const chip=()=>[()=>`src/part-${rnd(99)}/a-longer-file-name-${rnd(999)}.js`,()=>hex(20+rnd(30)),()=>`https://example.com/${hex(30+rnd(30))}`,()=>`a long highlight ${words(2+rnd(3))} here`][rnd(4)]();
+// The app shows a task's work history last, so these notes come before it, in the note and in the markers.
+const notes=Array.from({length:30},(_,p)=>id('N',p+1)+' '+Array.from({length:25+rnd(30)},(_,i)=>rnd(5)===0?'`'+chip()+'`':words(1+rnd(2))).join(' ')+'.');
+task=task.replace('```work-history','## Notes\n\n'+notes.join('\n\n')+'\n\n```work-history');taskMarkers.splice(taskMarkers.indexOf('W01'),0,...notes.map(n=>n.slice(0,3)));
+docs['Tasks/Long task.md']=task;
 const go=async path=>{await page.goto(BASE+'#/print-local/'+path.split('/').map(encodeURIComponent).join('/'),{waitUntil:'networkidle0'});await page.reload({waitUntil:'networkidle0'});if(path.endsWith('.csv'))await page.waitForFunction(()=>document.querySelector('#export-note-btn')?.hidden);else await page.waitForSelector('.note-body');};
 // When the PDF renderer's copy appears, record each line, row and picture box, and what follows each heading.
 const watchLayout=()=>page.evaluate(()=>{window.__slices=[];window.__layout=null;const observer=new MutationObserver(()=>{const c=document.querySelector('.html2pdf__container');if(!c||window.__layout)return;observer.disconnect();window.__layout='waiting';
@@ -51,21 +70,29 @@ const watchLayout=()=>page.evaluate(()=>{window.__slices=[];window.__layout=null
   else if(n.matches('tr,img,hr,.callout,.mermaid-diagram')&&!n.matches('.pdf-page-gap')){const r=n.getBoundingClientRect();if(r.height)items.push({kind:'box',text:n.tagName+' '+n.textContent.trim().slice(0,24),...rel(r)});}
  }
  for(const h of items.filter(i=>i.kind==='heading')){const after=items.slice(items.indexOf(h)+1).find(i=>i.kind==='box'||i.kind==='line'&&!i.inHeading);h.next=after?after.top:null;}
- window.__layout={items,height:c.getBoundingClientRect().height,width:c.getBoundingClientRect().width,text:c.textContent,gaps:[...c.querySelectorAll('.pdf-page-gap')].reduce((s,g)=>s+g.getBoundingClientRect().height,0)};});});observer.observe(document.body,{childList:true,subtree:true});});
+ // An inline box with a background (a code chip) that wraps is painted as one box over both lines' text: there must be none.
+ const painted=e=>{const s=getComputedStyle(e);return s.display==='inline'&&!/^(transparent|rgba\(0, 0, 0, 0\))$/.test(s.backgroundColor);};
+ const wrapped=[...c.querySelectorAll('*')].filter(e=>!e.closest('svg')&&painted(e)&&e.getClientRects().length>1).map(e=>e.textContent.slice(0,30));
+ const grid=c.querySelector('.tf-grid'),form=grid?.closest('.task-form');
+ const tf=grid&&{columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,grid:grid.getBoundingClientRect().width,form:form.clientWidth-parseFloat(getComputedStyle(form).paddingLeft)-parseFloat(getComputedStyle(form).paddingRight),lines:[...grid.querySelectorAll('.print-field')].map(e=>e.getClientRects().length)};
+ const graphics=[...c.querySelectorAll('img,svg')].filter(e=>!e.parentElement.closest('svg')).map(e=>{const f=(e.closest('.mermaid-diagram')||e).getBoundingClientRect();return{height:f.height,width:e.getBoundingClientRect().width,natural:parseFloat(e.style.maxWidth)||null};});
+ window.__layout={items,wrapped,tf,graphics,height:c.getBoundingClientRect().height,width:c.getBoundingClientRect().width,text:c.textContent,gaps:[...c.querySelectorAll('.pdf-page-gap')].reduce((s,g)=>s+g.getBoundingClientRect().height,0)};});});observer.observe(document.body,{childList:true,subtree:true});});
 // No line, row or picture that fits on a page runs across a page cut, no heading ends a page, and the text is whole and in order.
 const checkPages=async(file,label,expected=markers)=>{
  const{layout,slices}=await page.evaluate(()=>({layout:window.__layout,slices:window.__slices}));assert.ok(layout&&layout!=='waiting','the renderer copy was seen');
  const big=Math.max(...slices.map(s=>s.height)),cuts=slices.filter(s=>s.height===big),scale=cuts[0].scale,step=cuts[0].sh/scale;
  assert.ok(scale>=1&&cuts.every((s,i)=>s.sy===i*cuts[0].sh),'one slice per page, in order');
  const pdfPages=(fs.readFileSync(file,'latin1').match(/\/Type\s*\/Page[^s]/g)||[]).length;
- assert.equal(pdfPages,cuts.length,'one PDF page per slice');assert.equal(cuts.length,Math.ceil(Math.floor(Math.ceil(layout.height)*scale)/cuts[0].sh),'the slices cover the whole copy');
+ assert.equal(pdfPages,cuts.length,`one PDF page per slice (${pdfPages} pages, ${cuts.length} slices, scale ${scale}, height ${layout.height})`);assert.equal(cuts.length,Math.ceil(Math.floor(Math.ceil(layout.height)*scale)/cuts[0].sh),'the slices cover the whole copy');
  assert.ok(cuts.length<=Math.ceil((layout.height-layout.gaps)/step)+1,`at most one extra page from the gaps (${cuts.length} pages)`);
  const bad=[];for(let k=1;k<cuts.length;k++){const cut=k*step;
   for(const i of layout.items)if(i.kind!=='heading'&&(i.kind==='line'||i.bottom-i.top<=step)&&i.top<cut-0.5&&i.bottom>cut+0.5)bad.push(`page ${k} cut at ${cut.toFixed(1)} runs through ${i.kind} "${i.text}" (${i.top.toFixed(1)}-${i.bottom.toFixed(1)})`);
   for(const h of layout.items.filter(i=>i.kind==='heading'))if(h.bottom<=cut+0.5&&h.top>cut-step+6&&h.next!=null&&h.next>=cut-0.5)bad.push(`heading "${h.text}" ends page ${k}`);}
  assert.deepEqual(bad,[],label);
+ assert.deepEqual(layout.wrapped,[],label+': no wrapped code chip painted over the text beside it');
+ for(const g of layout.graphics){assert.ok(g.height<=step,`${label}: a picture or diagram fits one page (${g.height.toFixed(0)} px)`);if(g.natural)assert.ok(g.width<=g.natural+0.5,`${label}: a diagram is not drawn bigger than its own size`);}
  let at=-1;for(const m of expected){const i=layout.text.indexOf(m);assert.ok(i>at,`${m} is there, once, in order`);assert.equal(layout.text.indexOf(m,i+1),-1,`${m} is not repeated`);at=i;}
- return cuts.length;
+ return{pages:cuts.length,layout,step};
 };
 const openPdf=async()=>{await page.click('#more > summary');await page.click('#export-note-btn');await page.waitForSelector('#note-copy-format');await page.select('#note-copy-format','pdf');await page.click('dialog[open] .btn.primary');};
 const download=async(label)=>{
@@ -90,7 +117,15 @@ try{
   await page.$eval('.note-body h2 > .fold-part',e=>e.click());const folds=await page.evaluate(()=>localStorage.getItem('commonplace:folds:print-local:Print.md'));
   await watchLayout();const{file,snapshot}=await download(width+'-'+scheme);await checkPages(file,'Print sample at '+width+' '+scheme,['Print sample','EMBEDDED CONTENT','END OF PRINT SAMPLE']);assert.ok(snapshot.text.includes('EMBEDDED CONTENT'));assert.ok(snapshot.text.includes('FOLDED HEADING CONTENT'));assert.ok(snapshot.text.includes('END OF PRINT SAMPLE'));assert.equal(snapshot.color,"rgb(22, 22, 22)");assert.equal(snapshot.buttons,0);assert.equal(snapshot.folded,0);assert.equal(snapshot.diagram,true);assert.equal(snapshot.foreign,0);assert.equal(await page.evaluate(()=>localStorage.getItem('commonplace:folds:print-local:Print.md')),folds);await page.screenshot({path:OUT+'/screen-'+width+'-'+scheme+'.png'});console.log('PASS direct multipage PDF with expanded folds, image, table and SVG labels: '+file);
  }
- for(const width of[1280,390]){await page.setViewport({width,height:900});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);await go('Long export.md');if(width<700)await page.evaluate(()=>document.getElementById('side-close')?.click());await watchLayout();const{file}=await download('long-'+width);const pages=await checkPages(file,'long note at '+width);console.log(`PASS long note at ${width}px: ${pages} pages, no line, row or code line cut by a page break, no heading alone at a page end, text whole: ${file}`);}
+ for(const width of[1280,390]){await page.setViewport({width,height:900});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);await go('Long export.md');if(width<700)await page.evaluate(()=>document.getElementById('side-close')?.click());await watchLayout();const{file}=await download('long-'+width);const{pages,layout,step}=await checkPages(file,'long note at '+width);assert.ok(layout.graphics.some(g=>g.height>step*0.8),'the tall diagram is drawn as big as a page allows');console.log(`PASS long note at ${width}px: ${pages} pages, no line, row or code line cut by a page break, no heading alone at a page end, text whole: ${file}`);}
+ // A real task's shape: at desktop and phone width, and with the middle column and no line length limit.
+ for(const[width,column]of[[1280,false],[390,false],[1280,true]]){await page.setViewport({width,height:900});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
+  await page.evaluate(column=>{if(column){localStorage.setItem('commonplace:noteWidth',JSON.stringify('column'));localStorage.setItem('commonplace:lineLength','0');}else{localStorage.removeItem('commonplace:noteWidth');localStorage.removeItem('commonplace:lineLength');}},column);
+  await go('Tasks/Long task.md');if(width<700)await page.evaluate(()=>document.getElementById('side-close')?.click());await watchLayout();const label='long task at '+width+(column?' in the middle column':'');
+  const{file}=await download('long-task-'+width+(column?'-column':''));const{pages,layout}=await checkPages(file,label,taskMarkers);
+  assert.ok(layout.tf,'the task fields box is in the copy');assert.equal(layout.tf.columns,4,label+': the fields box keeps two label and value pairs a row');assert.ok(layout.tf.grid>=layout.tf.form-1,label+': the fields fill the box');assert.ok(layout.tf.lines.every(n=>n===1),label+': each short field value is on one line');
+  console.log(`PASS ${label}: ${pages} pages, no line cut at a page break, no code chip painted over text, the fields box whole: ${file}`);}
+ await page.evaluate(()=>{localStorage.removeItem('commonplace:noteWidth');localStorage.removeItem('commonplace:lineLength');});
  await page.setViewport({width:1280,height:1000});await go('Tasks/Example.md');const task=await download('task');assert.ok(task.snapshot.text.includes('Example Reader'));assert.ok(task.snapshot.text.includes('SAVED HISTORY CONTENT'));assert.ok(task.snapshot.text.includes('Completed check'));console.log('PASS task fields, criteria and saved comments/history survive');
  await page.click('#mode button:nth-child(2)');await page.click('.editor-pane .cm-content');await page.keyboard.down('Control');await page.keyboard.press('End');await page.keyboard.up('Control');await page.keyboard.type('\nUNSAVED PDF TEXT');await page.waitForFunction(()=>Object.keys(localStorage).some(k=>k.includes(':draft:')));const before=await page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.includes(':draft:')));const draft=await download('unsaved');assert.ok(draft.snapshot.text.includes('UNSAVED PDF TEXT'));assert.equal(await page.$eval('#save-btn',e=>e.disabled),false);assert.deepEqual(await page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.includes(':draft:'))),before);console.log('PASS unsaved text is included without saving or discarding the draft');
  await page.reload({waitUntil:'networkidle0'});await go('Broken image.md');await download('broken');console.log('PASS broken image keeps a readable export');

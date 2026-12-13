@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { innerRatio, pageHeight, pdfScale, copyWidth, isCut, isAtPageTop, isOrphanHeading } from "../src/pdf-pages.js";
+import { innerRatio, pageHeight, pdfScale, copyWidth, isCut, isAtPageTop, isOrphanHeading, highestOnLine, paintsBox, splitLine, fittedWidth, sliceSide } from "../src/pdf-pages.js";
 
 const A4 = innerRatio(16), WIDTH = 178 * 96 / 25.4;   // 178 mm of paper inside 16 mm margins, in CSS px
 
@@ -53,4 +53,50 @@ test("a heading is alone at a page's end when what follows it starts on the next
   assert.equal(isOrphanHeading({ top: 1950, bottom: 1980 }, 1985, cut, page), false, "its text follows on the same page");
   assert.equal(isOrphanHeading({ top: 1950, bottom: 1980 }, Infinity, cut, page), false, "nothing follows: the note ends");
   assert.equal(isOrphanHeading({ top: 1002, bottom: 1030 }, 2003, cut, page), false, "already at the top of its page: moving it would not help");
+});
+
+test("a line moved below a cut is measured by its highest text, not by a smaller chip it starts with", () => {
+  // A line of 14 px text starting with a 12 px code chip: the chip sits 3 px lower than the text beside it.
+  const chip = { top: 1003, bottom: 1019, width: 80, height: 16 }, text = { top: 1000, bottom: 1019, width: 300, height: 19 };
+  const above = { top: 979, bottom: 998, width: 400, height: 19 }, below = { top: 1021, bottom: 1040, width: 400, height: 19 };
+  assert.equal(highestOnLine(chip, [chip, text, above, below]), 1000, "the text beside the chip, not the lines above or below");
+  assert.equal(highestOnLine(text, [text, chip]), 1000);
+  assert.equal(highestOnLine(chip, [{ top: 900, bottom: 1100, width: 0, height: 0 }]), 1003, "an empty box is not on the line");
+  assert.equal(highestOnLine(chip, [{ top: 960, bottom: 1019, width: 40, height: 59 }]), 960, "a tall inline picture on the line counts");
+});
+
+test("an inline box with a background or a border is painted as a box; plain text is not", () => {
+  const plain = { backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none", borderTopWidth: "0px", borderRightWidth: "0px", borderBottomWidth: "0px", borderLeftWidth: "0px",
+    borderTopStyle: "none", borderRightStyle: "none", borderBottomStyle: "none", borderLeftStyle: "none" };
+  assert.equal(paintsBox(plain), false);
+  assert.equal(paintsBox({ ...plain, backgroundColor: "transparent" }), false);
+  assert.equal(paintsBox({ ...plain, backgroundColor: "rgb(245, 245, 245)" }), true, "a code chip");
+  assert.equal(paintsBox({ ...plain, borderBottomWidth: "1px", borderBottomStyle: "solid" }), true, "a tag with a border");
+  assert.equal(paintsBox({ ...plain, borderBottomWidth: "1px" }), false, "a border with no style shows nothing");
+});
+
+test("a wrapped chip is split where its second line starts, with the space between kept outside both pieces", () => {
+  assert.deepEqual(splitLine("tests/check-25.test.js", 12), { head: "tests/check-", space: "", rest: "25.test.js" });
+  assert.deepEqual(splitLine("a long highlight here", 7), { head: "a long", space: " ", rest: "highlight here" });
+  assert.equal(splitLine("on the next line", 0), null, "nothing on the first line: kept whole");
+  assert.equal(splitLine("  next", 2), null, "only space on the first line");
+  assert.equal(splitLine("short", 5), null);
+  const text = "src/a-very-long-file-name.js", parts = splitLine(text, 10);
+  assert.equal(parts.head + parts.space + parts.rest, text, "no text is lost or added");
+});
+
+test("a picture or diagram taller than a page is drawn narrower, so it fits one page with its frame", () => {
+  const page = 1000;
+  assert.equal(fittedWidth({ width: 300, height: 600 }, { width: 673, height: 640 }, page), null, "it fits: unchanged");
+  const width = fittedWidth({ width: 400, height: 1600 }, { width: 673, height: 1640 }, page);
+  assert.ok(width > 0 && width < 400);
+  assert.ok(1600 * width / 400 + 40 <= page - 2 * 2, "the frame with the smaller picture fits a page");
+  assert.equal(fittedWidth({ width: 400, height: 0 }, { width: 673, height: 2000 }, page), null, "nothing drawn: left alone");
+});
+
+test("split pieces are sliced like a wrapped box: nothing where the line breaks, so each piece is as wide as its part was", () => {
+  const right = sliceSide("right"), left = sliceSide("left");
+  assert.deepEqual(Object.keys(right).sort(), ["border-bottom-right-radius", "border-right-width", "border-top-right-radius", "margin-right", "padding-right"]);
+  assert.deepEqual(Object.keys(left).sort(), ["border-bottom-left-radius", "border-left-width", "border-top-left-radius", "margin-left", "padding-left"]);
+  assert.ok(Object.values({ ...right, ...left }).every(v => v === "0"), "a whole clone's padding would not fit where the line broke, and the piece would wrap again");
 });
