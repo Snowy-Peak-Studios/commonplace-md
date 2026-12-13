@@ -21,6 +21,8 @@
   #print-note .print-field { font-weight: 600; overflow-wrap: anywhere; }
   #print-note .print-checkbox { margin-right: 5pt; font-family: "Segoe UI Symbol", sans-serif; }
   #print-note .props { margin: 0 0 10pt; }
+  #print-note .task-history { margin: 8pt 0; padding: 8pt; }
+  #print-note .task-history-list > li { margin: 4pt 0; padding-bottom: 4pt; }
   #print-note details > summary { list-style: none; }
   /* Everything is open on paper: no fold arrows (a callout's on its title line, the Properties box's). */
   #print-note details.callout > summary::after, #print-note .props > summary .icon { display: none !important; }
@@ -70,6 +72,9 @@
   .pdf-copy .print-field { font-weight: 600; overflow-wrap: anywhere; }
   .pdf-copy .print-checkbox { margin-right: 5pt; font-family: "Segoe UI Symbol", sans-serif; }
   .pdf-copy .props { margin: 0 0 10pt; }
+  /* Keep the screen timeline's spacious rows compact on paper without dropping any history. */
+  .pdf-copy .task-history { margin: 8pt 0; padding: 8pt; }
+  .pdf-copy .task-history-list > li { margin: 4pt 0; padding-bottom: 4pt; }
   .pdf-copy details > summary { list-style: none; }
   /* Everything is open on paper: no fold arrows (a callout's on its title line, the Properties box's). */
   .pdf-copy details.callout > summary::after, .pdf-copy .props > summary .icon { display: none !important; }

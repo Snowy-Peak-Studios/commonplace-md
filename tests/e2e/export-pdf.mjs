@@ -48,15 +48,19 @@ task+='```description\n'+tmark('TDESC')+' As a reader, I want a long task to pri
 task+='```acceptance-criteria\n'+Array.from({length:12},(_,i)=>`- [${i%3?' ':'x'}] ${tmark(id('A',i+1))} ${words(14+i%4*4)} with ${chips(i)}`).join('\n')+'\n```\n\n';
 task+='```assets\nsrc/one-file.js\nsrc/another-file.js\ndocs/a-guide.md\n```\n\n';
 task+='```review\nchanged:\n- '+words(16)+'\ntest:\n- '+words(20)+'\n```\n\n';
-task+='```comments\n'+Array.from({length:8},(_,i)=>`- 2026-11-${10+i} Example Reviewer: ${tmark(id('M',i+1))} ${words(20+i%3*8)}, see ${chips(i)}.`).join('\n')+'\n```\n\n```commits\n```\n\n```task-history\n```\n\n';
-task+='```work-history\n'+Array.from({length:40},(_,i)=>`- 2026-11-${String(1+i%28).padStart(2,'0')} Example Writer (Agent): ${tmark(id('W',i+1))} ${words(12+i%6*5)}. Changed ${chips(i)}. Took ${5+i} minutes.`).join('\n')+'\n```\n';
+task+='```comments\n'+Array.from({length:8},(_,i)=>`- 2026-11-${10+i} Example Reviewer: ${tmark(id('M',i+1))} ${words(20+i%3*8)}, see ${chips(i)}.`).join('\n')+'\n```\n\n';
+task+='```task-history\n'+Array.from({length:40},(_,i)=>`- 2026-11-${String(1+i%28).padStart(2,'0')} Example Writer (Agent): ${tmark(id('W',i+1))} ${words(12+i%6*5)}. Changed ${chips(i)}. Took ${5+i} minutes.`).join('\n')+'\n```\n';
 tmark('Took 44 minutes');
 // Notes: many paths, hashes, links and highlights in code chips, so dozens of chips wrap at every width.
 let seed=7;const rnd=n=>(seed=(seed*1103515245+12345)%2147483648,Math.floor(seed/65536)%n),hex=n=>Array.from({length:n},()=>'abcdef0123456789'[rnd(16)]).join('');
 const chip=()=>[()=>`src/part-${rnd(99)}/a-longer-file-name-${rnd(999)}.js`,()=>hex(20+rnd(30)),()=>`https://example.com/${hex(30+rnd(30))}`,()=>`a long highlight ${words(2+rnd(3))} here`][rnd(4)]();
 // The app shows a task's work history last, so these notes come before it, in the note and in the markers.
 const notes=Array.from({length:30},(_,p)=>id('N',p+1)+' '+Array.from({length:25+rnd(30)},(_,i)=>rnd(5)===0?'`'+chip()+'`':words(1+rnd(2))).join(' ')+'.');
-task=task.replace('```work-history','## Notes\n\n'+notes.join('\n\n')+'\n\n```work-history');taskMarkers.splice(taskMarkers.indexOf('W01'),0,...notes.map(n=>n.slice(0,3)));
+task=task.replace('```task-history','## Notes\n\n'+notes.join('\n\n')+'\n\n```task-history');
+// The printed timeline follows saved dates newest first, keeping equal-date entries stable.
+const workOrder=Array.from({length:40},(_,i)=>i).sort((a,b)=>(b%28)-(a%28));
+taskMarkers.splice(taskMarkers.indexOf('W01'),41,...notes.map(n=>n.slice(0,3)),
+ ...workOrder.flatMap(i=>i===39?[id('W',i+1),'Took 44 minutes']:[id('W',i+1)]));
 docs['Tasks/Long task.md']=task;
 const go=async path=>{await page.goto(BASE+'#/print-local/'+path.split('/').map(encodeURIComponent).join('/'),{waitUntil:'networkidle0'});await page.reload({waitUntil:'networkidle0'});if(path.endsWith('.csv'))await page.waitForFunction(()=>document.querySelector('#export-note-btn')?.hidden);else await page.waitForSelector('.note-body');};
 // When the PDF renderer's copy appears, record each line, row and picture box, and what follows each heading.
