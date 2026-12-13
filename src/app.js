@@ -4426,7 +4426,7 @@ async function taskStates(repo, tree, paths) {
 
 /** The answer written on each task (`taskAnswer`), from its whole text: cached by blob sha, like `taskStates`. */
 async function taskAnswers(repo, tree, paths, identity) {
-  const cacheName = `taskAnswer2:${identity.login}:${identity.agent}`;
+  const cacheName = `taskAnswer3:${identity.login}:${identity.agent}`;
   const cache = baseCache(cacheName, repo);
   const missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
   if (missing.length) {

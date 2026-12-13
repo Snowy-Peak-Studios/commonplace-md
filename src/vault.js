@@ -736,7 +736,7 @@ export function addComment(text, start, close, body, login, now = new Date()) {
     const id = pending.id || crypto.randomUUID();
     entry.splice(entry.length - content.length, 0, `${indent}    <!-- answer-to: ${id} ${encodeURIComponent(pending.context)} -->`, "");
     lines.splice(close, 0, ...entry);
-    if (!pending.id) lines.splice(pending.line + 1, 0, `<!-- question-id: ${id} -->`);
+    if (!pending.id) lines.splice(pending.line + 1, 0, `${pending.indent || ""}<!-- question-id: ${id} -->`);
     return lines.join("\n");
   }
   lines.splice(close, 0, ...entry);
@@ -1062,8 +1062,10 @@ export function questionTasks(notes, owner = "", login = "") {
  * The answer written on a task: what follows its `**Answer:**` line (or an *Answer* heading), up to the next
  * heading, a `---` line or the acceptance criteria (a checkbox line, for a task with no heading over them),
  * trimmed. With a configured { login, agent }, a linked posted reply is the fallback; otherwise "".
+ * A current Question comment supersedes written legacy answers and requires its own linked reply.
  */
 export function taskAnswer(text, identity = {}) {
+  if (pendingQuestion(text)?.comment) return taskCommentAnswer(text, identity)?.text || "";
   return writtenTaskAnswer(text) || taskCommentAnswer(text, identity)?.text || "";
 }
 
@@ -1081,18 +1083,48 @@ function writtenTaskAnswer(text) {
   return [first, ...original.slice(lines[at].line + 1, end?.line)].join("\n").trim();
 }
 
-/** The current Question section, bound to both its prompt and its lifetime in the task. */
+/** The latest Question comment (or an older Question section), bound to its content and lifetime. */
 function pendingQuestion(text) {
   const src = toLf(text), fm = splitFrontMatter(src);
   const question = fm && /^question:[ \t]*(.+)$/m.exec(fm.raw)?.[1]?.trim();
   if (!question || /^(?:"\s*"|'\s*'|null|~)$/i.test(question)) return null;
   const lines = src.split("\n"), prose = [...proseLines(lines)];
+  const marker = /^\s*<!-- question-id: ([\w-]+) -->\s*$/;
+  let comment = null;
+  for (let i = 0; i < prose.length; i++) {
+    const p = prose[i];
+    if (p.section !== "comments" || !/^ {0,3}- /.test(p.text) || !commentHeader(p.text.trimStart().slice(2))) continue;
+    const body = [];
+    let end = lines.length;
+    for (let j = i + 1; j < prose.length; j++) {
+      if (prose[j].section !== "comments" || prose[j].boundary
+        || /^ {0,3}- /.test(prose[j].text) && commentHeader(prose[j].text.trimStart().slice(2))) {
+        end = prose[j].line;
+        break;
+      }
+      body.push(prose[j]);
+    }
+    const prompt = lines.slice(p.line + 1, end);
+    const first = body.find((l) => l.text.trim() && !marker.test(l.text));
+    const firstRaw = prompt.find((l) => l.trim() && !marker.test(l));
+    const indent = p.text.match(/^ */)[0] + "    ";
+    // Require the literal first body line: quotes, code examples and ordinary follow-ups aren't questions.
+    if (!first || firstRaw !== first.text || !first.text.startsWith(indent)
+      || !/^\*\*Question:\*\*(?:\s|$)/.test(first.text.slice(indent.length))) continue;
+    comment = {
+      comment: true,
+      line: first.line,
+      indent,
+      id: prompt.map((l) => marker.exec(l)?.[1]).find(Boolean) || "",
+      context: question + "\n" + p.text + "\n" + prompt.filter((l) => !marker.test(l)).join("\n").trim(),
+    };
+  }
+  if (comment) return comment;
   const at = prose.findIndex((p) => (!p.section || p.section === "description") && /^#{2,6}\s+(?:\S+\s+)?Question\s*$/i.test(p.text));
   if (at < 0) return null;
   const start = prose[at].line;
   const end = prose.slice(at + 1).find((p) => p.boundary || /^#{1,6}\s|^\s*\*\*Answer:?\*\*:?/i.test(p.text))?.line ?? lines.length;
   const prompt = lines.slice(start + 1, end);
-  const marker = /^<!-- question-id: ([\w-]+) -->$/;
   const id = prompt.map((l) => marker.exec(l)?.[1]).find(Boolean) || "";
   const context = question + "\n" + prompt.filter((l) => !marker.test(l)).join("\n").trim();
   return { line: start, id, context };

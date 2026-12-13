@@ -904,6 +904,54 @@ test("posted answers belong to the current question and configured person and ag
   assert.equal(findMentions(post(mention, "@bob-example This one.")).find((m) => m.login === "ann-example").answered, true, "question metadata does not hide a posted mention reply");
 });
 
+test("question comments bind replies to their current content and lifetime, preserving the thread", async () => {
+  const { taskAnswer, taskCommentAnswer, findMentions, setProps } = await import("../src/vault.js");
+  const identity = { login: "ann-example", agent: "anns-agent" };
+  const question = '- **anns-agent** · 2026-11-24 09:00 UTC\n\n    **Question:** Which format?\n\n    - **(a) Markdown** (my pick): keeps links.\n    - **(b) Plain text**: fewer features.\n';
+  const original = '---\nid: X-1\nquestion: "Which format?"\n---\n# Task\n\n```comments\n' + question + '```\n';
+  const post = (src, body, login = identity.login) => {
+    const lines = src.split("\n"), start = lines.indexOf("```comments"), close = lines.indexOf("```", start + 1);
+    return addComment(src, start, close, body, login, new Date("2026-11-24T10:00:00Z"));
+  };
+  const answered = post(original, "@anns-agent Use Markdown.");
+  assert.match(answered, /    \*\*Question:\*\* Which format\?\n    <!-- question-id: /);
+  assert.equal(taskAnswer(answered, identity), "@anns-agent Use Markdown.");
+  assert.match(taskCommentAnswer(answered, identity).question, /anns-agent.*09:00 UTC/);
+  assert.equal(taskAnswer(post(answered, "An ordinary follow-up."), identity), "@anns-agent Use Markdown.");
+  assert.equal(findMentions(answered).find((m) => m.login === "anns-agent").questionId.includes("Which%20format"), true);
+  for (const [from, to] of [["Which format?\n", "Which colour?\n"], ["keeps links", "drops links"], ["09:00 UTC", "09:01 UTC"], ['question: "Which format?"', 'question: "Which colour?"']]) {
+    assert.equal(taskAnswer(answered.replace(from, to), identity), "", `edited question: ${from}`);
+  }
+  assert.equal(taskAnswer(setProps(answered, [["question", ""]]), identity), "");
+  assert.equal(taskAnswer(post(original, "@anns-agent Use Markdown.", "bob-example"), identity), "");
+  assert.equal(taskAnswer(post(original, "Just mentioning @anns-agent."), identity), "");
+  assert.equal(taskAnswer(post(original, "@anns-agent"), identity), "");
+  const reasked = answered.replace(/\n```\n$/, "\n" + question + "```\n");
+  assert.equal(taskAnswer(reasked, identity), "", "an identical new question cannot inherit an old answer");
+  assert.equal(taskAnswer(post(reasked, "@anns-agent Plain text this time."), identity), "@anns-agent Plain text this time.");
+  const resolved = answered.replace("**Question:**", "**Question resolved:**");
+  assert.equal(taskAnswer(resolved, identity), "", "resolved comments remain history");
+  for (const fake of ["> **Question:** Which format?", "`**Question:** Which format?`", "```md\n    **Question:** Which format?\n    ```", "```md\n    Example\n    ```\n\n    **Question:** Which format?", "An ordinary note.\n\n    **Question:** Which format?"]) {
+    const src = original.replace(question, '- **anns-agent** · 2026-11-24 09:00 UTC\n\n    ' + fake + '\n');
+    assert.equal(taskAnswer(post(src, "@anns-agent Use Markdown."), identity), "", fake);
+  }
+  const legacy = original.replace("```comments\n", "## ❓ Question\n\nOld prompt.\n\n**Answer:**\n\n```comments\n");
+  assert.match(taskCommentAnswer(post(legacy, "@anns-agent Use Markdown."), identity).question, /\*\*Question:\*\*/,
+    "the comment question takes precedence over a legacy section");
+  const previouslyAnswered = legacy.replace("**Answer:**\n", "**Answer:** Use the older answer.\n");
+  assert.equal(taskAnswer(previouslyAnswered, identity), "", "a new question comment supersedes a written legacy answer");
+  assert.equal(taskAnswer(previouslyAnswered), "", "a written legacy answer cannot bypass missing configured identity");
+  const freshReply = post(previouslyAnswered, "@anns-agent Answer the new question.");
+  assert.equal(taskAnswer(freshReply, identity), "@anns-agent Answer the new question.");
+  assert.equal(taskAnswer(freshReply.replace("keeps links", "drops links"), identity), "", "editing the new question invalidates its reply without reviving the legacy answer");
+  const withCode = original.replace(/\n```\n$/, '\n    ```md\n    Example option A\n    ```\n\n```\n');
+  const codeAnswered = post(withCode, "@anns-agent Use Markdown.");
+  assert.equal(taskAnswer(codeAnswered, identity), "@anns-agent Use Markdown.", "a question ending in a code example can be answered");
+  assert.match(codeAnswered, /    \*\*Question:\*\* Which format\?\n    <!-- question-id: /);
+  assert.equal(taskAnswer(codeAnswered.replace("Example option A", "Example option B"), identity), "", "trailing fenced content is part of the question identity");
+  assert.equal(taskAnswer(post(codeAnswered, "An ordinary follow-up."), identity), "@anns-agent Use Markdown.", "a later comment does not enter the question identity");
+});
+
 test("the answer written on a task: after its Answer line or heading, up to the next heading", async () => {
   const { taskAnswer } = await import("../src/vault.js");
   const task = (answer) => `---\nid: T-1\nquestion: "Books only?"\n---\n\n# Reading list\n\n## ❓ Question\n\n- **(a) Books only**\n\n${answer}\n## Acceptance criteria\n\n- [ ] Done\n`;

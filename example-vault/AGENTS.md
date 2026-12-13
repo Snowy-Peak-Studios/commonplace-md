@@ -152,23 +152,23 @@ A question lives on the task it's about, with its answer next to it. The inbox o
 
 1. **On the task**, two things:
    - `question:` in its properties: the question in a few words, e.g. `question: "Books only, or articles too?"`. The app finds the open questions by it.
-   - A *Question* part right under the user story, before the acceptance criteria: who asks and the date, the question, the options (your pick first, with why), and an empty **Answer:** line for your person:
+   - An attributed agent comment in the task's comments block, starting its first body line with **Question:**. Include the options, with your pick first and why. Use a standard comment header and four-space body indentation:
 
-     ```markdown
-     ## ❓ Question
+     ````markdown
+     ```comments
+     - **your-agent** · 2026-05-01 10:00 UTC
 
-     *(Claude, 2026-05-01)* Should the list hold only books, or articles too?
+         **Question:** Books only, or articles too?
 
-     - **(a) Books only** (my pick): the list stays short.
-     - **(b) Articles too**: ...
-
-     **Answer:**
+         - **(a) Books only** (my pick): the list stays short.
+         - **(b) Articles too**: one place for everything to read.
      ```
+     ````
 
-     One question per task at a time; several open ones go in the same part as (1), (2).
-2. **In your person's inbox**, under **Needs attention**: a ` ```needs-attention ` block there lists the task by itself (from its `question:`), so write nothing. With no block there, write one line, `- [[<task title>]]: <the question in a few words>`, nothing more.
-3. **The answer** can go under **Answer:** on the task, or in a fresh dated comment on that task. A comment counts only when its author is the inbox's configured `github` login and its text starts with the configured `agent_mention` (for example, `@your-agent`), and the task has its current *Question* part. The app links the comment to that question; only comments with nonempty text after the agent mention count, and the latest valid matching reply wins. Older comments without that link, other people's comments and comments for an earlier question do not count. If the question or the `question` property changes, old comment replies stop counting. Write **Answer:** or post a fresh reply to the new question. The answer means *Answered, waiting for the agent*; it does not complete the task or bypass review.
-4. **Acting on it**: do what the answer says, then record the author, their words and the decision in the task's notes. Remove the whole *Question* part, including its hidden question marker, empty `question:`, and take the inbox's line out if you wrote one. Tick the criterion it settles (and drop `ready: decision`).
+     One open question comment per task at a time; related decisions go in the same comment as (1), (2). The newest question comment is current. Do not copy a hidden question marker into a new question.
+2. **In your person's inbox**, under **Needs attention**: a ` ```needs-attention ` block lists the task automatically from `question:`. With no block there, write one line linking to the task and summarising the question.
+3. **The answer**: Post a fresh dated comment starting with `@your-agent`, using the name in `agent_mention`. It counts only when its author matches the inbox's configured `github` login and the app links it to the current question. Only nonempty text after the agent mention counts; the latest valid reply wins. Older unlinked comments, other authors and replies to an earlier question do not count. Changing the question, options, author/date or `question` property invalidates linked replies; post a fresh reply. The answer means *Answered, waiting for the agent*; it does not complete the task or bypass review.
+4. **Acting on it**: do what the answer says. The agent records the author, words and decision, changes the question label to **Question resolved:** and clears `question`. Keep both comments as history. Older *Question* parts and their **Answer:** lines still work until migrated; remove those parts after acting on their answers. Answering alone does not complete a task or bypass review. Remove any inbox line you wrote. Tick the criterion it settles and drop `ready: decision`.
 5. **A question with no task**: make the task first if it's work for this vault; if it isn't, ask it in the inbox as a whole item.
 
 Then move on to another task while it waits.

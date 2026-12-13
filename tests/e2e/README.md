@@ -71,7 +71,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Answered questions check
 
-`node answered-questions.mjs <screenshots-folder>` makes a local browser vault with fictional people, an inbox and two tasks with questions. An answered question must fold under *Answered, waiting for the agent*, apart from what waits, and stay so after a reload; once both are answered nothing waits and the Inbox dot is off; a question the agent cleared leaves the list. Desktop/phone light/dark screenshots. No token or remote calls.
+`node answered-questions.mjs <screenshots-folder>` makes a local browser vault with fictional people, an inbox, a question in an attributed agent comment and an older answered Question section. Posting a linked reply to the comment question must fold it under *Answered, waiting for the agent*, apart from what waits, and stay so after a reload; once both are answered nothing waits and the Inbox dot is off; a question the agent cleared leaves the list. Re-asking with identical wording must require a fresh linked reply. Desktop/phone light/dark screenshots. No token or remote calls.
 
 ## Comment reply check
 
