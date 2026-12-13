@@ -152,7 +152,7 @@ A question lives on the task it's about, with its answer next to it. The inbox o
 
 1. **On the task**, two things:
    - `question:` in its properties: the question in a few words, e.g. `question: "Books only, or articles too?"`. The app finds the open questions by it.
-   - An attributed agent comment in the task's comments block, starting its first body line with **Question:**. Include the options, with your pick first and why. Use a standard comment header and four-space body indentation:
+   - An attributed agent comment in the task's comments block, starting its first body line with **Question:**. Include the options, with your pick first and why. Use the inbox's `agent_mention` as the author, so Reply suggests the right agent, with a standard comment header and four-space body indentation:
 
      ````markdown
      ```comments
