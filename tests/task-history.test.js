@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHub } from "../src/github.js";
-import { taskHistoryChanges, historyValue, loadTaskHistory } from "../src/task-history.js";
+import { taskHistoryChanges, historyValue, loadTaskHistory, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory } from "../src/task-history.js";
 import { createMarkdown, renderNote } from "../src/markdown.js";
 
 const note = (yaml, body = "# A task\n") => `---\n${yaml}\n---\n${body}`;
@@ -77,4 +77,82 @@ test("cancelled history stops before snapshots and deletion reports removed valu
   const github = { fileCommits: async () => { live = false; return [{ sha: 'a', parents: [] }]; }, readTextAt: async () => { reads++; return { text: '' }; } };
   await assert.rejects(loadTaskHistory(github, {}, 'A', { current: () => live }), /History view changed/);
   assert.equal(reads, 0);
+});
+
+
+test("one timeline merges work notes, dated commit links, legacy sources and remote fields", () => {
+  const url = "https://github.com/example/notes/commit/abcdef0123456789";
+  const text = note(`id: X-1\ncommits:\n  - '[abcdef0](${url}) Saved change'`,
+    `# A task\n\n\`\`\`task-history\n- 2026-01-03T10:00:00Z \u00b7 [abcdef0](${url}) Saved change\n- 2026-01-02: New work.\n\n    Kept **Markdown** and a second paragraph.\n\`\`\`\n\n\`\`\`work-history\n2026-01-01: Old work.\nUndated continuation.\n\`\`\`\n`);
+  const stored = storedTaskHistory(text);
+  assert.equal(stored.length, 3);
+  assert.equal(stored[0].kind, "commit");
+  assert.equal(stored[0].date, "2026-01-03T10:00:00Z");
+  assert.match(stored[1].markdown, /Kept \*\*Markdown\*\*/);
+  assert.match(stored[2].markdown, /Undated continuation/);
+  const rows = mergeTaskHistory(stored, [{ date: "2026-01-02T12:00:00Z", sha: "field", field: "status", before: "To Do", after: "Done" }]);
+  assert.deepEqual(rows.map(x => x.date), ["2026-01-03T10:00:00Z", "2026-01-02T12:00:00Z", "2026-01-02", "2026-01-01"]);
+});
+test("unknown dates and unstructured old prose survive; another-task options are not work notes", () => {
+  const text = '# A\n```task-history\ntask: X-2\n```\n```work-history\nAn older note without a date.\n\nMore prose.\n```\n';
+  const rows = storedTaskHistory(text);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].date, "");
+  assert.match(rows[0].markdown, /More prose/);
+  assert.equal(mergeTaskHistory(rows, [{ date: '2026-01-01', sha: 'a', field: null }])[1], rows[0]);
+});
+test("malformed current properties keep the source work entries visible", () => {
+  const text = note('id: X-1\nbroken: [', '# A\n```task-history\n- 2026-01-02: New work.\n```\n```work-history\n2026-01-01: Old work.\n```\n');
+  assert.deepEqual(storedTaskHistory(text).map(row => [row.kind, row.markdown]), [
+    ['work', '2026-01-02: New work.'], ['work', '2026-01-01: Old work.'],
+  ]);
+});
+test("duplicate remote pages and saved commit links are shown once without hiding different field rows", () => {
+  const stored = [{ kind: 'commit', url: 'https://github.com/example/notes/commit/abcdef0', date: '', markdown: 'old' },
+    { kind: 'commit', url: 'https://github.com/example/notes/commit/abcdef0', date: '', markdown: 'copy' }];
+  const changes = [{ date: '2026-01-01', sha: 'abcdef0', field: 'status' }, { date: '2026-01-01', sha: 'abcdef0', field: null }];
+  assert.equal(mergeTaskHistory(stored, [...changes, ...changes]).length, 3);
+});
+test("a property named body and a text edit in the same commit remain distinct", () => {
+  const changes = [{ sha: 'same', field: 'body', before: 'old', after: 'new' }, { sha: 'same', field: null }];
+  assert.deepEqual(mergeTaskHistory([], [...changes, ...changes]), changes);
+});
+
+
+test("nested code stays in a multiline saved work entry", () => {
+  const text = '````task-history\n- 2026-01-01: Probe\n\n```text\ntask: X-1\n- code, not another entry\n```\n\n- 2026-01-02: Finished.\n````\n';
+  const rows = storedTaskHistory(text);
+  assert.equal(rows.length, 2);
+  assert.match(rows[1].markdown, /```text\ntask: X-1\n- code, not another entry\n```/);
+  assert.equal(hasOwnTaskHistory(text), true);
+  assert.doesNotMatch(renderNote(createMarkdown(), text, {}).html, /data-task=/);
+});
+
+test("indented work continuations render their formatting and links", () => {
+  const text = '```task-history\n- 2026-01-02: New work.\n\n    Kept **Markdown** and a [link](https://example.com).\n```\n';
+  const [row] = storedTaskHistory(text);
+  const html = createMarkdown().render(row.markdown);
+  assert.match(html, /Kept <strong>Markdown<\/strong> and a <a href="https:\/\/example\.com">link<\/a>/);
+  assert.doesNotMatch(html, /<pre>/);
+});
+
+test("legacy work history preserves task and sprint prose", () => {
+  const text = '```task-history\n```\n```work-history\n2026-03-04: tracked item\ntask: an ordinary legacy line\n- sprint: another work entry\n```\n';
+  assert.deepEqual(storedTaskHistory(text).map(row => row.markdown), [
+    '2026-03-04: tracked item\ntask: an ordinary legacy line', 'sprint: another work entry',
+  ]);
+});
+
+
+test("history examples inside code are not records or a task's own history block", () => {
+  const example = '~~~~markdown\n```task-history\n- 2026-01-01: Only example.\n```\n~~~~\n';
+  assert.deepEqual(storedTaskHistory(example), []);
+  assert.equal(hasOwnTaskHistory(example), false);
+  const reference = '```task-history\ntask: X-2\n```\n';
+  assert.equal(hasOwnTaskHistory(reference), false);
+  assert.equal(hasOwnTaskHistory(reference + '```task-history\n- 2026-01-02: Real work.\n```\n'), true);
+  assert.equal(storedTaskHistory(example + '~~~work-history\n2026-01-03: Real old work.\n~~~\n').length, 1);
+  const yamlExample = note('id: X-1\nexample: |\n  ```task-history\n  - 2026-01-01: Only example.\n  ```', '# A');
+  assert.equal(hasOwnTaskHistory(yamlExample), false);
+  assert.deepEqual(storedTaskHistory(yamlExample), []);
 });

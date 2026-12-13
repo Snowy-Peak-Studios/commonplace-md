@@ -1351,25 +1351,27 @@ const subs = await page.evaluate(() => ({
 }));
 check(subs.count === "2 of 3 done" && subs.done === "2" && subs.width === "67%", "with a bar of how many are done: " + JSON.stringify(subs));
 check(/^T-3.*Try the app on a phone.*In Progress$/.test(subs.rows[0] ?? ""), "the open one first, with its ID and status: " + subs.rows[0]);
-check(await until(() => document.querySelectorAll(".commits .st-list li").length === 2, 15000), "the task lists the two commits in its commits property");
+check(await until(() => document.querySelectorAll(".task-history .history-commit a").length === 2, 15000),
+  "the timeline lists both commits from the task's commits property");
 const commits = await page.evaluate(() => ({
-  count: document.querySelector(".commits .st-count")?.textContent,
-  rows: [...document.querySelectorAll(".commits .st-list li")].map((li) => li.textContent),
-  href: document.querySelector(".commits .st-list a")?.getAttribute("href"),
-  below: (() => { const a = document.querySelector(".subtasks"), b = document.querySelector(".commits"); return !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)); })(),
+  rows: [...document.querySelectorAll(".task-history .history-commit .history-content")].map(el => el.textContent.trim()),
+  hrefs: [...document.querySelectorAll(".task-history .history-commit a")].map(el => el.getAttribute("href")),
+  below: (() => { const a = document.querySelector(".subtasks"), b = document.querySelector(".task-history"); return !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)); })(),
+  separateBox: !!document.querySelector(".note-body .commits"),
   inProps: [...document.querySelectorAll(".props, .properties")].some((p) => /\bcommits\b/.test(p.textContent)),
 }));
-check(commits.count === "2 commits" && commits.below && !commits.inProps
-  && commits.href === `https://github.com/${OWNER}/${REPO}/commit/1b98fa34d64a84c025611233b13b3996b5cd168e`
-  && /^1b98fa3Sprints:/.test(commits.rows[0]) && /^ae4a0adParent tasks and subtasks:/.test(commits.rows[1]),
-  "the newest first, linking to GitHub, below the subtasks and not again in the properties: " + JSON.stringify(commits));
+check(commits.rows.length === 2 && commits.hrefs.length === 2 && commits.below && !commits.separateBox && !commits.inProps
+  && commits.hrefs[0] === `https://github.com/${OWNER}/${REPO}/commit/1b98fa34d64a84c025611233b13b3996b5cd168e`
+  && commits.hrefs[1] === `https://github.com/${OWNER}/${REPO}/commit/ae4a0ad46593be9dc468998f290764821b77caf8`
+  && /^1b98fa3\s+Sprints:/.test(commits.rows[0]) && /^ae4a0ad\s+Parent tasks and subtasks:/.test(commits.rows[1]),
+  "the timeline shows the two GitHub links once each, newest first below subtasks: " + JSON.stringify(commits));
 check(searches.length === 0, "with no search on GitHub: " + JSON.stringify(searches));
 await shot("8f-subtasks");
 await page.setViewport({ width: 375, height: 812 });
 await wait(300);
 check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
-  && [...document.querySelectorAll(".subtasks, .subtasks button, .commits, .commits li")].every((el) => el.getBoundingClientRect().right <= innerWidth + 0.5)),
-  "the subtasks and commits fit at phone width");
+  && [...document.querySelectorAll(".subtasks, .subtasks button, .task-history, .task-history li")].every((el) => el.getBoundingClientRect().right <= innerWidth + 0.5)),
+  "the subtasks and task history fit at phone width");
 await shot("8f-subtasks-phone");
 await page.setViewport({ width: 1280, height: 860 });
 await wait(300);
@@ -1392,7 +1394,7 @@ await page.evaluate(() => [...document.querySelectorAll("dialog[open] button")].
 check(await until(() => location.hash.endsWith("/Tasks/Set%20up%20a%20second%20device.md"), 10000), "Add subtask opens the new task");
 const subPut = puts.slice(putsBeforeSub).find((p) => p.url === contentsUrl("Tasks/Set up a second device.md"));
 const newTaskBlocks = [...(subPut?.text ?? "").matchAll(/^```([a-z-]+)$/gm)].map((m) => m[1]);
-check(newTaskBlocks.join(",") === "subtasks,relations,description,acceptance-criteria,comments,commits,work-history",
+check(newTaskBlocks.join(",") === "subtasks,relations,description,acceptance-criteria,comments,task-history",
   "a new task puts Commits below Comments and Work History last");
 check(!!subPut && /\npart_of: "?\[\[Get set up\]\]"?\n/.test(subPut.text) && /\narea: Setup\n/.test(subPut.text) && /\nstatus: To Do\n/.test(subPut.text)
   && /^---\nparent: "\[\[Task Board\]\]"\n/.test(subPut.text),

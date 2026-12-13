@@ -36,7 +36,7 @@ import { noteCopy, saveNoteCopy } from "./note-export.js";
 import { aiTimeSamples, aiTimeEstimate, aiTimeLabel, aiMinutes } from "./ai-time.js";
 import { isPaused, isPausedStatus, canPause, pauseEdits, pauseClears, pausedMinutes, epicPaused, PAUSED } from "./task-pause.js";
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
-import { loadTaskHistory, historyValue } from "./task-history.js";
+import { loadTaskHistory, historyValue, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
 import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength, NOTE_WIDTH, readNoteWidth } from "./fonts.js";
 import { CODE_COLOURS, codeColoursId, applyCodeColours as putCodeColours } from "./code-colours.js";
@@ -1660,7 +1660,7 @@ function renderPreview() {
   const isTask = setup && isSetupTask(setup, f.path);
   const form = isTask && canWrite(f.repo) ? taskForm(f, setup) : null;
   // A task with a ```commits block shows its commits there, not again among its properties.
-  const ownCommits = isTask && hasBlock(f.text, "commits");
+  const ownCommits = isTask && (hasBlock(f.text, "commits") || hasOwnTaskHistory(f.text));
   const inForm = isTask ? new Set([ASSIGNMENT_ID, ...(ownCommits ? ["commits"] : []), ...(form ? setup.fields.filter((x) => x.on).map((x) => x.prop.toLowerCase()) : [])]) : null;
   let props = null;
   if (isTask && frontMatter) try { props = yamlLoad(frontMatter); } catch { /* the properties box shows what's wrong */ }
@@ -1987,30 +1987,51 @@ function taskHistoryBox(f, of = null) {
   const list = h("ol", { class: "task-history-list" });
   const box = h("section", { class: "task-history", "aria-label": "Task history" },
     h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Task history"), ofTask(f.repo, of)),
-    h("p", { class: "muted" }, "Saved GitHub changes only. Unsaved and queued edits are not included."), list, status);
-  if (isLocal(f.repo)) { status.textContent = "No history available: local vaults have no GitHub commits."; return box; }
+    h("p", { class: "muted" }, "Work notes and commit links from this note, with saved GitHub field changes. Unsaved and queued field changes are not included."), list, status);
+  const stored = storedTaskHistory(of ? "" : f.text, of?.props);
+  const local = isLocal(f.repo);
+  const renderRow = row => {
+    if (row.kind) {
+      const content = h("div", { class: "history-content" });
+      content.innerHTML = sanitize(md.render(row.markdown, { ...linkEnv(f.repo, path), inNoteSection: true }));
+      for (const checkbox of content.querySelectorAll('input[type="checkbox"]')) {
+        checkbox.disabled = true;
+        checkbox.removeAttribute("data-line");
+      }
+      decorate(content, f.repo, path);
+      return h("li", { class: `history-${row.kind}` }, h("div", { class: "muted" }, row.kind === "commit" ? "Commit" : "Work note"), content);
+    }
+    const time = h("time", { datetime: row.date }, row.date ? new Date(row.date).toLocaleString() : "Unknown date");
+    return h("li", {}, h("div", { class: "muted" }, time, " \u00b7 ", row.who, " \u00b7 ",
+      h("a", { href: row.url, target: "_blank", rel: "noopener noreferrer" }, row.sha.slice(0, 7))),
+      row.field === null ? h("p", {}, "Text changed") : h("p", {}, h("strong", {}, row.field), ": ",
+        h("span", { class: "history-old" }, historyValue(row.before)), " \u2192 ", h("span", {}, historyValue(row.after))));
+  };
+  if (local && !of) {
+    list.replaceChildren(...stored.map(renderRow));
+    status.textContent = "Local vaults show saved work notes and commit links; local vaults have no GitHub commits or field history.";
+    return box;
+  }
   const source = gh, tree = app.trees.get(f.repo.id), ref = tree?.head ?? null, version = tree?.version;
   const key = JSON.stringify([path, ref, version]);
   const cache = f.taskHistories ??= new Map();
-  if (!cache.has(key) || cache.get(key).source !== source) cache.set(key, { source, ref, rows: [], page: 1, more: true, loaded: false, load: null, error: null, views: new Set() });
+  if (!cache.has(key) || cache.get(key).source !== source) cache.set(key, { source, ref, rows: [], stored: null,
+    page: 1, more: !local, loaded: local, load: null, error: null, storedError: null, views: new Set() });
   const entry = cache.get(key);
   // A resize redraws the preview; keep its pages and in-flight read without retaining old DOM nodes.
   const current = () => app.file === f && gh === source && app.trees.get(f.repo.id) === tree && tree?.version === version;
   const button = h("button", { class: "btn", type: "button", onclick: load }, "Load older");
   box.append(button);
   function draw() {
-    list.replaceChildren(...entry.rows.map(row => {
-      const time = h("time", { datetime: row.date }, row.date ? new Date(row.date).toLocaleString() : "Unknown date");
-      return h("li", {}, h("div", { class: "muted" }, time, " · ", row.who, " · ",
-        h("a", { href: row.url, target: "_blank", rel: "noopener noreferrer" }, row.sha.slice(0, 7))),
-        row.field === null ? h("p", {}, "Text changed") : h("p", {}, h("strong", {}, row.field), ": ",
-          h("span", { class: "history-old" }, historyValue(row.before)), " → ", h("span", {}, historyValue(row.after))));
-    }));
-    status.textContent = entry.error ? "History unavailable. " + entry.error + " Check the connection and this repository's read access, then retry."
-      : entry.load ? "Loading task history…" : !entry.rows.length ? "No field or text changes available for this path."
+    const rows = mergeTaskHistory(entry.stored ?? stored, entry.rows);
+    const error = entry.storedError || entry.error;
+    list.replaceChildren(...rows.map(renderRow));
+    status.textContent = error ? "History unavailable. " + error + " Check the connection and this repository's read access, then retry."
+      : entry.load ? "Loading task history…" : local ? "Local vaults show saved work notes and commit links; local vaults have no GitHub commits or field history."
+      : !entry.rows.length ? "No field or text changes available for this path."
         : entry.more ? "Newest changes first; more commits are available." : "All available changes for this path are shown.";
-    button.disabled = !!entry.load; button.hidden = entry.loaded && !entry.more && !entry.error;
-    button.textContent = entry.error ? "Retry history" : "Load older";
+    button.disabled = !!entry.load; button.hidden = !error && (local || entry.loaded && !entry.more);
+    button.textContent = error ? "Retry history" : "Load older";
   }
   entry.views.add({ box, draw });
   function refresh() {
@@ -2020,21 +2041,29 @@ function taskHistoryBox(f, of = null) {
   }
   function load() {
     if (entry.load || !current() || !box.isConnected) return;
+    const readChanges = !local && (!entry.loaded || entry.more && (!entry.storedError || entry.error));
     entry.error = null;
-    entry.load = (async () => {
+    entry.storedError = null;
+    const saved = of && entry.stored === null && readNotes(f.repo, tree, [path]).then(texts => {
+      if (!current()) return;
+      if (!texts.has(path)) throw Error("The task's saved work notes could not be read.");
+      entry.stored = storedTaskHistory(texts.get(path), of.props);
+      refresh();
+    }).catch(e => { if (current()) entry.storedError = e.message; });
+    const changes = readChanges && (async () => {
       if (!entry.ref) entry.ref = (await source.headSha(f.repo)).sha;
       if (!entry.ref) throw Error("The branch revision could not be read.");
       if (!current()) throw Error("History view changed.");
       return loadTaskHistory(source, f.repo, fullPath(f.repo, path), { ref: entry.ref, page: entry.page, current });
     })()
       .then(result => { if (!current()) return; entry.rows.push(...result.rows); entry.page++; entry.more = result.more; entry.loaded = true; })
-      .catch(e => { if (current()) entry.error = e.message; })
-      .finally(() => { entry.load = null; refresh(); });
+      .catch(e => { if (current()) entry.error = e.message; });
+    entry.load = Promise.all([saved, changes]).finally(() => { entry.load = null; if (current()) refresh(); });
     refresh();
   }
   draw();
   // The preview attaches the box synchronously before this callback runs.
-  if (!entry.loaded && !entry.error) setTimeout(load, 0);
+  if (!entry.error && !entry.storedError && (!entry.loaded || of && entry.stored === null)) setTimeout(load, 0);
   return box;
 }
 

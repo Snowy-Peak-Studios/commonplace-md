@@ -66,3 +66,9 @@
 .task-history-list li { margin: .8em 0; overflow-wrap: anywhere; }
 .task-history-list p { margin: .25em 0; white-space: pre-wrap; }
 .history-old { color: var(--muted); }
+
+.task-history-list > li { padding-bottom: .65em; border-bottom: 1px solid var(--line); }
+.task-history-list > li:last-child { border-bottom: 0; }
+.history-content > :first-child { margin-top: .2em; }
+.history-content > :last-child { margin-bottom: 0; }
+.history-content pre { max-width: 100%; overflow-x: auto; }

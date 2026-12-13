@@ -2,6 +2,7 @@
 // ```rating. One placeholder for all, with the block's name and options; the boxes come from src/app.js, which
 // also draws them in the task form and the inbox.
 import { TASK_BLOCKS, SPRINT_BLOCKS, ASSET_BLOCKS, RATING_BLOCKS } from "../vault.js";
+import { taskHistoryReference } from "../task-history.js";
 
 /** The blocks the app draws a box in, besides ```top-tasks and ```mermaid: each box shows only where its block is. */
 export const APP_BLOCKS = [...TASK_BLOCKS, ...SPRINT_BLOCKS, ...ASSET_BLOCKS, ...RATING_BLOCKS, "task-history"];
@@ -33,9 +34,9 @@ export default {
   // A `task:` line shows another task's box, on any page; a ```sprint block's `show`, `owner` and `login` say
   // how much of the sprint's box it shows and whose tasks it also counts.
   placeholder(token, { lang, esc }) {
-    const o = appBlockOptions(token.content);
+    const o = lang === "task-history" ? { task: taskHistoryReference(token.content) } : appBlockOptions(token.content);
     // An ```assets block's lines are paths, not options; an empty one says so, since its code shows the block's name.
-    const keys = lang === "sprint" ? ["task", "sprint", "show", "owner", "login"] : lang === "assets" ? [] : ["task", "sprint"];
+    const keys = lang === "sprint" ? ["task", "sprint", "show", "owner", "login"] : lang === "assets" ? [] : lang === "task-history" ? ["task"] : ["task", "sprint"];
     const attrs = keys.map((k) => (o[k] ? ` data-${k}="${esc(o[k])}"` : "")).join("")
       + (lang === "assets" && !token.content.trim() ? ' data-empty="1"' : "");
     return `<div class="app-block" data-block="${lang}"${attrs}><pre><code>${esc(token.content || lang)}</code></pre></div>\n`;
@@ -49,7 +50,7 @@ export default {
       sample: "**Occupied assets**\n\n- `Wiki/Page.md`" },
     { id: "commits", group: "Task sections", label: "Commits", about: "A task's commits, from its commits property.", text: "```commits\n```",
       sample: "**Commits**\n\n- `a1b2c3d` Add the guide" },
-    { id: "task-history", group: "Task sections", label: "Task history", about: "Who changed each field and when, from the note's GitHub commits.", text: "```task-history\n```",
+    { id: "task-history", group: "Task sections", label: "Task history", about: "Work notes, commit links and saved field changes in one timeline.", text: "```task-history\n```",
       sample: "**Task history**\n\n- Status: To Do → In Progress · Example author\n- Text changed · View commit" },
     { id: "rating", group: "Views", label: "Stars", about: "0 to 5 stars for this note, kept in its rating property.", text: "```rating\n```",
       sample: "**Stars** · 4 of 5 ★★★★☆" },
@@ -58,6 +59,12 @@ export default {
   ],
   fill(body, f, ctx) {
     const { setup, isTask, isSprint, props } = ctx;
+    const unified = isTask && [...body.querySelectorAll('.app-block[data-block="task-history"]')]
+      .some(el => !el.dataset.task && !el.closest(".embed-page"));
+    if (unified) {
+      body.querySelectorAll(':scope > details[data-section="work-history"]').forEach(el => el.remove());
+      body.querySelectorAll('.app-block[data-block="commits"]').forEach(el => { if (!el.dataset.task && !el.closest(".embed-page")) el.remove(); });
+    }
     fillAppBlocks(body, {
       subtasks: isTask && (() => ctx.subtasksBox(f, setup)),
       relations: isTask && (() => ctx.relationsBox(f, setup)),

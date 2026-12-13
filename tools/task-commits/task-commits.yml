@@ -1,5 +1,5 @@
-# Adds each pushed commit whose message starts with a task's ID (`T-12: ...`) to that task's `commits`
-# property, so Commonplace.md shows it on the task's page. Copy this file to `.github/workflows/` and
+# Adds pushed commits whose message starts with a task ID (`T-12: ...`) to its task-history block,
+# or the legacy commits property when it has no history block, so Commonplace.md shows them together. Copy this file to `.github/workflows/` and
 # `task_commits.py` to `.github/task_commits.py` in the repo that holds your vault.
 #
 # Its own commit is pushed with the workflow's token, which doesn't start another run. A push made from the

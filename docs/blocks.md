@@ -15,7 +15,7 @@ In **Edit**, **Insert** in the editing row beside the formatting controls, lists
 | [subtasks](#subtasks) | A task's children and progress |
 | [relations](#relations) | Links between tasks |
 | [github-issue](#github-issue) | Read-only details for one issue, loaded when you ask |
-| [task-history](#task-history) | Who changed each task field, with before and after values |
+| [task-history](#task-history) | Work notes, commit links and saved field changes in one timeline |
 | [commits](#commits) | A task's saved commit links |
 | [assets](#assets) | The files and assets a task expects to occupy |
 | [occupied](#occupied) | The assets tasks in progress occupy now, and overlaps |
@@ -163,21 +163,32 @@ Shows the entries saved in a task's `commits` property, as links. It does not se
 task: Get set up
 ```
 
-The only applicable option is `task`: a name, ID or wikilink. Default: the current task. Leave the block empty on its own task page. A task with this block shows commits here instead of repeating them in its properties box.
+The only applicable option is `task`: a name, ID or wikilink. Default: the current task. Leave the block empty on its own task page. A task with this block shows commits here instead of repeating them in its properties box. On a task with its own [task-history](#task-history) block, those links join that timeline and this separate box is hidden.
 
 ## task-history
 
-Lists a task note's committed property changes: date, author, field, old value and new value, plus a link to the commit. Body edits appear as one **Text changed** line per commit. Custom properties are included. YAML formatting alone does not count as a field change.
+Shows one timeline of saved work notes, commit links and a task note's committed property changes, newest dated entry first. Unknown dates remain visible at the end in their saved order. Field rows show author, old and new values and a commit link; body edits appear as **Text changed**. Custom properties are included; YAML formatting alone does not count as a change.
 
 ```task-history
 task: Get set up
 ```
 
-The only option is `task`: a name, ID or wikilink in this vault. Default: the current task; leave the block empty there. **Insert → Task history** adds it. No block means no history requests.
+Use the block on its own task for saved work notes and commit links:
+
+~~~markdown
+```task-history
+- 2026-01-03: Checked the new layout.
+- 2026-01-02T10:00:00Z · [abcdef0](https://github.com/example/notes/commit/abcdef0123456789) Update the guide
+```
+~~~
+
+Work entries contain Markdown, including indented continuation paragraphs. A top-level bullet or dated line starts an entry. Use ISO dates (`YYYY-MM-DD`, or a timestamp with a time zone) for sorting. An optional `task:` line instead shows another task by name, ID or wikilink; do not combine this option with a work log. **Insert > Task history** adds it. New blank tasks use this one block after Comments. The optional Task commits Action writes links into it. No block means no history requests.
+
+Older tasks keep working: this block also reads the old `work-history` text, `commits` property and `commits` block and replaces those separate visible boxes with this timeline. Duplicate commit links appear once; source text is unchanged. Notes without task-history keep their old sections.
 
 GitHub vaults read ten path commits at a time; **Load older** gets the next page. Each commit is compared with its first parent, including field additions and removals. Pages stay pinned to the loaded branch revision; reload the note from GitHub to see newer saves. Only changes committed on that branch are included: drafts, queued offline edits and another branch's work are absent. History follows this exact path, so commits before a rename are not followed. Merge changes are relative to the first parent, rather than a separate timeline of every merged branch. This is Git history, not a tamper-proof audit log; author names and dates come from commits.
 
-A local vault says no history is available and makes no GitHub call. No path history shows an empty message. Connection, read-access, rate-limit and historical parsing errors show **History unavailable** with **Retry history**. Reads use the vault owner's token and never replace the note's device copy. Loading another task stays in the same vault.
+A local vault shows its stored work notes and commit links, explains that GitHub field history is unavailable, and makes no GitHub call. No path history shows an empty message. Connection, read-access, rate-limit and historical parsing errors show **History unavailable** with **Retry history**. Reads use the vault owner's token and never replace the note's device copy. Loading another task stays in the same vault.
 
 ## sprint-chart
 
@@ -503,4 +514,4 @@ A named **Work History** section for Markdown log entries. It starts folded and 
 - Checked the guide's links and examples.
 ```
 
-No option lines or automatic entries. Put the fence directly in the note. For the named sections, keep one of each, with `work-history` last, to make notes easy to edit in other tools too. [Task section examples](../example-vault/How%20To/Work%20with%20tasks.md#task-sections).
+This older section remains supported. New task templates put work notes and commit links together in [task-history](#task-history), after Comments. With that block present, the old work-history text joins the single timeline; without it, this section remains folded as before. [Task section examples](../example-vault/How%20To/Work%20with%20tasks.md#task-sections).

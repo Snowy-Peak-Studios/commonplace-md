@@ -809,7 +809,7 @@ test("blank tasks put commits below comments and keep custom templates' layouts"
   const draft = withTaskLayout(base);
   assert.ok(draft.startsWith(base + "\n"));
   assert.deepEqual([...draft.matchAll(/^```([a-z-]+)$/gm)].map((m) => m[1]),
-    ["subtasks", "relations", "description", "acceptance-criteria", "comments", "commits", "work-history"]);
+    ["subtasks", "relations", "description", "acceptance-criteria", "comments", "task-history"]);
   const custom = base + "\n## Purpose\n\nCustom text.\n";
   assert.equal(withTaskLayout(custom), withBlocks(custom, TASK_BLOCKS));
   assert.equal(withTaskLayout(custom + "\n```commits\n```\n"), custom + "\n```commits\n```\n");
@@ -1580,4 +1580,13 @@ test("task IDs in the file list: each task's ID by path, and an ID found by sear
   assert.equal(taskIdMatch("C-12", "12"), 0);
   assert.equal(taskIdMatch("C-12", ""), 0);
   assert.equal(taskIdMatch(undefined, "c-1"), 0);
+});
+
+
+test("combined task history remains prose for links and mentions but cannot block task readiness", async () => {
+  const { findMentions, taskState } = await import("../src/vault.js");
+  const text = '# A task\n```acceptance-criteria\n- [ ] Works.\n```\n```task-history\n- 2026-01-01: [[Guide]] @example-agent\n- [ ] Decide on an old approach.\n```\n';
+  assert.equal(findWikilinks(text)[0].target, 'Guide');
+  assert(findMentions(text).some(x => x.login === 'example-agent'));
+  assert.equal(taskState(text).state, 'ready');
 });

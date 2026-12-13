@@ -167,6 +167,7 @@ export const NOTE_SECTIONS = Object.freeze({
   review: "Review",
   comments: "Comments",
   "work-history": "Work History",
+  "task-history": "Task history",
 });
 
 export const fenceLanguage = (info) => info.trim().split(/\s+/, 1)[0].toLowerCase();
@@ -585,7 +586,7 @@ export function withTaskLayout(text) {
   const src = toLf(text);
   const body = src.slice(splitFrontMatter(src)?.length ?? 0).trim();
   if (body && !/^#[ \t]+[^\n]+$/.test(body)) return withBlocks(src, TASK_BLOCKS);
-  const order = ["subtasks", "relations", "description", "acceptance-criteria", "comments", "commits", "work-history"];
+  const order = ["subtasks", "relations", "description", "acceptance-criteria", "comments", "task-history"];
   const blocks = order.map((name) => `\`\`\`${name}\n\`\`\``).join("\n\n");
   return [src.trimEnd(), blocks].filter(Boolean).join("\n\n") + "\n";
 }
@@ -1175,7 +1176,7 @@ export function taskState(text) {
   // An open question (a `question` property) waits for its answer first.
   const question = String((fm && /^question:[ \t]*(.*?)[ \t]*$/m.exec(fm.raw)?.[1]) ?? "").replace(/^(["'])(.*)\1$/, "$2").trim();
   if (question) return { state: "decision", reason: `Waiting for an answer: ${clip(question)}` };
-  const prose = [...proseLines(body.split("\n"))].filter(({ section }) => section !== "comments" && section !== "work-history");
+  const prose = [...proseLines(body.split("\n"))].filter(({ section }) => section !== "comments" && section !== "work-history" && section !== "task-history");
   const story = prose.map(({ text }) => text).join("\n");
   const plain = story.replace(/`[^`\n]*`/g, "").replace(/"[^"\n]*"|“[^”\n]*”/g, "");
   const title = /^#\s+(.*)$/m.exec(story)?.[1] ?? "";
