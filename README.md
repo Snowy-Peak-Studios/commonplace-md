@@ -62,7 +62,7 @@ Every guide in `docs/`, in one place.
 | Repo settings, task fields and sprints | [Settings reference](docs/settings.md) |
 | Screenshots of the board, tasks and phone layouts | [Gallery](docs/gallery.md) |
 | The two example folders: `example-vault/` shows every feature, `examples/` has starter vaults for kinds of use | [Example vaults](docs/example-vaults.md#two-example-folders) |
-| Team access, invite links and inboxes | [Sharing and inboxes](docs/collaboration.md) |
+| Team access, invite links, inboxes and optional chat messages | [Sharing and inboxes](docs/collaboration.md) · [Chat automation](docs/collaboration.md#optional-team-chat-messages) |
 | Agent setup, rules and skills, and switching agents | [Working with AI agents](docs/ai-agents.md) · [Switch AI agents](example-vault/How%20To/Switch%20AI%20agents.md) |
 | Your inbox and tasks from the chat of Claude, Codex or another AI app on your computer | [The AI app connector](docs/connector.md) |
 | Tokens, local storage and network access | [Privacy and security](docs/privacy.md) |
