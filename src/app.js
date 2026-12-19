@@ -6450,7 +6450,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
   const user = store.get("user");
 
   // ---- GitHub ----
-  const tokenInput = h("input", { class: "input", type: "password", autocomplete: "off", spellcheck: "false", placeholder: "github_pat_…", value: app.token });
+  const tokenInput = h("input", { class: "input", type: "password", autocomplete: "off", spellcheck: "false", placeholder: "github_pat_…", "aria-label": "Main token", value: app.token });
   const reveal = h("button", { class: "icon-btn", title: "Show the token", "aria-label": "Show the token", onclick: () => {
     tokenInput.type = tokenInput.type === "password" ? "text" : "password";
   } }, icon("eye"));
@@ -6458,30 +6458,37 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
   const checkAccess = async () => {
     fill(out, h("li", {}, icon("spinner"), "Checking…"));
     const items = [];
-    try {
+    if (!app.token) items.push(h("li", {}, "Main token: none saved"));
+    else try {
       const u = await gh.user();
-      items.push(h("li", { class: "ok" }, icon("success"), `The token works for ${u.login}`));
+      items.push(h("li", { class: "ok" }, icon("success"), `Main token: works for ${u.login}`));
     } catch (e) {
-      items.push(h("li", { class: "bad" }, icon("failure"), e.message));
+      items.push(h("li", { class: "bad" }, icon("failure"), `Main token: ${e.message}`));
     }
     for (const [owner, t] of Object.entries(ownerTokens())) {
       try {
         const u = await new GitHub(t.token).user();
-        items.push(h("li", { class: "ok" }, icon("success"), `The token for ${owner} works for ${u.login}`));
+        items.push(h("li", { class: "ok" }, icon("success"), `Saved token for ${owner}: works for ${u.login}`));
       } catch (e) {
-        items.push(h("li", { class: "bad" }, icon("failure"), `The token for ${owner}: ${e.message}`));
+        items.push(h("li", { class: "bad" }, icon("failure"), h("span", {}, `Saved token for ${owner}: ${e.message}`, h("br"),
+          h("button", { class: "btn", type: "button", "aria-label": `Update token for ${owner}`, onclick: () => showSettings(false, owner) }, "Update token"))));
       }
     }
     for (const r of app.repos) {
+      if (isLocal(r)) {
+        items.push(h("li", { class: "ok" }, icon("success"), `${r.label}: on this device; no GitHub token used`));
+        continue;
+      }
+      const source = ownerTokens()[String(r.owner).toLowerCase()]?.token ? `saved token for ${r.owner}` : "main token";
       try {
         const info = await gh.repo(r);
         await gh.branch(r);
         const canWrite = info.permissions ? info.permissions.push : true;
         items.push(h("li", { class: canWrite ? "ok" : "bad" }, icon(canWrite ? "success" : "failure"),
-          `${r.label} (${r.owner}/${r.repo}, ${r.branch}): ${canWrite ? "can read and save" : "read only, so saving will fail"}`));
+          `${r.label} (${r.owner}/${r.repo}, ${r.branch}; ${source}): ${canWrite ? "can read and save" : "read only, so saving will fail"}`));
       } catch (e) {
         items.push(h("li", { class: "bad" }, icon("failure"),
-          `${r.label} (${r.owner}/${r.repo}, ${r.branch}): ${e.status === 404 ? "not found, or the token can't see it" : e.message}`));
+          `${r.label} (${r.owner}/${r.repo}, ${r.branch}; ${source}): ${e.status === 404 ? "not found, or the token can't see it" : e.message}`));
       }
     }
     fill(out, ...items);
@@ -6495,6 +6502,9 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         if (!t) return tokenInput.focus();
         if (await connect(t, out)) { toast("Token saved on this device", "ok"); showSettings(); }
       } }, "Save token")),
+    h("p", { class: "fine" }, Object.keys(ownerTokens()).length
+      ? `Saved owner tokens remain in use for: ${Object.keys(ownerTokens()).join(", ")}. Saving the main token keeps them. Update an owner token below if its check fails.`
+      : "The main token opens repos without a saved owner token."),
     h("div", { class: "card-actions" },
       h("button", { class: "btn", onclick: checkAccess }, icon("success"), "Check access"),
       h("button", { class: "btn danger", onclick: async () => {

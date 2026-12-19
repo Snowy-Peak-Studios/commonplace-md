@@ -128,3 +128,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Markdown formatting toolbar
 
 `node formatting.mjs <screenshots-folder>` uses fictional local notes and refuses external requests. It checks selection/caret formatting, line transforms, independent undo/redo, keyboard shortcuts and toolbar focus, property/navigation protection, read-only editors, Read-mode hiding and desktop/phone/narrow light/dark layouts. `BASE` defaults to port 8833.
+
+## Token access and repair
+
+`node token-access.mjs <screenshot directory>` intercepts every GitHub request with fictional credentials and refuses writes. It checks main and owner source labels, retained owner tokens after a main-token save, direct recovery by keyboard and touch, exact owner replacement, repo source labels, local use without network requests and desktop/375 px phone screenshots in light and dark. No real token is needed. `BASE` defaults to port 8795.

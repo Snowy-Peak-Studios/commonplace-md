@@ -93,3 +93,7 @@ The note changed on GitHub since you opened it. The app shows both versions so y
 ### The app says the token doesn't work.
 
 Check it in **Settings**: it may have expired, or not include this repo. Make a new one with the same steps ([Make a token](getting-started.md#3-make-a-token)).
+
+### The main token works, but an owner or repo check fails.
+
+In **Settings > GitHub**, **Check access** names the saved token used by each check. A saved owner token takes priority for that owner's repos. Saving the main token keeps those owner tokens. Next to a failed owner check, press **Update token**, paste a replacement and press **Save**. Only that owner's token changes. Local vaults stay on this device and use no GitHub token.
