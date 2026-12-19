@@ -28,6 +28,7 @@ Each skill is one file, `.agents/skills/<name>/SKILL.md`, that walks an agent th
 
 | Skill | What it does |
 | --- | --- |
+| [`move-in`](../example-vault/.agents/skills/move-in/SKILL.md) | Moves exported notes and tasks into a new or existing vault, preserving links, attachments and task relationships, with a loss report. |
 | [`sort-inbox`](../example-vault/.agents/skills/sort-inbox/SKILL.md) | Starts a session: pulls, reads the current goals, turns your New tasks into task notes, acts on your answers, commits and pushes. |
 | [`start-task`](../example-vault/.agents/skills/start-task/SKILL.md) | Picks or makes a task, claims it before any other change, checks it still fits, and plans it. |
 | [`wrap-up-task`](../example-vault/.agents/skills/wrap-up-task/SKILL.md) | Checks every acceptance criterion, marks the task Done (or splits off what's left), keeps the notes in step, commits and pushes. |
@@ -44,6 +45,25 @@ Not using the example vault? Copy the `.agents` and `.claude` folders and [`AGEN
 4. Optional: fill in the **Areas** table on the Task Board, so each person's agents pick only their own tasks.
 5. **The first time** an agent works in the vault, it goes through the rules with you one by one: keep, change or drop each, add your own, and decide which stay **local** (this vault) and which go **global** (your agent's own user-level rules, for all your projects).
 6. **Then the skills**, one at a time: the agent shows you what each [skill](#the-skills) does, when it runs and its steps, and you **approve, change or drop** it. A changed skill is rewritten the way you say, a dropped one is deleted (with its pointer in `.claude/skills/`), and you can ask for new ones. Then it removes the first-run section from `AGENTS.md`.
+
+### Move in from another tool
+
+Use the [move-in skill](../example-vault/.agents/skills/move-in/SKILL.md) with a Markdown folder, Azure DevOps wiki/Boards export, Jira export or wiki HTML export. It follows the existing [setup prompt](getting-started.md#set-it-up-with-github) for a new repo or a repo that needs a vault, and preserves an existing vault's files and settings. The app has no built-in importer for these sources.
+
+Copy this prompt into your agent, replacing the brackets:
+
+```text
+Use the move-in skill at .agents/skills/move-in/SKILL.md to move my exported notes/tasks
+from [source tool and export location] into Commonplace.md. Ask whether to use a new
+private notes repo or an existing repo, and agree on its branch, vault folder and task-ID scheme.
+For setup, use the Commonplace.md getting-started guide's existing setup prompt.
+Keep raw exports outside the target and preserve existing files. Show mappings and any
+missing content or broken links, then validate the pages, attachments and Task Board.
+Keep the source unchanged. Do not publish or push until I authorize the destination and branch.
+Never ask me to paste a token.
+```
+
+The [how-to](../example-vault/How%20To/Move%20in%20from%20another%20tool.md) is also included in the Feature guide vault. Review the migration's mapping and loss report before retiring the source workflow.
 
 ### Every day
 

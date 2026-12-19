@@ -27,6 +27,10 @@ Open Commonplace.md and choose **On this device** › **Start on this device** (
 
 Use **Download a copy** for a ZIP of your local vault. You can also copy the contents of any starter folder, including its hidden `.commonplace.json` (and, in the small team's, the `.gitignore` that keeps `_local_only/` drafts out of the repo; [team layout](collaboration.md#lay-out-a-team-vault)), to the root of a new GitHub repo. Keep the folder structure and change the sample names and dates to suit your project.
 
+### Bring your own notes
+
+Already have notes or tasks? The [move-in skill](../example-vault/.agents/skills/move-in/SKILL.md) guides an AI agent through supplied exports into a new or existing notes repo. See [the prompt and setup](ai-agents.md#move-in-from-another-tool) or the [how-to](../example-vault/How%20To/Move%20in%20from%20another%20tool.md).
+
 ### Explore the features
 
 `example-vault/` is a small vault to copy into your notes repo. Each file shows something the app supports.
@@ -47,7 +51,7 @@ example-vault/
 ├── Other kinds of files.md      what opens how: tables, text with colours, PDFs, pictures, and downloads for the rest
 ├── AGENTS.md                    optional: the rules for AI agents working in the vault
 ├── CLAUDE.md                    optional: loads AGENTS.md for Claude Code
-├── .agents/skills/              optional: step-by-step skills for AI agents (sort-inbox, start-task, wrap-up-task, work-loop, public-check)
+├── .agents/skills/              optional: step-by-step skills for AI agents (move-in, sort-inbox, start-task, wrap-up-task, work-loop, public-check)
 ├── .claude/skills/              optional: pointers to those skills, so Claude Code finds them
 ├── Bases/
 │   ├── Tasks.base               a base with four views (By status, By parent, Open, Done), a formula, groups, sorts and filters

@@ -202,6 +202,7 @@ Step-by-step ways of doing the jobs above, one per folder in `.agents/skills/<na
 
 | When | Skill |
 | --- | --- |
+| Moving exported notes or tasks into a new or existing vault | `move-in`: setup, mappings, conversion and validation without source changes |
 | A session starts, or your person says to check the inbox | `sort-inbox`: pull, the goals, the inbox into tasks, the answers acted on |
 | Starting work on something | `start-task`: pick or make the task, claim it, check it still fits, plan it |
 | The work is done | `wrap-up-task`: the criteria, the checks, Done or split, the notes in step, commit and push |

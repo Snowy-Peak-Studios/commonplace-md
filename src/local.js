@@ -661,8 +661,8 @@ export const nameFromZip = (fileName) => String(fileName || "").replace(/\.zip$/
 
 /** The example vault's files (as in the app's example-vault/ folder), fetched from the app's own site. */
 export const EXAMPLE_FILES = [
-  ".agents/skills/public-check/SKILL.md", ".agents/skills/sort-inbox/SKILL.md", ".agents/skills/start-task/SKILL.md",
-  ".agents/skills/work-loop/SKILL.md", ".agents/skills/wrap-up-task/SKILL.md", ".claude/skills/public-check/SKILL.md",
+  ".agents/skills/move-in/SKILL.md", ".agents/skills/public-check/SKILL.md", ".agents/skills/sort-inbox/SKILL.md", ".agents/skills/start-task/SKILL.md",
+  ".agents/skills/work-loop/SKILL.md", ".agents/skills/wrap-up-task/SKILL.md", ".claude/skills/move-in/SKILL.md", ".claude/skills/public-check/SKILL.md",
   ".claude/skills/sort-inbox/SKILL.md", ".claude/skills/start-task/SKILL.md", ".claude/skills/work-loop/SKILL.md",
   ".claude/skills/wrap-up-task/SKILL.md", "Automation/task-chat.mjs", "Automation/task-chat.yml", "AGENTS.md", "Attachments/A short chime.mp3",
   "Attachments/A test pattern.mp4", "Attachments/An example PDF.pdf",
@@ -670,7 +670,7 @@ export const EXAMPLE_FILES = [
   "Boards/Sprint burndown.md", "Boards/Sprint velocity.md", "Boards/Task Board.md", "CLAUDE.md", "Data/Pantry.tsv",
   "Data/Reading list.csv", "Data/settings.json", "Data/word_count.py", "Guide.md", "Home.md", "How To/Add a vault.md",
   "How To/Connect to GitHub.md", "How To/How To.md", "How To/Invite someone.md", "How To/Markdown and blocks.md",
-  "How To/Run a work loop.md", "How To/Run sprints.md",
+  "How To/Move in from another tool.md", "How To/Run a work loop.md", "How To/Run sprints.md",
   "How To/Save, drafts and conflicts.md", "How To/Switch AI agents.md", "How To/Use it on a phone.md", "How To/Use your inbox.md",
   "How To/Work with tasks.md", "How To/Write and link notes.md", "Notes/Inbox.md", "Notes/Inboxes/Your name.md",
   "Other kinds of files.md", "Set up tasks.md", "Sprints/Sprint 1.md", "Sprints/Sprint 2.md",

@@ -29,6 +29,10 @@ flowchart LR
 
 More on each, with what it costs: [the README](https://github.com/Snowy-Peak-Studios/commonplace-md#which-way-fits-you).
 
+## Move existing notes and tasks
+
+[Move in from another tool](Move%20in%20from%20another%20tool.md): ask an AI agent to convert a supplied export into a new or existing vault, with links, attachments and a report of any losses.
+
 ## Try a starter vault
 
 Pick the one closest to what you do. Follow the [local vault steps](Add%20a%20vault.md#only-on-this-device), then select **An example vault** under **Start with**.
