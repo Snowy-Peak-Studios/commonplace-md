@@ -40,20 +40,20 @@ The same top tasks your [[Inbox]] shows, on this page: a ` ```top-tasks ` block.
 
 - `range:` how many tasks (up to 20);
 - `areas:` only these areas (empty: every area);
-- `order:` `priority-newest` (High, Medium, Low, the newest first within each), `priority-oldest`, `newest` or `oldest` (priority not counted);
+- `order:` `priority-newest` (High, Medium, Low, the newest first within each), `priority-oldest`, `newest` or `oldest` (priority not counted), or `rice` (the RICE score, unscored tasks last — see [Use your inbox](How%20To/Use%20your%20inbox.md#tasks-for-today));
 - `sprint:` `current-only`, `current-then-next` (the next sprint's when the current one has none left), or `off` (every task);
 - `owner:` whom **Claim** claims a task for;
-- `fields:` what each task shows besides its name and **Claim**, in that order: `parent` (the task it's part of), `state` (*Ready*, *Needs a decision*, ...), `priority`, `area`, or any other property. Left out: `state, priority, area`.
+- `fields:` what each task shows besides its name and **Claim**, in that order: `parent` (the task it's part of), `state` (*Ready*, *Needs a decision*, ...), `rice` (the RICE score, when the task has one), `priority`, `area`, or any other property. Left out: `state, priority, area`.
 
 Nothing is taken from anywhere else. Other Markdown editors show it as a small code block.
 
 ```top-tasks
 range: 3
 areas:
-order: priority-newest
+order: rice
 sprint: current-then-next
 owner: Your name
-fields: parent, state, priority, area
+fields: parent, state, rice, priority, area
 ```
 
 ## Done so far

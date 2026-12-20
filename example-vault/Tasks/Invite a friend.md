@@ -8,6 +8,10 @@ area: Sharing
 priority: High
 sprint: "[[Sprint 1]]"
 estimate: 1
+reach: 10
+impact: 3
+confidence: 80
+effort: 1
 blocked_by: ["[[Write the welcome note]]"]
 ---
 

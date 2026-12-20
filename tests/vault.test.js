@@ -154,6 +154,30 @@ test("suggested tasks: free ones in a Tasks folder, highest priority, then newes
   assert.ok(!isTaskPath("Tasks/Deeper/A.md") && !isTaskPath("MyTasks/A.md") && !isTaskPath("Tasks/a.csv"));
 });
 
+test("suggested tasks: the rice order ranks scored tasks first, by score", async () => {
+  const { suggestTasks, riceScore, taskOrder } = await import("../src/vault.js");
+  const t = (path, props) => ({ path, props: { id: "T-1", status: "To Do", assignee: "", ...props } });
+  const notes = [
+    t("Tasks/Unscored high.md", { id: "T-30", priority: "High", reach: "", area: "Features" }),
+    t("Tasks/Big.md", { id: "T-10", priority: "Low", area: "Features", reach: 500, impact: 3, confidence: 80, effort: 2 }),
+    t("Tasks/Small.md", { id: "T-20", priority: "Medium", area: "Features", reach: 100, impact: 1, confidence: 50, effort: 5 }),
+    t("Tasks/Unscored low.md", { id: "T-40", priority: "Low", area: "Features" }),
+  ];
+  assert.equal(taskOrder("rice"), "rice");
+  assert.equal(taskOrder("RICE"), "rice");
+  assert.equal(riceScore({ reach: 500, impact: 3, confidence: 80, effort: 2 }), 600);
+  assert.equal(riceScore({ reach: 100, impact: 1, confidence: 50, effort: 5 }), 10);
+  assert.equal(riceScore({ reach: "500", impact: "3", confidence: "80", effort: "2" }), 600, "numbers as text count");
+  assert.equal(riceScore({ reach: 500, impact: 3, confidence: 80 }), null, "a missing value means no score");
+  assert.equal(riceScore({ reach: 500, impact: 3, confidence: 80, effort: 0 }), null, "zero effort means no score");
+  assert.equal(riceScore({ reach: 500, impact: 3, confidence: 80, effort: "lots" }), null, "a non-number means no score");
+  assert.deepEqual(suggestTasks(notes, { order: "rice", count: 10 }).map((n) => n.path),
+    ["Tasks/Big.md", "Tasks/Small.md", "Tasks/Unscored high.md", "Tasks/Unscored low.md"],
+    "scored first by score, then unscored by priority and newest");
+  assert.deepEqual(suggestTasks([notes[0], notes[3]], { order: "rice" }).map((n) => n.path),
+    ["Tasks/Unscored high.md", "Tasks/Unscored low.md"], "unscored tasks keep the priority order");
+});
+
 test("blocked and testing tasks are never suggested, with or without sprints", async () => {
   const { suggestTasks, sprintSuggestions } = await import("../src/vault.js");
   const t = (path, status) => ({ path, props: { status, assignee: "", priority: "High", sprint: "[[Sprint 1]]" } });
@@ -817,7 +841,7 @@ test("blank tasks put commits below comments and keep custom templates' layouts"
 });
 
 test("a top tasks order: the four orders, a few other ways to say them, else none", () => {
-  for (const o of ["priority-newest", "priority-oldest", "newest", "oldest"]) assert.equal(taskOrder(o), o);
+  for (const o of ["priority-newest", "priority-oldest", "newest", "oldest", "rice"]) assert.equal(taskOrder(o), o);
   assert.equal(taskOrder("Priority"), "priority-newest");
   assert.equal(taskOrder("priority only"), "priority-newest");
   assert.equal(taskOrder("Newest first"), "newest");

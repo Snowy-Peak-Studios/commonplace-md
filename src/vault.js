@@ -946,21 +946,40 @@ const idNum = (n) => Number(/(\d+)\s*$/.exec(String(n.props.id ?? ""))?.[1] ?? -
 
 /**
  * The orders a top tasks box can sort by: priority (High, Medium, Low, then none) and the newest or oldest
- * first within it, or only the newest or oldest (by the number at the end of `id`). `priority-newest` is
- * what the box used before it could be chosen.
+ * first within it, only the newest or oldest (by the number at the end of `id`), or `rice`, the RICE score
+ * (Reach x Impact x Confidence% / Effort; tasks without all four values come last, by priority then newest).
+ * `priority-newest` is what the box used before it could be chosen.
  */
-export const TASK_ORDERS = ["priority-newest", "priority-oldest", "newest", "oldest"];
+export const TASK_ORDERS = ["priority-newest", "priority-oldest", "newest", "oldest", "rice"];
 const ORDER_WORDS = { priority: "priority-newest", "priority-only": "priority-newest", "newest-first": "newest", "oldest-first": "oldest" };
 /** An `order:` value as one of `TASK_ORDERS`, or "" when it isn't one. */
 export function taskOrder(v) {
   const w = String(v ?? "").trim().toLowerCase().replace(/[\s_]+/g, "-");
   return TASK_ORDERS.includes(w) ? w : ORDER_WORDS[w] ?? "";
 }
+/**
+ * A task's RICE score from its `reach`, `impact`, `confidence` and `effort` properties: positive numbers,
+ * confidence in percent. Null when any is missing or not a positive number, so the task isn't ranked by RICE.
+ */
+export function riceScore(props) {
+  const num = (v) => {
+    const n = Number(String(v ?? "").trim());
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const reach = num(props.reach), impact = num(props.impact), confidence = num(props.confidence), effort = num(props.effort);
+  if (reach == null || impact == null || confidence == null || effort == null) return null;
+  const score = (reach * impact * (confidence / 100)) / effort;
+  return Number.isFinite(score) ? score : null;
+}
 /** A sort for tasks in that order; the file path settles ties, so the order is always the same. */
 function byOrder(order = "priority-newest") {
   const age = order.endsWith("oldest") ? (a, b) => idNum(a) - idNum(b) : (a, b) => idNum(b) - idNum(a);
-  const prio = order.startsWith("priority") ? (a, b) => rank(a) - rank(b) : () => 0;
-  return (a, b) => prio(a, b) || age(a, b) || a.path.localeCompare(b.path);
+  const prio = order.startsWith("priority") || order === "rice" ? (a, b) => rank(a) - rank(b) : () => 0;
+  const rice = order === "rice" ? (a, b) => {
+    const ra = riceScore(a.props), rb = riceScore(b.props);
+    return ra == null ? (rb == null ? 0 : 1) : rb == null ? -1 : rb - ra;
+  } : () => 0;
+  return (a, b) => rice(a, b) || prio(a, b) || age(a, b) || a.path.localeCompare(b.path);
 }
 /** Statuses of work that's over. */
 const FINISHED = /^(done|cancell?ed|won'?t do)$/i;

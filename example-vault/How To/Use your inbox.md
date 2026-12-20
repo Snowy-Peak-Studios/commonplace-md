@@ -106,10 +106,12 @@ fields: parent, state, priority, area
 
 - `range`: how many (up to 20).
 - `areas`: only these areas; empty for every area.
-- `order`: `priority-newest`, `priority-oldest`, `newest` or `oldest`.
+- `order`: `priority-newest`, `priority-oldest`, `newest`, `oldest` or `rice`.
 - `sprint`: `current-only`, `current-then-next`, or `off` for every task.
 - `owner`: whom **Claim** claims a task for.
-- `fields`: what each task shows besides its name and **Claim**, in that order: `parent` (a link to the task it's part of), `state`, `priority`, `area`, or any other property. Left out: `state, priority, area`.
+- `fields`: what each task shows besides its name and **Claim**, in that order: `parent` (a link to the task it's part of), `state`, `rice` (the RICE score, when the task has one), `priority`, `area`, or any other property. Left out: `state, priority, area`.
+
+**RICE scoring.** With `order: rice`, tasks with a RICE score rank by it, highest first; tasks without one come last, by priority. The score is `reach x impact x confidence% / effort`, from the task's `reach`, `impact`, `confidence` and `effort` properties: how much of what it serves per sprint, how much it matters (0.5–3), how sure you are (percent), and the effort in days. Your agent fills them in when it knows them; a task with some missing stays unscored. [Invite a friend](../Tasks/Invite%20a%20friend.md) and [Add a reading list](../Tasks/Add%20a%20reading%20list.md) carry example values.
 
 **Claim** sets the task to *In Progress* and its assignee to the owner, in one commit. Hover over **Claimed** or focus it with the keyboard to reveal **Unclaim**. On touch screens it shows **Unclaim** directly. Confirm to return your own claim to *To Do* before an agent starts on it. **Not now** pauses a free task. You can change a task's priority and area in the box. The block works on any page: [Home](../Home.md) has one.
 

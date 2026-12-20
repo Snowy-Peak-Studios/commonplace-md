@@ -25,7 +25,7 @@ login: your-github-login
 ```top-tasks
 range: 3
 areas:
-order: priority-newest
+order: rice
 sprint: current-then-next
 owner: Your name
 fields: parent, state, priority, area

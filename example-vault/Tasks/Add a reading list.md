@@ -8,6 +8,10 @@ area: Notes
 priority: Medium
 sprint: "[[Sprint 2]]"
 estimate: 2
+reach: 20
+impact: 1
+confidence: 60
+effort: 3
 after: ["[[Invite a friend]]"]
 related: ["[[Make a note template]]"]
 question: "Books only, or articles too?"

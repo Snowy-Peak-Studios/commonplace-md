@@ -51,10 +51,12 @@ fields: parent, state, priority, area
 | --- | --- |
 | `range` | Number of free suggestions, clamped to 1–20. Default: 3. Older blocks may use `count`. Claimed tasks can make the box longer. |
 | `areas` | Comma-separated areas, optionally in brackets. Empty or omitted: any area. |
-| `order` | `priority-newest`, `priority-oldest`, `newest`, `oldest`. Default: `priority-newest`. Priority orders put the highest priority first; the second word breaks ties. |
+| `order` | `priority-newest`, `priority-oldest`, `newest`, `oldest`, `rice`. Default: `priority-newest`. Priority orders put the highest priority first; the second word breaks ties. `rice` puts the highest RICE score first, unscored tasks last. |
 | `sprint` | `current-only`, `current-then-next`, `off`. Default: `off`. The second option uses the next sprint when the current one has no work left. |
 | `owner` | The person Claim assigns work to. Required for claiming: with no owner, nothing can be claimed. There is no fallback to the page's owner or signed-in user. |
-| `fields` | Comma-separated detail names, in display order. Default: `state, priority, area`. `parent` shows the parent task and `state` shows readiness; other names select task fields or properties. An empty `fields:` line shows no extra details. Name and Claim always remain. |
+| `fields` | Comma-separated detail names, in display order. Default: `state, priority, area`. `parent` shows the parent task, `state` shows readiness and `rice` the RICE score; other names select task fields or properties. An empty `fields:` line shows no extra details. Name and Claim always remain. |
+
+**RICE scoring.** A task's score is `reach x impact x confidence% / effort`, from its `reach`, `impact`, `confidence` and `effort` properties: how much it serves per sprint, how much it matters (0.5–3), how sure the estimate is (percent) and the effort in days. An agent that knows the values fills them in; a task without all four isn't scored and ranks last with `order: rice`. Add `rice` to `fields` to show the score in the box.
 
 The box indicates when range, order or fields use defaults. Options belong in the block, rather than in the page's front matter. See [Use your inbox](../example-vault/How%20To/Use%20your%20inbox.md#tasks-for-today) for queue actions.
 

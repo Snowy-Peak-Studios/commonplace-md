@@ -10,7 +10,7 @@ import {
   mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate,
   splitFrontMatter, titleProblem, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
-  withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks,
+  withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
   isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
   sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, githubFileUrl, assetList, assetOptions,
@@ -3610,7 +3610,7 @@ function writeInboxProps(f, entries, unsaved) {
 /** How the box's head says each sprint choice. */
 const SPRINT_SAID = { "current-only": "Current sprint only", "current-then-next": "Current sprint, then the next", off: "" };
 /** How the box's head says each order. */
-const ORDER_SAID = { "priority-newest": "By priority, newest first", "priority-oldest": "By priority, oldest first", newest: "Newest first", oldest: "Oldest first" };
+const ORDER_SAID = { "priority-newest": "By priority, newest first", "priority-oldest": "By priority, oldest first", newest: "Newest first", oldest: "Oldest first", rice: "By RICE score, unscored last" };
 
 /**
  * The top free tasks (`count` of them): the notes in a `Tasks` folder with no assignee, in `order` (`TASK_ORDERS`),
@@ -3672,9 +3672,17 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
     const parts = (Array.isArray(raw) ? raw : [raw]).map((v) => (v instanceof Date ? isoDate(v) : linkName(v) || String(v ?? "").trim())).filter(Boolean);
     return parts.length ? h("span", { class: "chip", title: `${name}: ${parts.join(", ")}` }, parts.join(", ")) : null;
   };
+  /** The RICE score as a chip, when the task has all four values; the tooltip shows them. */
+  const riceChip = (t) => {
+    const score = riceScore(t);
+    if (score == null) return null;
+    const { reach, impact, confidence, effort } = t;
+    return h("span", { class: "chip rice-chip", title: `RICE: reach ${reach} x impact ${impact} x confidence ${confidence}% / effort ${effort}` }, String(Math.round(score * 10) / 10));
+  };
   /** What each task shows besides its name and Claim: the block's `fields`, in its order. */
   const fieldChip = ({ path, props: t, backFromWaiting }, name) => name === "state" ? stateChip(path)
     : name === "parent" ? parentChip(path, t)
+    : name === "rice" ? riceChip(t)
     : name === "priority" ? tag(path, t, "priority", PRIORITIES, t.priority ? `prio-${String(t.priority).trim().toLowerCase()}` : "", backFromWaiting)
     : name === "area" ? tag(path, t, "area", allAreas, "", backFromWaiting)
     : valueChip(t, name);
