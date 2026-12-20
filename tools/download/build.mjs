@@ -8,7 +8,7 @@
 //
 // Writes <out>/commonplace-md/ and <out>/commonplace-md-<version>.zip (default: dist/ in the repo's root).
 
-import { readFile, writeFile, mkdir, rm, readdir, copyFile } from "node:fs/promises";
+import { readFile, writeFile, mkdir, rm, readdir, copyFile, cp } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,8 +60,7 @@ for (const file of [...sharedStyles, ...BLOCK_STYLESHEETS, "src/print.css", "ven
   await mkdir(dirname(join(out, file)), { recursive: true });
   await copyFile(join(root, file), join(out, file));
 }
-await mkdir(join(out, "icons"), { recursive: true });
-for (const icon of await readdir(join(root, "icons"))) await copyFile(join(root, "icons", icon), join(out, "icons", icon));
+await cp(join(root, "icons"), join(out, "icons"), { recursive: true });
 await writeFile(join(out, "READ ME.txt"), readMe(version));
 
 // The zip: one folder, commonplace-md/, so unzipping doesn't scatter files.
