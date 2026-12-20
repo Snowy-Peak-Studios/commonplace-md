@@ -1,8 +1,8 @@
-// The download to try it out, opened from the disk (file://) as someone would after unzipping it, in Chrome and in
-// Edge. It opens the example notes with no token and
+// The download to try it out, opened from the disk (file://) as someone would after unzipping it, in Chrome,
+// in Edge and in Firefox. It opens the example notes with no token and
 // no network call, says it's only for trying out, keeps an edit after a reload, and Settings asks for no token.
 //   node tools/download/build.mjs && cd tests/e2e && node download.mjs [unzipped folder] [screenshot folder]
-// Settings: CHROME, EDGE (paths to the browsers; a missing one is skipped).
+// Settings: CHROME, EDGE, FIREFOX (paths to the browsers; a missing one is skipped).
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,8 +12,10 @@ import { pathToFileURL } from 'node:url';
 const DIR = path.resolve(process.argv[2] || '../../dist/commonplace-md');
 const OUT = process.argv[3] || 'download-shots';
 const BROWSERS = [
-  ['Chrome', process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe'],
-  ['Edge', process.env.EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'],
+  ['Chrome', process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', {}],
+  ['Edge', process.env.EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', {}],
+  // Firefox drives through WebDriver BiDi, so CDP-only features (color-scheme emulation) are unavailable.
+  ['Firefox', process.env.FIREFOX || 'C:/Program Files/Mozilla Firefox/firefox.exe', { browser: 'firefox' }],
 ].filter(([name, exe]) => fs.existsSync(exe) || (console.log(`SKIP  ${name}: not at ${exe}`), false));
 const START = pathToFileURL(path.join(DIR, 'index.html')).href;
 fs.mkdirSync(OUT, { recursive: true });
@@ -21,9 +23,9 @@ fs.mkdirSync(OUT, { recursive: true });
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) failed++; };
 
-for (const [name, exe] of BROWSERS) {
+for (const [name, exe, launch] of BROWSERS) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'commonplace-download-'));
-  const browser = await puppeteer.launch({ executablePath: exe, headless: true, userDataDir: profile });
+  const browser = await puppeteer.launch({ executablePath: exe, headless: true, userDataDir: profile, ...launch });
   const page = await browser.newPage();
   const errors = [], network = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -53,7 +55,11 @@ for (const [name, exe] of BROWSERS) {
     await until(() => document.querySelector('#mode:not([hidden])'));
     await page.evaluate(() => document.querySelectorAll('#mode button')[1].click());
     await until(() => document.querySelector('.editor-pane .cm-content'));
-    await page.click('.editor-pane .cm-content');
+    // WebDriver BiDi (Firefox) refuses clicks outside the viewport: scroll the pane up ourselves and
+    // click a point near its top (CodeMirror places the cursor there), the same way in every browser.
+    await page.$eval('.editor-pane', (el) => el.scrollIntoView({ block: 'start' }));
+    const pane = await (await page.$('.editor-pane')).boundingBox();
+    await page.mouse.click(pane.x + pane.width / 2, pane.y + 30);
     await page.keyboard.down('Control'); await page.keyboard.press('End'); await page.keyboard.up('Control');
     await page.keyboard.type('\n\nWritten in the download.\n');
     await page.keyboard.down('Control'); await page.keyboard.press('s'); await page.keyboard.up('Control');
@@ -78,8 +84,14 @@ for (const [name, exe] of BROWSERS) {
     await until(() => document.querySelector('.preview .note-body h1'));
     check(await page.$eval('#local-note', (el) => el.getBoundingClientRect().width <= 390 && !el.hidden), `${name}: the banner fits a phone`);
     await shot('phone-light');
-    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
-    await shot('phone-dark');
+    try {
+      await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+      await shot('phone-dark');
+    } catch (e) {
+      // Firefox on WebDriver BiDi has no CDP-only emulation; any other failure is a real regression.
+      if (!/CDP support is required/.test(e.message)) throw e;
+      console.log(`SKIP  ${name}: color-scheme emulation needs CDP`);
+    }
 
     check(!network.length, `${name}: no network requests` + (network.length ? `: ${network.slice(0, 3).join(', ')}` : ''));
     check(!errors.length, `${name}: no page errors` + (errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''));

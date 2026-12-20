@@ -42,7 +42,7 @@ The name comes from a **commonplace book**: a notebook where you collect ideas, 
 2. **Pick an example vault** to try the features, or start empty. No GitHub account or token is needed for a local vault.
 3. **Write and save.** In Chrome or Edge on a computer, you can keep real files in a folder. For a browser-only vault, use **Download a copy** regularly: clearing browser data removes its notes. **Restore a copy you downloaded** brings one back as a new vault.
 
-**Just trying it, or casual use?** [Download the latest release](https://github.com/Snowy-Peak-Studios/commonplace-md/releases/latest) (`commonplace-md-<version>.zip`), unzip it and open `index.html` in Chrome or Edge. No account, no token, no internet: it opens the example notes, and your changes stay in that browser. [More](docs/getting-started.md#try-it-from-a-download).
+**Just trying it, or casual use?** [Download the latest release](https://github.com/Snowy-Peak-Studios/commonplace-md/releases/latest) (`commonplace-md-<version>.zip`), unzip it and open `index.html` in Chrome, Edge or Firefox. No account, no token, no internet: it opens the example notes, and your changes stay in that browser. [More](docs/getting-started.md#try-it-from-a-download).
 
 **For a team or several devices:** [connect your own GitHub repo](docs/getting-started.md#set-it-up-with-github). Each device gets a token you make; your repo controls who can read and save.
 

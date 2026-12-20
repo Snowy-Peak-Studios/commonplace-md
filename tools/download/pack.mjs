@@ -28,7 +28,7 @@ export function packedScript(files) {
 export function readMe(version) {
   return `Commonplace.md ${version}: the download to try it out
 
-Open index.html in Chrome or Edge (double-click it, or drag it into the browser).
+Open index.html in Chrome, Edge or Firefox (double-click it, or drag it into the browser).
 It needs no GitHub account, no token and no internet. It opens the example notes, and you
 can change them: your changes are kept only in this browser, on this device, and never go
 to GitHub. Settings > Download a copy saves them as a zip.
