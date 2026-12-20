@@ -16,9 +16,15 @@ A task is a note in `Tasks/`. Its fields (status, priority, who it's for, and so
 
 A new task starts with every field that's on, and with the boxes below.
 
+## Find one
+
+The file list shows each task's ID before its name, like **T-3** Try the app on a phone; the file's name doesn't change. Type an ID in the search above the list, in any case and whole or only its start (`t-3`, `T-`), to find the task under *Page names*, beside the pages whose names match.
+
 ## Change its fields
 
 On a task, the fields are pickers above the note: a list for choices, a date picker, a number, a page name. A change is saved at once, one line in one commit.
+
+When a saved **Parent task** points to another task, **Open parent** appears beside the picker. It opens the saved parent without saving or changing the relation; use the picker to edit it. Read-only tasks still show navigation without edit controls. Blank, missing, self or non-task targets show no shortcut. Renamed Parent task properties and task IDs work; the normal unsaved-changes confirmation applies. Use a keyboard or touch.
 
 ## Subtasks, relations and commits
 
@@ -69,4 +75,4 @@ Write in the Comments box and press **Post** to save a comment with its author a
 
 ## See them all
 
-The [Task Board](../Task%20Board.md) shows the tasks as a table, with views by status, by parent and more. Your [inbox](Use%20your%20inbox.md) shows the top ones to start.
+The [Task Board](../Boards/Task%20Board.md) shows the tasks as a table, with views by status, by parent and more. Your [inbox](Use%20your%20inbox.md) shows the top ones to start.

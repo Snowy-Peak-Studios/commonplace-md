@@ -102,6 +102,10 @@ page.on("request", async (req) => {
   if (req.method() === "GET" && url.startsWith(`${API}/search/commits`)) searches.push(url);
   // No vaults found by themselves: the check sees only the example vault, whatever else the token can open.
   if (req.method() === "GET" && url.startsWith(`${API}/user/repos`)) return req.respond(json(200, []));
+  // Simulated saves have no server-side commit history. Do not query GitHub for a fake revision.
+  if (fakeHead && req.method() === "GET" && new URL(url).pathname === new URL(REPO_API).pathname + "/commits" && new URL(url).searchParams.get("sha") === fakeHead) {
+    return req.respond(json(200, []));
+  }
   if (fakeHead && req.method() === "GET" && url.startsWith(`${REPO_API}/commits/`)) {
     return req.respond({ status: 200, contentType: "text/plain", body: fakeHead,
       headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "ETag", ETag: `"${fakeHead}"` } });
@@ -242,7 +246,7 @@ const homeFields = await page.evaluate(() => {
   const box = document.querySelector(".note-body .suggest");
   const li = [...(box?.querySelectorAll(".suggest-list li") ?? [])].find((x) => x.querySelector("a.suggest-name")?.textContent.includes("Try the app on a phone"));
   const tags = li?.querySelector(".suggest-tags");
-  return { head: box?.querySelector(".suggest-head small")?.textContent ?? "", first: tags?.firstElementChild?.className ?? "",
+  return { head: box?.querySelector(".suggest-head small")?.textContent ?? "", first: tags?.firstElementChild?.querySelector(".parent-chip")?.className ?? "",
     parent: tags?.querySelector("a.parent-chip")?.textContent ?? "", href: decodeURIComponent(tags?.querySelector("a.parent-chip")?.getAttribute("href") ?? "") };
 });
 check(homeFields.head.includes("Shows parent, state, priority, area") && /parent-chip/.test(homeFields.first)
@@ -260,8 +264,9 @@ await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }
 await page.click("#inbox-btn");
 await page.waitForFunction(() => location.hash.includes("Inbox.md") && document.querySelector(".preview h2"));
 check(hashPath(page.url()) === `/${ID}/Notes/Inbox.md`, "the Inbox button opens Notes/Inbox.md: " + hashPath(page.url()));
+await page.$eval(".props", el => { if (!el.open) el.querySelector("summary").click(); });
 const inbox = await page.evaluate(() => ({
-  props: document.querySelector(".props")?.innerText,
+  props: document.querySelector(".props")?.textContent, // the inbox opens with its Properties folded, so innerText misses them
   missing: document.querySelectorAll(".preview a.wikilink.missing").length,
 }));
 check(inbox.props?.includes("owner") && inbox.props.includes("github"), "Inbox shows its properties");
@@ -292,16 +297,18 @@ const attention = await page.evaluate(() => {
     rows: [...(box?.querySelectorAll(".attention-list li") ?? [])].map((li) => ({
       kind: li.querySelector(".chip.kind")?.textContent ?? "", name: li.querySelector(".suggest-name")?.textContent ?? "",
       state: li.querySelector(".chip.state")?.textContent ?? "", text: li.querySelector(".attention-text")?.textContent ?? "",
+      // A row about a task starts its link with the task's ID; a row about any other page doesn't.
+      id: li.querySelector(".suggest-name")?.firstChild?.nodeType === Node.ELEMENT_NODE ? li.querySelector(".suggest-name").firstChild.textContent.trim() : "",
       href: decodeURIComponent(li.querySelector("a")?.getAttribute("href") ?? "") })),
   };
 });
 const qRow = attention.rows.findIndex((r) => r.kind === "Question" && r.name.includes("Add a reading list") && r.state === "Waiting for your answer"
   && r.text === "Books only, or articles too?" && r.href.includes("Tasks/Add a reading list.md"));
 const mRow = attention.rows.findIndex((r) => r.kind === "Mention" && r.name.startsWith("Guide") && r.href.endsWith("/Guide.md?h=Comments")
-  && r.text.includes("@your-github-login"));
+  && r.text.includes("@your-github-login") && !r.id);
 check(!attention.code && attention.boxes === 1 && attention.underTop && attention.title === "Needs your attention"
   && attention.head.includes("for Your name") && attention.head.includes("of @your-github-login") && qRow >= 0 && mRow > qRow,
-  "the inbox's ```needs-attention block is one box under the top tasks: its question, then the Guide's mention, each linking to its place: " + JSON.stringify(attention));
+  "the inbox's ```needs-attention block is one box under the top tasks: its question, then the Guide's mention (not a task, so no ID), each linking to its place: " + JSON.stringify(attention));
 await page.evaluate(() => document.querySelector(".note-body .attention")?.scrollIntoView({ block: "center" }));
 await shot("2a-inbox-attention");
 
@@ -418,8 +425,8 @@ const expectedUnclaim = (pickPut?.url === claim?.url ? pickPut?.text : claim?.te
 check(puts.length === putsBeforeUnclaim + 1 && unclaimPut?.url === contentsUrl(`Tasks/${firstTitle}.md`)
   && unclaimPut.text === expectedUnclaim && unclaimPut.body.message.startsWith(`${firstId}: unclaimed by Your name`),
   "Unclaim commits only the status and assignee, and the task becomes free");
-// Not now: a task goes on the waiting list (status Waiting), out of the suggestions; Bring back takes it off.
-// With sprints the button is Push to the next sprint; this task is in the last sprint there is, so it asks, and offers the waiting list.
+// Not now: a task is paused (status Paused, one flow with the older Waiting), out of the suggestions; Resume takes it off.
+// With sprints the button is Push to the next sprint; this task is in the last sprint there is, so it asks, and offers to pause it.
 const putsBeforeWait = puts.length;
 const putOffLabel = sprintShown ? "Push to the next sprint" : "Not now";
 const putOffButtons = await page.$$eval(".suggest-list li button", (b) => b.map((x) => x.textContent));
@@ -430,29 +437,29 @@ await page.evaluate((label) => [...document.querySelectorAll(".suggest-list li")
 if (sprintShown) {
   await page.waitForSelector("dialog.modal[open] .btn.primary");
   const askWait = await page.$eval("dialog.modal[open]", (d) => d.textContent);
-  check(/No sprint after .+ yet/.test(askWait) && askWait.includes("waiting list"), "with no sprint after the task's, it says so and offers the waiting list: " + askWait);
+  check(/No sprint after .+ yet/.test(askWait) && askWait.includes("Pause "), "with no sprint after the task's, it says so and offers to pause it: " + askWait);
   await page.click("dialog.modal .btn.primary");
 }
-await page.waitForFunction(() => document.querySelector(".suggest-waiting summary")?.textContent.includes("Waiting (1)"), { timeout: 15000 }).catch(() => {});
+await page.waitForFunction(() => document.querySelector(".suggest-waiting summary")?.textContent.includes("Paused (1)"), { timeout: 15000 }).catch(() => {});
 const waitPut = puts.length > putsBeforeWait ? puts.at(-1) : null;
-check(waitPut?.url === contentsUrl("Tasks/Add a reading list.md") && /^status: Waiting$/m.test(waitPut.text ?? "")
-  && waitPut.text.includes(`waiting_since: ${isoDate()}`), "Not now saves the status and waiting date");
-check(waitPut?.body.message?.startsWith("T-5: status set to Waiting"), "the commit says so: " + waitPut?.body.message);
+check(waitPut?.url === contentsUrl("Tasks/Add a reading list.md") && /^status: Paused$/m.test(waitPut.text ?? "")
+  && new RegExp(`^paused_since: "?${new Date().toISOString().slice(0, 10)}T`, "m").test(waitPut.text) && /^paused_from: To Do$/m.test(waitPut.text), "Not now pauses it: the status, its start and the state it left");
+check(waitPut?.body.message?.startsWith("T-5: paused"), "the commit says so: " + waitPut?.body.message);
 const afterWait = await boxRows();
 check(!afterWait.some((r) => r.name === "T-5 Add a reading list" && !r.waiting), "it leaves the suggestions: " + JSON.stringify(afterWait.map((r) => r.name)));
 await page.click(".suggest-waiting summary");
 const waitingRows = await page.$$eval(".suggest-waiting li", (li) => li.map((x) => x.querySelector(".suggest-name")?.textContent));
-check(waitingRows.length === 1 && waitingRows[0] === "T-5 Add a reading list", "the waiting list holds it: " + JSON.stringify(waitingRows));
+check(waitingRows.length === 1 && waitingRows[0] === "T-5 Add a reading list", "the paused list holds it: " + JSON.stringify(waitingRows));
 await shot("2c-waiting-list");
 const putsBeforeBack = puts.length;
-await page.evaluate(() => [...document.querySelectorAll(".suggest-waiting button")].find((b) => b.textContent === "Bring back")?.click());
+await page.evaluate(() => [...document.querySelectorAll(".suggest-waiting button")].find((b) => b.textContent === "Resume")?.click());
 await page.waitForFunction(() => !document.querySelector(".suggest-waiting")
   && [...document.querySelectorAll(".suggest > .suggest-list > li")].some((li) => li.textContent.includes("Add a reading list")),
 { timeout: 15000 }).catch(() => {});
 const backPut = puts.length > putsBeforeBack ? puts.at(-1) : null;
 check(backPut?.url === contentsUrl("Tasks/Add a reading list.md") && /^status: To Do$/m.test(backPut.text)
-  && /^assignee: ""$/m.test(backPut.text) && /^waiting_since: ""$/m.test(backPut.text) && !(await page.$(".suggest-waiting"))
-  && (await boxRows()).some((r) => r.name === "T-5 Add a reading list" && r.claim), "Bring back takes it off the waiting list, back into the suggestions");
+  && /^assignee: ""$/m.test(backPut.text) && /^paused_since: ""$/m.test(backPut.text) && /^paused_from: ""$/m.test(backPut.text) && !(await page.$(".suggest-waiting"))
+  && (await boxRows()).some((r) => r.name === "T-5 Add a reading list" && r.claim), "Resume takes it off the paused list, back into the suggestions");
 // Push to the next sprint: a task in the current sprint moves into the next one, one commit of its sprint line.
 const sprintNext = inboxSprints.find((x) => x.when === "next");
 if (inboxSprints.find((x) => x.when === "now") && sprintNext) {
@@ -874,6 +881,38 @@ const template = await realFile("Templates/Note.md");
 check(created?.text === fillTemplate(template.text, { title, date: isoDate() }), "it starts from Templates/Note.md, with {{title}} and {{date}} filled in: " + JSON.stringify(created?.text));
 check(created?.body.message === `Add Notes/${title}.md from ${APP}`, "with a clear commit message");
 check(await page.$eval(".cm-content", (c) => c.textContent.includes("# Test note from e2e")).catch(() => false), "and opens in Edit mode");
+// 8a. Task IDs: in a task section, an ID a task has links to it and an unknown one stays text; typing an ID's prefix
+// offers the vault's tasks, Escape closes the list, and picking one writes [[Task name]]. The note goes back as it was.
+const noteText = (text) => page.$eval(".cm-content", async (node, text) => {
+  const { EditorView } = await import(new URL("vendor/vendor.js", location.href).href);
+  const view = EditorView.findFromDOM(node.closest(".cm-editor"));
+  if (text != null) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: text.length } });
+  return view.state.doc.toString();
+}, text);
+const createdText = await noteText();
+await noteText(createdText + "\n```description\nAfter T-1, not T-99.\n```\n");
+const taskLinks = await page.waitForFunction(() => {
+  const refs = [...document.querySelectorAll('.preview [data-section="description"] .task-ref')];
+  return refs.some((r) => r.tagName === "A") && refs.map((r) => [r.tagName, r.textContent, decodeURIComponent(r.getAttribute("href") || "")]);
+}, { timeout: 10000 }).then((h) => h.jsonValue()).catch(() => null);
+check(taskLinks?.length === 2 && taskLinks[0][0] === "A" && taskLinks[0][1] === "T-1" && taskLinks[0][2].endsWith("/Tasks/Write the welcome note.md")
+  && taskLinks[1][0] === "SPAN" && taskLinks[1][1] === "T-99", "a task ID in a task section links to that task, and an unknown one stays text: " + JSON.stringify(taskLinks));
+await page.focus(".cm-content");
+await page.keyboard.type("See T-");
+const taskOption = ".cm-tooltip-autocomplete li";
+await page.waitForSelector(taskOption, { timeout: 8000 }).catch(() => {});
+const offered = await page.$$eval(taskOption, (o) => o.map((x) => x.textContent));
+check(offered.length >= 7 && offered.some((o) => o.startsWith("T-1") && o.includes("Write the welcome note")), "typing T- offers the vault's tasks: " + JSON.stringify(offered));
+await page.keyboard.type("1");
+await page.waitForFunction(() => [...document.querySelectorAll(".cm-tooltip-autocomplete li")].length === 1, { timeout: 8000 }).catch(() => {});
+await page.keyboard.press("Enter");
+check((await noteText()).endsWith("See [[Write the welcome note]]"), "picking a task writes a normal internal link: " + JSON.stringify((await noteText()).slice(-40)));
+await page.keyboard.type(" and T-");
+await page.waitForSelector(taskOption, { timeout: 8000 }).catch(() => {});
+await page.keyboard.press("Escape");
+check(await page.waitForFunction(() => !document.querySelector(".cm-tooltip-autocomplete"), { timeout: 3000 }).then(() => true, () => false), "Escape closes the task list");
+await noteText(createdText);
+await wait(300);
 await page.evaluate(() => document.querySelectorAll("#mode button")[0].click());
 
 // 9. CSV as a table: the real reading list, and saving the test table back.
@@ -969,7 +1008,7 @@ const taskPaths = new Set(candidatePaths(tasksBase, taskNotes.map((n) => n.path)
 const expected = tasksBase.views.map((v, i) => ({ name: v.name, ...runView(tasksBase, i, taskNotes.filter((n) => taskPaths.has(n.path))) }));
 await page.setViewport({ width: 1280, height: 860 });
 await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
-await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
+await page.goto(at("Boards/Task Board.md"), { waitUntil: "networkidle0" });
 await page.reload({ waitUntil: "networkidle0" });
 check(await until(() => !!document.querySelector(".base-view .base-table"), 40000), "the Task Board's base shows as a table");
 check(!(await page.$(".base-view .note.error")), "with no error: " + await page.$eval(".base-view .note.error", (e) => e.textContent).catch(() => "none"));
@@ -1039,12 +1078,12 @@ check(await page.evaluate(() => document.querySelector("#save-btn").hidden && do
 const diagramCount = ((await realFile("Guide.md")).text.match(/^```mermaid/gm) || []).length;
 const diagramsDrawn = async () => {
   for (const end = Date.now() + 30000; Date.now() < end; await wait(150)) {
-    if (await page.evaluate((n) => document.querySelectorAll(".preview .mermaid-diagram svg:not([data-old])").length === n
+    if (await page.evaluate((n) => document.querySelectorAll(".preview .mermaid-diagram.drawn > svg:not([data-old])").length === n
       && !document.querySelector(".preview .diagram-error"), diagramCount).catch(() => false)) return true;
   }
   return false;
 };
-const markOld = () => page.evaluate(() => document.querySelectorAll(".preview .mermaid-diagram svg").forEach((svg) => { svg.dataset.old = "1"; }));
+const markOld = () => page.evaluate(() => document.querySelectorAll(".preview .mermaid-diagram.drawn > svg").forEach((svg) => { svg.dataset.old = "1"; }));
 const diagramFacts = () => page.evaluate(() => {
   const boxes = [...document.querySelectorAll(".preview .mermaid-diagram")];
   return {
@@ -1057,7 +1096,7 @@ const diagramFacts = () => page.evaluate(() => {
 const showDiagram = (n) => page.evaluate((i) => document.querySelectorAll(".preview .mermaid-diagram")[i].scrollIntoView(), n);
 await page.goto(at("Guide.md"), { waitUntil: "networkidle0" });
 check(await diagramsDrawn(), `the Guide's ${diagramCount} mermaid blocks are drawn as diagrams: `
-  + await page.$$eval(".preview .mermaid-diagram svg", (s) => s.length));
+  + await page.$$eval(".preview .mermaid-diagram.drawn > svg", (s) => s.length));
 const dDesk = await diagramFacts();
 check(dDesk.pageFits && dDesk.boxesFit && dDesk.labels && !dDesk.scrolls, "desktop: the diagrams have labels and fit the page, shrunk if need be: " + JSON.stringify(dDesk));
 await showDiagram(0);
@@ -1122,6 +1161,65 @@ await page.setViewport({ width: 1280, height: 860 });
 await page.reload({ waitUntil: "networkidle0" });
 await shot("8b-settings-desktop");
 
+// 8b2. Code colours (Settings › Look): Monokai colours a code file and a note's code block at once; the app's own takes them off.
+await page.goto(BASE + "#/settings?tab=look", { waitUntil: "networkidle0" });
+await page.waitForSelector("#code-colours");
+await page.select("#code-colours", "monokai");
+check(await page.evaluate(() => document.documentElement.dataset.codeColours === "monokai" && localStorage.getItem("commonplace:codeColours") === '"monokai"'
+  && getComputedStyle(document.querySelector(".code-sample .code-keyword")).color === "rgb(250, 79, 141)"),
+  "picking Monokai in Settings › Look › Code colours colours the sample and is kept on this device");
+await shot("8b2-code-colours-monokai");
+await page.goto(at("Data/settings.json"), { waitUntil: "networkidle0" });
+await page.waitForSelector(".doc.code-file .cm-content");
+check(await page.evaluate(() => getComputedStyle(document.querySelector(".doc.code-file .cm-editor")).backgroundColor === "rgb(39, 40, 34)"
+  && [...document.querySelectorAll(".cm-content span")].some((s) => getComputedStyle(s).color === "rgb(253, 151, 31)")),
+  "a code file shows Monokai's background and its colour for names");
+await page.goto(at("How To/Markdown and blocks.md"), { waitUntil: "networkidle0" });
+check(await until(() => getComputedStyle(document.querySelector(".preview pre") || document.body).backgroundColor === "rgb(39, 40, 34)"),
+  "a note's code block shows Monokai's background");
+await page.goto(BASE + "#/settings?tab=look", { waitUntil: "networkidle0" });
+await page.waitForSelector("#code-colours");
+await page.select("#code-colours", "app");
+check(await page.evaluate(() => !document.documentElement.classList.contains("code-scheme") && !document.documentElement.style.getPropertyValue("--code-box-bg")
+  && getComputedStyle(document.querySelector(".code-sample")).backgroundColor !== "rgb(39, 40, 34)"),
+  "the app's own takes the scheme's colours off again");
+
+// 8b3. Note width (Settings › Look): Custom with the slider sets the note's column, and Whole width brings it back.
+await page.evaluate(() => [...document.querySelectorAll(".note-width-pick button")].find((b) => b.textContent === "Custom").click());
+await page.evaluate(() => { const r = document.querySelector("#note-width-range"); r.value = "640"; r.dispatchEvent(new Event("input", { bubbles: true })); });
+await new Promise((r) => setTimeout(r, 400));
+check(await page.evaluate(() => localStorage.getItem("commonplace:noteWidth") === '"custom"' && localStorage.getItem("commonplace:noteWidthCustom") === "640"),
+  "Custom note width with the slider is kept on this device");
+await page.goto(at("How To/Markdown and blocks.md"), { waitUntil: "networkidle0" });
+check(await until(() => Math.round(document.querySelector(".doc")?.getBoundingClientRect().width || 0) === 640 && !!document.querySelector(".doc > .note-resize[role=separator][aria-label]")),
+  "the note's column is 640 px wide, with a handle on its edge");
+await shot("8b3-note-width-custom");
+await page.goto(BASE + "#/settings?tab=look", { waitUntil: "networkidle0" });
+await page.waitForSelector(".note-width-pick");
+await page.evaluate(() => [...document.querySelectorAll(".note-width-pick button")].find((b) => b.textContent === "Whole width").click());
+await page.goto(at("How To/Markdown and blocks.md"), { waitUntil: "networkidle0" });
+check(await until(() => Math.round(document.querySelector(".doc")?.getBoundingClientRect().width) === document.querySelector("#main").clientWidth)
+  && await page.evaluate(() => localStorage.getItem("commonplace:noteWidth") === '"full"'), "Whole width gives the note all the room again");
+
+// 8b4. Art (Settings › Look): Hide takes the night strip off the foot of the file list, for the person signed in; Show brings it back.
+await page.goto(BASE + "#/settings?tab=look", { waitUntil: "networkidle0" });
+await page.waitForSelector(".art-strip-pick");
+check(await page.evaluate(() => getComputedStyle(document.querySelector(".side-sky")).display !== "none"
+  && document.querySelector(".art-strip-pick button[data-value=show]").getAttribute("aria-pressed") === "true"), "the night strip shows to start with");
+await page.click(".art-strip-pick button[data-value=hide]");
+check(await page.evaluate(() => {
+  const login = JSON.parse(localStorage.getItem("commonplace:user") || "null")?.login?.toLowerCase();
+  return getComputedStyle(document.querySelector(".side-sky")).display === "none"
+    && JSON.parse(localStorage.getItem(login ? `commonplace:art:${login}` : "commonplace:art") || "{}").strip === "hide";
+}), "Hide takes the night strip away, kept for the signed-in account");
+await shot("8b4-art-strip-hidden");
+await page.reload({ waitUntil: "networkidle0" });
+check(await until(() => getComputedStyle(document.querySelector(".side-sky")).display === "none"), "it stays hidden after a reload");
+await page.waitForSelector(".art-strip-pick");
+await page.click(".art-strip-pick button[data-value=show]");
+check(await page.evaluate(() => getComputedStyle(document.querySelector(".side-sky")).display !== "none"), "Show brings the night strip back");
+await page.goto(BASE + "#/settings?tab=vaults", { waitUntil: "networkidle0" });
+
 // 8c. Task fields: a repo with no task setup opens with a new project's fields; saving writes them to its .commonplace.json.
 await page.$eval(".repo-card summary", (el) => el.click());
 await page.evaluate(() => [...document.querySelectorAll(".repo-card[open] button")].find((b) => /Task fields/.test(b.textContent)).click());
@@ -1145,6 +1243,18 @@ check(await until(() => document.querySelectorAll(".task-form .tf-grid > .input"
   "a task shows the setup's ten fields as a form");
 check(await page.$eval("#tf-status", (s) => s.value).catch(() => null) === "To Do", "with its status picked");
 check(!(await page.$$eval(".props .prop-key", (k) => k.map((x) => x.textContent))).includes("status"), "and the Properties box leaves out what the form shows");
+// A task page opens with its title, then its fields, the AI estimate and its Properties, closed.
+const taskTop = await page.evaluate(() => [...document.querySelector(".preview")?.children || []]
+  .slice(0, 4).map((el) => (el.matches("h1.task-title") ? `title:${el.textContent.trim()}` : el.matches(".task-form") ? "form"
+    : el.matches(".ai-time-estimate") ? "estimate" : el.matches("details.props") ? `props:${el.open ? "open" : "closed"}` : el.className || el.tagName)));
+check(taskTop[0] === "title:Invite a friend" && taskTop[1] === "form" && taskTop.slice(2).includes("props:closed")
+  && taskTop.indexOf("estimate") < taskTop.indexOf("props:closed"), "a task page shows its title, its fields, the estimate and closed Properties, in that order: " + taskTop.join(", "));
+check(await page.evaluate(() => [...document.querySelectorAll(".preview > .note-body > p")].some((p) => p.textContent.trim() && p.getBoundingClientRect().top < innerHeight)),
+  "and its description starts on the first screen");
+await page.focus(".preview > details.props > summary");
+await page.keyboard.press("Enter");
+check(await page.$eval(".preview > details.props", (d) => d.open), "Properties open with the keyboard");
+await page.keyboard.press("Enter");
 await shot("8d-task-form");
 await page.setViewport({ width: 375, height: 812 }); // not isMobile: switching it reloads the page
 await wait(300);
@@ -1220,7 +1330,7 @@ await page.evaluate(() => [...document.querySelectorAll("dialog[open] button")].
 // and Add subtask makes a new task under it.
 const epic = "Tasks/Get set up.md";
 // On the Task Board, a ```subtasks block with task: T-6 shows the epic's subtasks there, read only, naming the epic.
-await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
+await page.goto(at("Boards/Task Board.md"), { waitUntil: "networkidle0" });
 await until(() => document.querySelectorAll(".note-body .subtasks .st-list li").length === 3, 15000);
 const boardSubs = await page.evaluate(() => {
   const box = document.querySelector(".note-body .subtasks");
@@ -1241,25 +1351,27 @@ const subs = await page.evaluate(() => ({
 }));
 check(subs.count === "2 of 3 done" && subs.done === "2" && subs.width === "67%", "with a bar of how many are done: " + JSON.stringify(subs));
 check(/^T-3.*Try the app on a phone.*In Progress$/.test(subs.rows[0] ?? ""), "the open one first, with its ID and status: " + subs.rows[0]);
-check(await until(() => document.querySelectorAll(".commits .st-list li").length === 2, 15000), "the task lists the two commits in its commits property");
+check(await until(() => document.querySelectorAll(".task-history .history-commit a").length === 2, 15000),
+  "the timeline lists both commits from the task's commits property");
 const commits = await page.evaluate(() => ({
-  count: document.querySelector(".commits .st-count")?.textContent,
-  rows: [...document.querySelectorAll(".commits .st-list li")].map((li) => li.textContent),
-  href: document.querySelector(".commits .st-list a")?.getAttribute("href"),
-  below: !!document.querySelector(".subtasks + .commits"),
+  rows: [...document.querySelectorAll(".task-history .history-commit .history-content")].map(el => el.textContent.trim()),
+  hrefs: [...document.querySelectorAll(".task-history .history-commit a")].map(el => el.getAttribute("href")),
+  below: (() => { const a = document.querySelector(".subtasks"), b = document.querySelector(".task-history"); return !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)); })(),
+  separateBox: !!document.querySelector(".note-body .commits"),
   inProps: [...document.querySelectorAll(".props, .properties")].some((p) => /\bcommits\b/.test(p.textContent)),
 }));
-check(commits.count === "2 commits" && commits.below && !commits.inProps
-  && commits.href === `https://github.com/${OWNER}/${REPO}/commit/1b98fa34d64a84c025611233b13b3996b5cd168e`
-  && /^1b98fa3Sprints:/.test(commits.rows[0]) && /^ae4a0adParent tasks and subtasks:/.test(commits.rows[1]),
-  "the newest first, linking to GitHub, below the subtasks and not again in the properties: " + JSON.stringify(commits));
+check(commits.rows.length === 2 && commits.hrefs.length === 2 && commits.below && !commits.separateBox && !commits.inProps
+  && commits.hrefs[0] === `https://github.com/${OWNER}/${REPO}/commit/1b98fa34d64a84c025611233b13b3996b5cd168e`
+  && commits.hrefs[1] === `https://github.com/${OWNER}/${REPO}/commit/ae4a0ad46593be9dc468998f290764821b77caf8`
+  && /^1b98fa3\s+Sprints:/.test(commits.rows[0]) && /^ae4a0ad\s+Parent tasks and subtasks:/.test(commits.rows[1]),
+  "the timeline shows the two GitHub links once each, newest first below subtasks: " + JSON.stringify(commits));
 check(searches.length === 0, "with no search on GitHub: " + JSON.stringify(searches));
 await shot("8f-subtasks");
 await page.setViewport({ width: 375, height: 812 });
 await wait(300);
 check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
-  && [...document.querySelectorAll(".subtasks, .subtasks button, .commits, .commits li")].every((el) => el.getBoundingClientRect().right <= innerWidth + 0.5)),
-  "the subtasks and commits fit at phone width");
+  && [...document.querySelectorAll(".subtasks, .subtasks button, .task-history, .task-history li")].every((el) => el.getBoundingClientRect().right <= innerWidth + 0.5)),
+  "the subtasks and task history fit at phone width");
 await shot("8f-subtasks-phone");
 await page.setViewport({ width: 1280, height: 860 });
 await wait(300);
@@ -1282,7 +1394,7 @@ await page.evaluate(() => [...document.querySelectorAll("dialog[open] button")].
 check(await until(() => location.hash.endsWith("/Tasks/Set%20up%20a%20second%20device.md"), 10000), "Add subtask opens the new task");
 const subPut = puts.slice(putsBeforeSub).find((p) => p.url === contentsUrl("Tasks/Set up a second device.md"));
 const newTaskBlocks = [...(subPut?.text ?? "").matchAll(/^```([a-z-]+)$/gm)].map((m) => m[1]);
-check(newTaskBlocks.join(",") === "subtasks,relations,description,acceptance-criteria,comments,commits,work-history",
+check(newTaskBlocks.join(",") === "subtasks,relations,description,acceptance-criteria,comments,task-history",
   "a new task puts Commits below Comments and Work History last");
 check(!!subPut && /\npart_of: "?\[\[Get set up\]\]"?\n/.test(subPut.text) && /\narea: Setup\n/.test(subPut.text) && /\nstatus: To Do\n/.test(subPut.text)
   && /^---\nparent: "\[\[Task Board\]\]"\n/.test(subPut.text),
@@ -1371,7 +1483,7 @@ check(commitWrites.at(-1)?.message === "Start Sprint 3, with 1 unfinished task f
   "one commit, the branch moved to it, and nothing else saved: " + commitWrites.at(-1)?.message);
 check(await until(() => document.querySelector(".sprint-box .sprint-done")?.textContent === "0 of 1 task done · 0 of 2 points", 15000),
   "the new sprint has the moved task");
-await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
+await page.goto(at("Boards/Task Board.md"), { waitUntil: "networkidle0" });
 check(await until(() => {
   const v = document.querySelectorAll(".base-view")[1];
   return !!v?.querySelector('.base-tab[aria-selected="true"]') && /\d/.test(v.querySelector(".base-count")?.textContent ?? "");
@@ -1390,7 +1502,7 @@ const foldedBoard = await page.evaluate(() => {
   const base = document.querySelectorAll(".note-body .base-view")[1];
   heading?.querySelector(":scope > .fold-part")?.click();
   base?.querySelector(":scope > .fold-part")?.click();
-  const savedKey = Object.keys(localStorage).find((key) => key.includes(":folds:") && key.endsWith(":Task Board.md"));
+  const savedKey = Object.keys(localStorage).find((key) => key.includes(":folds:") && key.endsWith(":Boards/Task Board.md"));
   return { heading: heading?.classList.contains("folded"), base: base?.classList.contains("folded"), saved: JSON.parse(localStorage.getItem(savedKey) || "[]").length };
 });
 check(foldedBoard.heading && foldedBoard.base && foldedBoard.saved >= 2, "Task Board headings and a filled base fold independently and save per-page state");
@@ -1409,18 +1521,27 @@ await page.focus(".note-body h2 .fold-part");
 await page.keyboard.press("Enter");
 check(await page.$eval('.note-body h2 .fold-part', (button) => button.getAttribute("aria-expanded") === "false"), "fold buttons toggle from the keyboard");
 await page.keyboard.press("Enter");
-const taskBoardBlocks = await page.evaluate(() => {
-  const blocks = [...document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart")];
-  blocks.forEach((block) => block.querySelector(":scope > .fold-part")?.click());
-  return { count: blocks.length, folded: blocks.every((block) => block.classList.contains("folded")), buttons: blocks.filter((block) => !block.querySelector(":scope > .fold-part")).length };
-});
+// A block that opens with its own heading (the AI work history) folds with that heading's arrow (one arrow a section);
+// every other block has an arrow of its own.
+const taskBoardBlocks = await page.evaluate((sel) => {
+  const ownFold = (block) => (/^H[1-6]$/.test(block.firstElementChild?.tagName || "") ? block.firstElementChild : block);
+  const blocks = [...document.querySelectorAll(sel)];
+  blocks.forEach((block) => ownFold(block).querySelector(":scope > .fold-part")?.click());
+  return { count: blocks.length, folded: blocks.every((block) => ownFold(block).classList.contains("folded")), buttons: blocks.filter((block) => !ownFold(block).querySelector(":scope > .fold-part")).length };
+}, ".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart");
 check(taskBoardBlocks.count >= 4 && taskBoardBlocks.folded && !taskBoardBlocks.buttons, "sprint, board, bases, history and occupied blocks each have an independent fold button");
 await page.reload({ waitUntil: "networkidle0" });
-check(await until(() => [...document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart")].every((block) => block.classList.contains("folded")), 20000), "each Task Board block fold stays saved on this device");
-await page.evaluate(() => document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart").forEach((block) => {
-  const button = block.querySelector(":scope > .fold-part");
-  if (button?.getAttribute("aria-expanded") === "false") button.click();
-}));
+check(await until(() => {
+  const ownFold = (block) => (/^H[1-6]$/.test(block.firstElementChild?.tagName || "") ? block.firstElementChild : block);
+  return [...document.querySelectorAll(".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart")].every((block) => ownFold(block).classList.contains("folded"));
+}, 20000), "each Task Board block fold stays saved on this device");
+await page.evaluate((sel) => {
+  const ownFold = (block) => (/^H[1-6]$/.test(block.firstElementChild?.tagName || "") ? block.firstElementChild : block);
+  document.querySelectorAll(sel).forEach((block) => {
+    const button = ownFold(block).querySelector(":scope > .fold-part");
+    if (button?.getAttribute("aria-expanded") === "false") button.click();
+  });
+}, ".note-body .task-board, .note-body .sprint-box, .note-body .base-view, .note-body .occupied, .note-body .ai-time-chart");
 check(await page.evaluate(() => {
   const base = document.querySelectorAll(".note-body .base-view")[1];
   return !!base && !base.classList.contains("folded") && [...base.querySelectorAll("table")].some((table) => table.getClientRects().length > 0);
@@ -1513,9 +1634,9 @@ await fresh.close();
 
 // The Task Board moves one card, in one intercepted save.
 await page.setViewport({ width: 1280, height: 860 });
-await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
+await page.goto(at("Boards/Task Board.md"), { waitUntil: "networkidle0" });
 const boardPicker = '.task-board select[aria-label="Status of T-3"]';
-check(await until(() => document.querySelectorAll(".task-board .board-column").length === 6 && !!document.querySelector('.board-column[aria-label="Testing"]'), 15000),
+check(await until(() => new Set([...document.querySelectorAll(".task-board .board-column")].map(el=>el.dataset.status || el.getAttribute("aria-label"))).size === 6 && !!document.querySelector('.board-column[data-status="Testing"], .board-column[aria-label="Testing"]'), 15000),
   "the board shows a column for each configured status");
 check(await page.$eval(".task-board", (el) => !el.textContent.includes("Get set up") && el.textContent.includes("Columns use the statuses from Task fields.")),
   "the board names the source of its columns and omits the epic");
@@ -1523,7 +1644,7 @@ const boardTask = await realFile("Tasks/Try the app on a phone.md");
 boardState = { path: taskPath, ...boardTask };
 const boardPuts = puts.length;
 await page.select(boardPicker, "Done");
-check(await until(() => !!document.querySelector('.board-column[aria-label="Done"] select[aria-label="Status of T-3"]'), 15000),
+check(await until(() => !!document.querySelector('.board-column[data-status="Done"] select[aria-label="Status of T-3"], .board-column[aria-label="Done"] select[aria-label="Status of T-3"]'), 15000),
   "the status menu moves a board card to the chosen column");
 check(puts.length === boardPuts + 1 && puts.at(-1).text === boardTask.text.replace(/^status: In Progress$/m, "status: Done"),
   "the move makes one commit that changes only the status");
@@ -1619,7 +1740,7 @@ await page.goto(at("How To/Write and link notes.md"), { waitUntil: "networkidle0
 await page.waitForSelector(".note-rating [role=radio]");
 check(await page.$$eval(".note-rating [role=radio]", (bs) => bs.length === 6 && bs.every((b) => b.disabled)), "a read-only page with a rating block shows the stars but can't change them");
 await shot("10-read-only");
-await page.goto(at("Task Board.md"), { waitUntil: "networkidle0" });
+await page.goto(at("Boards/Task Board.md"), { waitUntil: "networkidle0" });
 check(await until(() => !!document.querySelector(".board-card a"), 15000)
   && !(await page.$('.task-board .board-edit, .task-board select, .task-board [draggable="true"]')), "a read-only board shows cards without move controls");
 readOnlyRepo = false;
@@ -1753,7 +1874,7 @@ await off.reload({ waitUntil: "networkidle0" });
 check(await until(() => /Guide/.test(document.querySelector(".preview h1")?.textContent || ""), 20000, off), "with GitHub out of reach, the vault opens from the copy");
 check(await until(() => !document.querySelector("#local-note").hidden && /Offline/.test(document.querySelector("#local-note").textContent), 5000, off),
   "and the line above the note says it's the copy on this device");
-await off.click("#tree a.file[data-path='Task Board.md']").catch(() => {});
+await off.evaluate(() => document.querySelector("#tree a.file[data-path='Boards/Task Board.md']")?.click());
 check(await until(() => /Task Board/.test(document.querySelector(".preview h1")?.textContent || "") && !!document.querySelector(".preview table tbody tr"), 20000, off),
   "a link opens another note from the copy, and its base view is filled from the copy");
 await off.screenshot({ path: `${OUT}/17-offline-copy.png` });

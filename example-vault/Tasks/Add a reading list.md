@@ -31,18 +31,16 @@ Templates/
 
 As a reader, I want a list of books to read, so that I can pick the next one quickly.
 
-## ❓ Question
-
-*(Claude, 2026-05-01)* Should the list hold only books, or articles too?
-
-- **(a) Books only** (my pick): the list stays short, and every row has the same columns.
-- **(b) Articles too**: one place for everything to read, with a column for the kind.
-
-**Answer:**
-
 - [ ] Fill in [[Reading list.csv|the reading list]]
 - [ ] Mark the ones already read
 
 ```comments
-- You can answer the question above under **Answer:**, or post a comment starting with `@your-agent` after configuring `github` and `agent_mention` in your inbox. The app keeps that posted reply with this question and shows it as answered until the agent follows up.
+- **your-agent** · 2026-05-01 10:00 UTC
+
+    **Question:** Should the list hold only books, or articles too?
+
+    - **(a) Books only** (my pick): the list stays short, and every row has the same columns.
+    - **(b) Articles too**: one place for everything to read, with a column for the kind.
+
+- Post a comment starting with `@your-agent` after configuring `github` and `agent_mention` in your inbox. The app keeps that reply with this question and shows it as answered until the agent follows up. Both comments stay as history.
 ```

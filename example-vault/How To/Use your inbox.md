@@ -13,7 +13,7 @@ The inbox is where you drop things first and sort them later. The **Inbox** butt
 
 - **New tasks**: anything that should become a task, in a ` ```new-tasks ` block (below). You, or your AI agent, turn each into a task note later.
 - **Notes**: thoughts that aren't tasks. They stay.
-- **Needs attention**: what waits on you. A ` ```needs-attention ` block there lists the tasks with a question for you, and the places that mention you (below). Open the task and write your answer under **Answer:** there, so the question and its answer stay with the work.
+- **Needs attention**: what waits on you. A ` ```needs-attention ` block there lists the tasks with a question for you, and the places that mention you (below). Open the task and post a dated comment starting with `@your-agent` there, so the question and its answer stay with the work.
 
 ## New tasks, on any page
 
@@ -35,8 +35,8 @@ In Read mode it's a box with the items: **Add** puts a new one in, the pencil be
 
 A ` ```needs-attention ` block in your inbox, under the top tasks, shows what waits on you:
 
-- **Questions**: the tasks with a question for you. Your agent gives a task one with a `question` property (the question in a few words) and a *Question* part with the options and an **Answer:** line. Each row links to the task and says *Waiting for your answer*. Write under **Answer:**, or post a fresh dated comment starting with `@your-agent`, using the name in `agent_mention`. A comment counts when its author matches your inbox's `github` login and the task has its current *Question* part; the app links it to that question. Only a nonempty reply after the agent mention counts, and the latest valid reply wins. Older unlinked comments, other authors and replies to an earlier question don't count. Changing the question or its `question` property invalidates linked replies; write **Answer:** or post a fresh reply. The task then folds under *Answered, waiting for the agent*. Your agent records the author, words and decision, removes the full *Question* part and clears `question`; the answer alone does not complete the task or bypass review.
-- **Mentions**: every place in the vault that says `@` and your GitHub login (in Edit mode, typing `@` offers the people with an inbox). Each row links to the heading it's under, with the line and when the note last changed, newest first.
+- **Questions**: the tasks with a question for you. Your agent sets a `question` property and writes a comment in the task's Comments block using the inbox's `agent_mention` as its author, so Reply suggests that agent. Its first body line starts with **Question:**, followed by the options and their pick. Each row links to the task and says *Waiting for your answer*. Post a fresh dated comment starting with `@your-agent`, using the name in `agent_mention`. It counts only when its author matches the inbox's configured `github` login and the app links it to the current question. Only nonempty text after the agent mention counts; the latest valid reply wins. Older unlinked comments, other authors and replies to an earlier question do not count. Changing the question, options, author/date or `question` property invalidates linked replies; post a fresh reply. The task folds under *Answered, waiting for the agent*. The agent records the author, words and decision, changes the question label to **Question resolved:** and clears `question`. Keep both comments as history. Older *Question* parts and their **Answer:** lines still work until migrated; remove those parts after acting on their answers. Answering alone does not complete a task or bypass review.
+- **Mentions**: every place in the vault that says `@` and your GitHub login (in Edit mode, typing `@` offers the people with an inbox). Each row links to the heading it's under (a task's row starts with its ID, like the review rows), with the line and when the note last changed, newest first.
 
 **Mention your agent.** Put a name for your AI agent in your inbox's `agent_mention` property, like `agent_mention: your-agent`. Then `@your-agent` in any note's text or comments is a note for it: typing `@` offers it too, as *Your name's agent*, and in Read mode it links to your inbox. Your agent finds these when it sorts your inbox, does what they ask and replies under them. Your own Needs attention leaves them out. Pick a name that isn't anyone's GitHub login.
 
@@ -111,10 +111,10 @@ fields: parent, state, priority, area
 - `owner`: whom **Claim** claims a task for.
 - `fields`: what each task shows besides its name and **Claim**, in that order: `parent` (a link to the task it's part of), `state`, `priority`, `area`, or any other property. Left out: `state, priority, area`.
 
-**Claim** sets the task to *In Progress* and its assignee to the owner, in one commit. Hover over **Claimed** or focus it with the keyboard to reveal **Unclaim**. On touch screens it shows **Unclaim** directly. Confirm to return your own claim to *To Do* before an agent starts on it. **Not now** puts a free task off. You can change a task's priority and area in the box. The block works on any page: [Home](../Home.md) has one.
+**Claim** sets the task to *In Progress* and its assignee to the owner, in one commit. Hover over **Claimed** or focus it with the keyboard to reveal **Unclaim**. On touch screens it shows **Unclaim** directly. Confirm to return your own claim to *To Do* before an agent starts on it. **Not now** pauses a free task. You can change a task's priority and area in the box. The block works on any page: [Home](../Home.md) has one.
 
 
-A free task put off with **Not now** comes back to the suggestions after seven days, marked **Back from waiting**. Set `waiting_days: 14` in the inbox's properties to wait 14 days. Use **Bring back** to return it earlier. Tasks without a waiting date stay on the waiting list until you bring them back.
+A free task paused with **Not now** (or **Pause**) comes back to the suggestions after seven days, marked **Back from pause**. Set `waiting_days: 14` in the inbox's properties to wait 14 days. Use **Resume** on the folded *Paused* list to bring it back earlier. A claimed paused task stays on that list until you resume it.
 
 ## One overview of selected inboxes
 

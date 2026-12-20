@@ -60,6 +60,32 @@ export const store = {
 };
 
 /**
+ * Settings › Look › Art: which of the app's own pictures show. Each choice lists its values, the default first:
+ * the night strip under the file list, and the cabin while a note loads (or only the words).
+ */
+export const ART_CHOICES = Object.freeze({ strip: Object.freeze(["show", "hide"]), loading: Object.freeze(["cabin", "plain"]) });
+
+/**
+ * The store key for one person's art: "art:<login>" for the GitHub login this device is signed in with (logins
+ * don't care about case), or "art" with no login, so two people sharing a browser each keep their own.
+ */
+export function artKey(login) {
+  const who = typeof login === "string" ? login.trim().toLowerCase() : "";
+  return who ? `art:${who}` : "art";
+}
+
+/** A saved art choice made safe: anything missing or unknown reads as the default. */
+export function readArt(value) {
+  const saved = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return Object.fromEntries(Object.entries(ART_CHOICES).map(([k, values]) => [k, values.includes(saved[k]) ? saved[k] : values[0]]));
+}
+
+/** One person's art on this device (`s` is the store; tests pass their own). */
+export const artFor = (login, s = store) => readArt(s.get(artKey(login)));
+/** Keeps one person's art on this device; false when storage is blocked or full. */
+export const keepArt = (login, art, s = store) => s.set(artKey(login), readArt(art));
+
+/**
  * Brings a saved repo up to date. Older settings had one `vault` switch that also put new notes in
  * Notes/, started from Templates/Note.md; now those are the repo's own `notes` and `template` fields.
  */

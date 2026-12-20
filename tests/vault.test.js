@@ -2,11 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   LinkIndex, parseWikilink, findNavBlock, prepareForPreview, findWikilinks, imageAttachment, imageInsertion, defaultNote, fillTemplate, isoDate, titleProblem, splitFrontMatter,
-  inboxCandidates, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
+  inboxCandidates, isInboxPath, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
   TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
-  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask,
-  isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, sprintTasks, sprintSuggestions, taskCommitLinks,
+  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, TASK_REF, taskIds, matchTaskRefs, taskIdsByPath, taskIdMatch,
+  isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, sprintTasks, sprintSuggestions, taskCommitLinks,
   linkList, relationFields, taskRelations, blockedTasks, setProps, suggestTasks,
   pageListDepth, tocTree, subpagesOf,
   hasBlock, withBlocks, withTaskLayout, addComment, commentReply, blockContents, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, relativeLink, boardColumns, assigneeOptions, assigneeMatches, assignmentTasks, reviewTasks, reviewDoneProps, sortAssignments, withSeenAssignments,
@@ -104,6 +104,12 @@ test("the inboxes: the Inbox page and the notes directly in the inboxes folder",
   assert.deepEqual(inboxCandidates(paths, "Notes/Inbox.md", "/Notes/Inboxes/"), ["Notes/Inbox.md", "Notes/Inboxes/Ben Example.md"]);
   assert.deepEqual(inboxCandidates(paths, "Notes/Inbox.md", ""), ["Notes/Inbox.md"], "no inboxes folder: only the Inbox page");
   assert.deepEqual(inboxCandidates(paths, "", ""), []);
+  // One note: is it an inbox? (Its Properties start closed.)
+  assert.equal(isInboxPath("Notes/Inbox.md", "Notes/Inbox.md", "Notes/Inboxes"), true);
+  assert.equal(isInboxPath("Notes/Inboxes/Ben Example.md", "Notes/Inbox.md", "Notes/Inboxes"), true);
+  assert.equal(isInboxPath("Notes/Inboxes/Local/Ben.md", "Notes/Inbox.md", "Notes/Inboxes"), false);
+  assert.equal(isInboxPath("Notes/Plan.md", "Notes/Inbox.md", "Notes/Inboxes"), false);
+  assert.equal(isInboxPath("Notes/Inbox.md", "", ""), false);
 });
 
 test("the Inbox button opens the inbox whose github property is the signed-in login", () => {
@@ -221,6 +227,11 @@ test("only dated, unassigned deferrals return after the inbox's waiting period",
   }
   assert.equal(waitingReady({ ...task, assignee: "Ann Example" }, 7, "2026-11-17"), false);
   assert.equal(waitingReady({ ...task, status: "Blocked" }, 7, "2026-11-17"), false);
+  // a Paused task is the same state, dated by its pause start.
+  const paused = { status: "Paused", assignee: "", paused_since: "2026-11-10T18:30:00.000Z" };
+  assert.equal(waitingReady(paused, 7, "2026-11-16"), false);
+  assert.equal(waitingReady(paused, 7, "2026-11-17"), true);
+  assert.equal(waitingReady({ ...paused, assignee: "Ann Example" }, 7, "2026-11-17"), false, "a claimed paused task waits for Resume");
 });
 
 test("Not now: waiting tasks leave the suggestions and the claimed ones, and make the waiting list", async () => {
@@ -232,12 +243,13 @@ test("Not now: waiting tasks leave the suggestions and the claimed ones, and mak
     t("Tasks/Put off, other area.md", { id: "T-3", priority: "High", status: "waiting", assignee: "", area: "Art" }),
     t("Tasks/Mine, put off.md", { id: "T-4", priority: "Medium", status: "Waiting", assignee: "Ann Example", area: "Art" }),
     t("Tasks/Mine.md", { id: "T-5", priority: "Medium", status: "In Progress", assignee: "Ann Example", area: "Docs" }),
+    t("Tasks/Mine, paused.md", { id: "T-6", priority: "Low", status: "Paused", assignee: "Ann Example", area: "Docs" }),
   ];
   assert.deepEqual(suggestTasks(notes).map((n) => n.path), ["Tasks/Free.md"]);
   assert.deepEqual(claimedTasks(notes, "Ann Example").map((n) => n.path), ["Tasks/Mine.md"]);
-  assert.deepEqual(waitingTasks(notes).map((n) => n.path), ["Tasks/Put off, other area.md", "Tasks/Put off.md", "Tasks/Mine, put off.md"]);
-  assert.deepEqual(waitingTasks(notes, { areas: ["Docs"], owner: "Ann Example" }).map((n) => n.path), ["Tasks/Put off.md", "Tasks/Mine, put off.md"]);
-  assert.deepEqual(waitingTasks(notes, { order: "oldest" }).map((n) => n.path), ["Tasks/Put off.md", "Tasks/Put off, other area.md", "Tasks/Mine, put off.md"]);
+  assert.deepEqual(waitingTasks(notes).map((n) => n.path), ["Tasks/Put off, other area.md", "Tasks/Put off.md", "Tasks/Mine, put off.md", "Tasks/Mine, paused.md"]);
+  assert.deepEqual(waitingTasks(notes, { areas: ["Docs"], owner: "Ann Example" }).map((n) => n.path), ["Tasks/Put off.md", "Tasks/Mine, put off.md", "Tasks/Mine, paused.md"]);
+  assert.deepEqual(waitingTasks(notes, { order: "oldest" }).map((n) => n.path), ["Tasks/Put off.md", "Tasks/Put off, other area.md", "Tasks/Mine, put off.md", "Tasks/Mine, paused.md"]);
 });
 
 test("a task's state: ready, needs a decision, or a placeholder", async () => {
@@ -351,7 +363,7 @@ test("a repo with no task setup keeps the fields it always had", () => {
   assert.equal(s.configured, false);
   assert.equal(s.folder, "Tasks");
   assert.deepEqual(s.fields.filter((f) => f.on).map((f) => f.key), ["status", "priority", "assignee", "area", "requested_by"]);
-  assert.deepEqual(s.fields.find((f) => f.key === "status").values, ["To Do", "In Progress", "Testing", "Blocked", "Waiting", "Done"]);
+  assert.deepEqual(s.fields.find((f) => f.key === "status").values, ["To Do", "In Progress", "Testing", "Blocked", "Paused", "Done"]);
 });
 
 test("a task setup starts from a new project's fields and changes what it names", () => {
@@ -797,7 +809,7 @@ test("blank tasks put commits below comments and keep custom templates' layouts"
   const draft = withTaskLayout(base);
   assert.ok(draft.startsWith(base + "\n"));
   assert.deepEqual([...draft.matchAll(/^```([a-z-]+)$/gm)].map((m) => m[1]),
-    ["subtasks", "relations", "description", "acceptance-criteria", "comments", "commits", "work-history"]);
+    ["subtasks", "relations", "description", "acceptance-criteria", "comments", "task-history"]);
   const custom = base + "\n## Purpose\n\nCustom text.\n";
   assert.equal(withTaskLayout(custom), withBlocks(custom, TASK_BLOCKS));
   assert.equal(withTaskLayout(custom + "\n```commits\n```\n"), custom + "\n```commits\n```\n");
@@ -892,6 +904,54 @@ test("posted answers belong to the current question and configured person and ag
   assert.equal(findMentions(post(mention, "@bob-example This one.")).find((m) => m.login === "ann-example").answered, true, "question metadata does not hide a posted mention reply");
 });
 
+test("question comments bind replies to their current content and lifetime, preserving the thread", async () => {
+  const { taskAnswer, taskCommentAnswer, findMentions, setProps } = await import("../src/vault.js");
+  const identity = { login: "ann-example", agent: "anns-agent" };
+  const question = '- **anns-agent** · 2026-11-24 09:00 UTC\n\n    **Question:** Which format?\n\n    - **(a) Markdown** (my pick): keeps links.\n    - **(b) Plain text**: fewer features.\n';
+  const original = '---\nid: X-1\nquestion: "Which format?"\n---\n# Task\n\n```comments\n' + question + '```\n';
+  const post = (src, body, login = identity.login) => {
+    const lines = src.split("\n"), start = lines.indexOf("```comments"), close = lines.indexOf("```", start + 1);
+    return addComment(src, start, close, body, login, new Date("2026-11-24T10:00:00Z"));
+  };
+  const answered = post(original, "@anns-agent Use Markdown.");
+  assert.match(answered, /    \*\*Question:\*\* Which format\?\n    <!-- question-id: /);
+  assert.equal(taskAnswer(answered, identity), "@anns-agent Use Markdown.");
+  assert.match(taskCommentAnswer(answered, identity).question, /anns-agent.*09:00 UTC/);
+  assert.equal(taskAnswer(post(answered, "An ordinary follow-up."), identity), "@anns-agent Use Markdown.");
+  assert.equal(findMentions(answered).find((m) => m.login === "anns-agent").questionId.includes("Which%20format"), true);
+  for (const [from, to] of [["Which format?\n", "Which colour?\n"], ["keeps links", "drops links"], ["09:00 UTC", "09:01 UTC"], ['question: "Which format?"', 'question: "Which colour?"']]) {
+    assert.equal(taskAnswer(answered.replace(from, to), identity), "", `edited question: ${from}`);
+  }
+  assert.equal(taskAnswer(setProps(answered, [["question", ""]]), identity), "");
+  assert.equal(taskAnswer(post(original, "@anns-agent Use Markdown.", "bob-example"), identity), "");
+  assert.equal(taskAnswer(post(original, "Just mentioning @anns-agent."), identity), "");
+  assert.equal(taskAnswer(post(original, "@anns-agent"), identity), "");
+  const reasked = answered.replace(/\n```\n$/, "\n" + question + "```\n");
+  assert.equal(taskAnswer(reasked, identity), "", "an identical new question cannot inherit an old answer");
+  assert.equal(taskAnswer(post(reasked, "@anns-agent Plain text this time."), identity), "@anns-agent Plain text this time.");
+  const resolved = answered.replace("**Question:**", "**Question resolved:**");
+  assert.equal(taskAnswer(resolved, identity), "", "resolved comments remain history");
+  for (const fake of ["> **Question:** Which format?", "`**Question:** Which format?`", "```md\n    **Question:** Which format?\n    ```", "```md\n    Example\n    ```\n\n    **Question:** Which format?", "An ordinary note.\n\n    **Question:** Which format?"]) {
+    const src = original.replace(question, '- **anns-agent** · 2026-11-24 09:00 UTC\n\n    ' + fake + '\n');
+    assert.equal(taskAnswer(post(src, "@anns-agent Use Markdown."), identity), "", fake);
+  }
+  const legacy = original.replace("```comments\n", "## ❓ Question\n\nOld prompt.\n\n**Answer:**\n\n```comments\n");
+  assert.match(taskCommentAnswer(post(legacy, "@anns-agent Use Markdown."), identity).question, /\*\*Question:\*\*/,
+    "the comment question takes precedence over a legacy section");
+  const previouslyAnswered = legacy.replace("**Answer:**\n", "**Answer:** Use the older answer.\n");
+  assert.equal(taskAnswer(previouslyAnswered, identity), "", "a new question comment supersedes a written legacy answer");
+  assert.equal(taskAnswer(previouslyAnswered), "", "a written legacy answer cannot bypass missing configured identity");
+  const freshReply = post(previouslyAnswered, "@anns-agent Answer the new question.");
+  assert.equal(taskAnswer(freshReply, identity), "@anns-agent Answer the new question.");
+  assert.equal(taskAnswer(freshReply.replace("keeps links", "drops links"), identity), "", "editing the new question invalidates its reply without reviving the legacy answer");
+  const withCode = original.replace(/\n```\n$/, '\n    ```md\n    Example option A\n    ```\n\n```\n');
+  const codeAnswered = post(withCode, "@anns-agent Use Markdown.");
+  assert.equal(taskAnswer(codeAnswered, identity), "@anns-agent Use Markdown.", "a question ending in a code example can be answered");
+  assert.match(codeAnswered, /    \*\*Question:\*\* Which format\?\n    <!-- question-id: /);
+  assert.equal(taskAnswer(codeAnswered.replace("Example option A", "Example option B"), identity), "", "trailing fenced content is part of the question identity");
+  assert.equal(taskAnswer(post(codeAnswered, "An ordinary follow-up."), identity), "@anns-agent Use Markdown.", "a later comment does not enter the question identity");
+});
+
 test("the answer written on a task: after its Answer line or heading, up to the next heading", async () => {
   const { taskAnswer } = await import("../src/vault.js");
   const task = (answer) => `---\nid: T-1\nquestion: "Books only?"\n---\n\n# Reading list\n\n## ❓ Question\n\n- **(a) Books only**\n\n${answer}\n## Acceptance criteria\n\n- [ ] Done\n`;
@@ -915,6 +975,17 @@ test("a task with an open question needs a decision until it's answered and clea
   assert.equal(taskState(`---\nid: T-1\nquestion: ""\n---\n${body}`).state, "ready", "an empty question is no question");
   assert.equal(taskState(`---\nid: T-1\nquestion:\n---\n${body}`).state, "ready");
   assert.equal(taskState(`---\nid: T-1\nready: yes\nquestion: "Still?"\n---\n${body}`).state, "ready", "ready: yes wins");
+});
+
+test("a mention on a task note gets the task's ID; one on any other page, or on a task with no id, gets none", async () => {
+  const { findMentions, mentionTaskIds } = await import("../src/vault.js");
+  const on = (path, text) => findMentions(text).map((m) => ({ ...m, path }));
+  const found = [...on("Tasks/Fix it.md", "Ask @ann."), ...on("Guide.md", "Ask @ann."), ...on("Tasks/No id.md", "Ask @ann.")];
+  const tasks = [{ path: "Tasks/Fix it.md", props: { id: " X-1 " } }, { path: "Tasks/No id.md", props: {} }];
+  const withIds = mentionTaskIds(found, tasks);
+  assert.deepEqual(withIds.map((m) => [m.path, m.taskId]), [["Tasks/Fix it.md", "X-1"], ["Guide.md", undefined], ["Tasks/No id.md", undefined]]);
+  assert.equal(found[0].taskId, undefined, "the mentions read from the notes aren't changed");
+  assert.deepEqual(mentionTaskIds(found, []).map((m) => m.taskId), [undefined, undefined, undefined], "a vault without task notes shows no numbers");
 });
 
 test("mentions in a note: @login, not in code, an email or a path; with the heading above and the line", async () => {
@@ -1499,4 +1570,71 @@ test("successful completion uses the configured final status with a default", ()
   assert.equal(isDoneStatus("shipped", setup), true);
   assert.equal(isDoneStatus("Cancelled", setup), true);
   assert.equal(isDoneStatus("Review", setup), false);
+});
+
+test("starting shared work assigns only an empty assignee, with custom fields and no sprint requirement", () => {
+  const options = { person: "Ann Example" };
+  assert.deepEqual(workAssigneeProps({ status: "In Progress", assignee: "" }, options), [["assignee", "Ann Example"]]);
+  for (const assignee of ["Bo", "Ann Example (Agent)", ["Bo"]]) {
+    assert.deepEqual(workAssigneeProps({ status: "In Progress", assignee }, options), []);
+  }
+  for (const status of ["To Do", "Testing", "Done", "Paused", "Waiting"]) {
+    assert.deepEqual(workAssigneeProps({ status }, options), []);
+  }
+  assert.deepEqual(workAssigneeProps({ status: "In Progress", type: "Epic" }, options), []);
+  assert.deepEqual(workAssigneeProps({ status: "In Progress" }), []);
+  const setup = taskSetup({ fields: { status: { prop: "stage" }, assignee: { prop: "person" }, type: { prop: "kind" }, sprint: { on: false } } });
+  assert.deepEqual(workAssigneeProps({ stage: "In Progress", person: [], kind: "Story" }, { setup, person: "@ann" }), [["person", "@ann"]]);
+  assert.deepEqual(workAssigneeProps({ stage: "In Progress", person: "Bo" }, { setup, person: "@ann" }), []);
+  assert.deepEqual(workAssigneeProps({ status: "In Progress" }, { ...options, setup: taskSetup({ fields: { assignee: { on: false } } }) }), []);
+});
+
+test("task IDs: found in text, listed newest first, and matched by number or by name words", () => {
+  const found = (text) => [...text.matchAll(TASK_REF)].map((m) => m[2]);
+  assert.deepEqual(found("C-1, (T-22) and C-4444."), ["C-1", "T-22", "C-4444"]);
+  assert.deepEqual(found("UTF-8x a-C-4 C-5b C-6-x x/C-7 #C-8 c-9"), []);
+  const tasks = taskIds([
+    { path: "Tasks/Fix the build.md", props: { id: "C-9" } },
+    { path: "Tasks/Link task IDs.md", props: { id: "C-88" } },
+    { path: "Tasks/Pick a name.md", props: { id: "C-10" } },
+    { path: "Tasks/No ID.md", props: {} },
+    { path: "Tasks/Odd.md", props: { id: "draft" } },
+  ]);
+  assert.deepEqual(tasks.map((t) => t.id), ["C-88", "C-10", "C-9"]);
+  assert.equal(tasks[0].name, "Link task IDs");
+  assert.deepEqual(matchTaskRefs(tasks, "C-").map((t) => t.id), ["C-88", "C-10", "C-9"]);
+  assert.deepEqual(matchTaskRefs(tasks, "C-1").map((t) => t.id), ["C-10"]);
+  assert.deepEqual(matchTaskRefs(tasks, "C-link").map((t) => t.id), ["C-88"]);
+  assert.deepEqual(matchTaskRefs(tasks, "C-pick-name").map((t) => t.id), ["C-10"]);
+  assert.deepEqual(matchTaskRefs(tasks, "C-nothing"), []);
+  assert.equal(matchTaskRefs(tasks, "UTF-8"), null);
+  assert.equal(matchTaskRefs(tasks, "c-1"), null);
+  assert.equal(matchTaskRefs(tasks, "C-", 2).length, 2);
+});
+
+test("task IDs in the file list: each task's ID by path, and an ID found by search whatever its case", () => {
+  const byPath = taskIdsByPath(taskIds([
+    { path: "Tasks/Fix the build.md", props: { id: "C-9" } },
+    { path: "Tasks/No ID.md", props: {} },
+  ]));
+  assert.equal(byPath.get("Tasks/Fix the build.md"), "C-9");
+  assert.equal(byPath.has("Tasks/No ID.md"), false);
+  assert.equal(taskIdsByPath(null).size, 0);
+  assert.equal(taskIdMatch("C-12", "c-12"), 2);
+  assert.equal(taskIdMatch("C-12", " C-12 "), 2);
+  assert.equal(taskIdMatch("C-12", "c-1"), 1);
+  assert.equal(taskIdMatch("C-12", "c"), 1);
+  assert.equal(taskIdMatch("C-12", "c-2"), 0);
+  assert.equal(taskIdMatch("C-12", "12"), 0);
+  assert.equal(taskIdMatch("C-12", ""), 0);
+  assert.equal(taskIdMatch(undefined, "c-1"), 0);
+});
+
+
+test("combined task history remains prose for links and mentions but cannot block task readiness", async () => {
+  const { findMentions, taskState } = await import("../src/vault.js");
+  const text = '# A task\n```acceptance-criteria\n- [ ] Works.\n```\n```task-history\n- 2026-01-01: [[Guide]] @example-agent\n- [ ] Decide on an old approach.\n```\n';
+  assert.equal(findWikilinks(text)[0].target, 'Guide');
+  assert(findMentions(text).some(x => x.login === 'example-agent'));
+  assert.equal(taskState(text).state, 'ready');
 });

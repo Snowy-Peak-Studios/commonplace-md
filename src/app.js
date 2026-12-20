@@ -1,33 +1,62 @@
 // The app: routing, the sidebar, one view per kind of file, saving, drafts, dialogs and settings.
 
 import { DOMPurify, yamlLoad } from "../vendor/vendor.js";
-import { GitHub, newTokenUrl } from "./github.js";
-import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
-import { Mirror } from "./mirror.js";
+import { GitHub, newTokenUrl, blobSha } from "./github.js";
+import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, hasWorkLoop, withoutWorkLoop, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
+import { Mirror, unreachable } from "./mirror.js";
+import { mergeLines, mergeNotes } from "./merge.js";
 import {
-  LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind, mediaType, mediaAttachment, MEDIA_ACCEPT, captureAttachment, captureAttachmentText, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate, splitFrontMatter, titleProblem, toLf,
-  inboxCandidates, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker, reposToCheck, repoKey,
-  CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks, WAITING, waitingDays, waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, listProp, parentTarget,
-  pageListDepth, tocTree, subpagesOf,
-  fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint, sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, githubFileUrl, assetList, assetOptions, taskAssets, occupiedAssets, assetConflicts,
-  sprintSuggestions, taskCommitLinks, linkList, relationFields, taskRelations, blockedTasks,
-  hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY, localOnlyLinks, linkCandidates, localOnlyFrom, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, newTasksBlock, newTaskItems, replaceNewTasks, editNewTask, addComment, commentReply,
-  blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, pickSprint, NOTE_SECTIONS, fenceLanguage, withTaskLayout, boardColumns, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview, sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen, keptResolved,
-  noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
+  LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
+  mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate,
+  splitFrontMatter, titleProblem, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
+  reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
+  withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, claimedTasks, waitingTasks,
+  waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
+  isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
+  sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, githubFileUrl, assetList, assetOptions,
+  taskAssets, assetConflicts, boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList,
+  relationFields, taskRelations, blockedTasks, hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY,
+  localOnlyLinks, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, addComment, commentReply,
+  blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, mentionTaskIds, pickSprint, NOTE_SECTIONS, fenceLanguage,
+  withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview,
+  sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen,
+  keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
+  backlogTasks, backlogParams, backlogHref, taskIds, taskIdsByPath, taskIdMatch
 } from "./vault.js";
-import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions, boardOptions } from "./markdown.js";
-import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage } from "./editor.js";
+import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions } from "./markdown.js";
+import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
+import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, reviveDates } from "./bases.js";
-import { store, upgradeRepo, upgradeInboxOverview } from "./store.js";
+import { store, upgradeRepo, upgradeInboxOverview, artFor, keepArt } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
-import { createPrintView, clearPrintView, printNote } from "./print.js";
-import { aiTimeSamples, aiTimeGroups, aiTimeEstimate, aiTimeLabel } from "./ai-time.js";
+import { createPrintView, clearPrintView } from "./print.js";
+import { exportPdf } from "./pdf-export.js";
+import { noteCopy, saveNoteCopy } from "./note-export.js";
+import { aiTimeSamples, aiTimeEstimate, aiTimeLabel, aiMinutes } from "./ai-time.js";
+import { isPaused, isPausedStatus, canPause, pauseEdits, pauseClears, pausedMinutes, epicPaused, PAUSED } from "./task-pause.js";
+import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
+import { loadTaskHistory, historyValue, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory } from "./task-history.js";
+import { FORMAT_ACTIONS } from "./formatting.js";
+import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength, NOTE_WIDTH, readNoteWidth } from "./fonts.js";
+import { CODE_COLOURS, codeColoursId, applyCodeColours as putCodeColours } from "./code-colours.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
+import { SETTINGS_TABS, settingsTab, tabForKey } from "./settings-tabs.js";
+import { HELP_TOPICS, SOURCE_URL, helpFile, helpTopic, helpHref, helpLink, helpAsset, helpSlug, helpMarkdown, loadHelp } from "./help.js";
 
 // ================================================================
 // Helpers
 // ================================================================
+
+// Each block's own stylesheet (src/blocks/*.css), linked after the shared ones in src/styles/ and before src/print.css.
+// The app starts once they are in (or failed), so a block never shows without its look.
+const blockStylesLoaded = (() => {
+  const print = document.querySelector('link[href="src/print.css"]');
+  return Promise.all(BLOCK_STYLESHEETS.map((href) => new Promise((done) => {
+    const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href, onload: done, onerror: done });
+    if (print) print.before(link); else document.head.append(link);
+  })));
+})();
 
 const APP_NAME = "Commonplace.md";
 
@@ -52,6 +81,72 @@ const TO_DEV = "commonplace:to-dev";
 function switchVersion(dev) {
   store.set("version", dev ? "dev" : "main");
   if (dev !== DEV_BUILD) location.assign(versionHref(dev));
+}
+
+// ---- the fonts notes are read and edited in: this device's choice (Settings › Look › Fonts) ----
+
+const fontPrefs = () => upgradeFonts(store.get("fonts"));
+/** Puts this device's fonts on the page (tokens.css --read-font and --edit-font); a note's text never changes. */
+function applyFonts(prefs = fontPrefs()) {
+  const root = document.documentElement.style;
+  root.setProperty("--read-font", fontStack(prefs.read));
+  root.setProperty("--edit-font", fontStack(prefs.edit));
+  app.file?.editor?.requestMeasure?.();
+}
+
+// ---- the colours code is shown in on this device (Settings › Look › Code colours) ----
+
+const codeColours = () => codeColoursId(store.get("codeColours", "app"));
+/** Puts this device's code colours on the page (src/code-colours.js; preview.css and editor.css use them). */
+function applyCodeColours(id = codeColours()) {
+  putCodeColours(document.documentElement, id);
+}
+
+// ---- how wide a note is on this device (Settings › Look › Note width) ----
+
+/**
+ * "full": a note uses the whole width beside the side list (the default); "column": the old column in the middle;
+ * "custom": a column as wide as the person set it (store key "noteWidthCustom", in pixels; src/fonts.js).
+ */
+const noteWidth = () => { const w = store.get("noteWidth", "full"); return w === "column" || w === "custom" ? w : "full"; };
+const customNoteWidth = () => readNoteWidth(store.get("noteWidthCustom", NOTE_WIDTH.usual));
+/**
+ * Puts this device's note width on the page (document.css: html.note-column keeps the middle column, html.note-custom
+ * a column --note-w wide; base-files.css keeps base files wider), and on the handle at a note's edge.
+ */
+function applyNoteWidth(width = noteWidth(), px = customNoteWidth()) {
+  const root = document.documentElement;
+  root.classList.toggle("note-column", width === "column");
+  root.classList.toggle("note-custom", width === "custom");
+  if (width === "custom") root.style.setProperty("--note-w", `${px}px`);
+  else root.style.removeProperty("--note-w");
+  app.file?.editor?.requestMeasure?.();
+  showNoteWidthValue(app.file);
+}
+
+// ---- which of the app's own pictures show, for the person signed in on this device (Settings › Look › Art) ----
+
+/** The GitHub login this device is signed in with, whose art choice is used; "" with no token. */
+const artLogin = () => store.get("user")?.login || "";
+/**
+ * Puts the signed-in person's art choice on the page (sidebar.css: html.art-strip-hide hides the night strip;
+ * document.css: html.art-loading-plain shows only the words while a note loads). Nothing saved: both show.
+ */
+function applyArt(art = artFor(artLogin())) {
+  const root = document.documentElement;
+  root.classList.toggle("art-strip-hide", art.strip === "hide");
+  root.classList.toggle("art-loading-plain", art.loading === "plain");
+}
+
+// ---- how long a note's lines of text are in Read mode on this device (Settings › Look › Line length) ----
+
+const lineLength = () => readLineLength(store.get("lineLength", LINE_LENGTH.usual));
+/** Puts this device's line length on the page (preview.css: html.line-limit stops a note's text at --line-length). */
+function applyLineLength(chars = lineLength()) {
+  const root = document.documentElement;
+  root.classList.toggle("line-limit", chars > 0);
+  if (chars > 0) root.style.setProperty("--line-length", `${chars}ch`);
+  else root.style.removeProperty("--line-length");
 }
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -117,8 +212,8 @@ function emptyState(iconName, title, text, ...actions) {
   return h("div", { class: "empty" }, icon(iconName, "big"), h("h2", {}, title), text ? h("p", {}, text) : null, ...actions);
 }
 
-const skeleton = () => h("div", { class: "skeleton" }, h("div", { class: "sk h" }), h("div", { class: "sk" }),
-  h("div", { class: "sk" }), h("div", { class: "sk" }), h("div", { class: "sk" }), h("div", { class: "sk" }));
+const skeleton = () => h("div", { class: "skeleton", role: "status", "aria-live": "polite" },
+  h("div", { class: "loading-cabin", "aria-hidden": "true" }), h("span", { class: "loading-label" }, "Loading…"));
 
 // ================================================================
 // Dialogs (instead of the browser's prompt and confirm)
@@ -380,11 +475,61 @@ function treeChanged(repo, path, sha) {
 
 const fileRow = (repo, path, iconName = iconFor(path), label = shownName(path), sub = null, dot = "") => {
   const wait = !dot && COPY_BADGE[copyStatus(repo, path)]?.[0];
-  return h("a", { class: "row file", href: hrefFor(repo, path), "data-path": path, title: dot ? `${path}: ${dot}` : wait ? `${path}: ${wait}` : path },
-    icon(iconName), h("span", { class: "name" }, label, sub ? h("small", {}, sub) : null),
+  const id = sideTaskIds(repo)?.get(path);
+  return h("a", { class: "row file", href: hrefFor(repo, path), "data-path": path, "data-repo": repo.id, title: dot ? `${path}: ${dot}` : wait ? `${path}: ${wait}` : path },
+    icon(iconName), h("span", { class: "name" }, id ? sideTaskId(id) : null, label, sub ? h("small", {}, sub) : null),
     dot ? h("span", { class: "inbox-dot", role: "img", "aria-label": dot }) : null,
     wait ? h("span", { class: "wait-dot", role: "img", "aria-label": wait }) : null);
 };
+
+// ---- task IDs in the file list ----
+
+// The space after the ID is inside its span, so a screen reader reads the ID and the name as two words.
+const sideTaskId = (id) => h("span", { class: "task-id", "data-id": id }, `${id} `);
+const sideIdMaps = new WeakMap();
+const sideIdWaits = new WeakSet();
+
+/**
+ * Each task's ID by path for the file list (`taskIdsByPath`), from the task notes' properties that the task links and
+ * boxes read too (`taskNotes`: once per tree version, cached by blob sha). Null until they're in: the list is drawn at
+ * once, and the IDs are added when they arrive (`paintSideTaskIds`). Only the open repo's tasks.
+ */
+function sideTaskIds(repo) {
+  if (!repo || repo !== app.repo || !app.trees.has(repo.id)) return null;
+  const setup = taskSetupOf(repo);
+  if (!setup) {
+    const load = loadTaskSetup(repo);
+    if (!sideIdWaits.has(load)) { sideIdWaits.add(load); load.then(() => paintSideTaskIds(repo)); }
+    return null;
+  }
+  const entry = taskNotes(repo, setup);
+  if (entry.load && !sideIdWaits.has(entry.load)) {
+    sideIdWaits.add(entry.load);
+    // A failed read paints nothing, so it isn't tried again until the list is drawn again.
+    entry.load.then(() => { if (entry.notes) paintSideTaskIds(repo); });
+  }
+  if (!entry.notes) return null;
+  if (!sideIdMaps.has(entry.notes)) sideIdMaps.set(entry.notes, taskIdsByPath(taskIds(entry.notes)));
+  return sideIdMaps.get(entry.notes);
+}
+
+/** Once the task IDs are in, each row gets its ID in place; a search runs again when they changed, as an ID may match now. */
+let matchedIds = null;
+function paintSideTaskIds(repo) {
+  if (app.repo !== repo) return;
+  const ids = sideTaskIds(repo);
+  if (!ids) return;
+  const same = (a, b) => a === b || (!!a && !!b && a.size === b.size && [...a].every(([p, id]) => b.get(p) === id));
+  if ($("#filter").value.trim() && !same(ids, matchedIds)) return renderTree();
+  for (const row of document.querySelectorAll("#side a.row.file")) {
+    if (row.dataset.repo !== repo.id) continue;
+    const id = ids.get(row.dataset.path) ?? "";
+    const tag = row.querySelector(":scope > .name > .task-id");
+    if ((tag?.dataset.id ?? "") === id) continue;
+    tag?.remove();
+    if (id) row.querySelector(":scope > .name")?.prepend(sideTaskId(id));
+  }
+}
 
 // ---- the Inbox dot: something in your own inbox needs you ----
 
@@ -521,12 +666,17 @@ function renderTree() {
 }
 
 function renderMatches(host, repo, tree, q, run) {
+  // A task's ID counts as part of its name: the whole ID first, then IDs and names that start with what's typed.
+  const ids = matchedIds = sideTaskIds(repo);
+  const idHit = (p) => taskIdMatch(ids?.get(p), q);
   const score = (p) => {
     const name = baseName(p).toLowerCase();
-    return name.startsWith(q) ? 0 : name.includes(q) ? 1 : 2;
+    const hit = idHit(p);
+    return hit === 2 ? -1 : hit || name.startsWith(q) ? 0 : name.includes(q) ? 1 : 2;
   };
-  const nameMatches = [...tree.files.keys()].filter((p) => p.toLowerCase().includes(q))
-    .sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+  const byId = (a, b) => (idHit(a) && idHit(b) ? ids.get(b).localeCompare(ids.get(a), undefined, { numeric: true }) : !!idHit(b) - !!idHit(a));
+  const nameMatches = [...tree.files.keys()].filter((p) => p.toLowerCase().includes(q) || idHit(p))
+    .sort((a, b) => score(a) - score(b) || byId(a, b) || a.localeCompare(b));
   const namePaths = new Set(nameMatches);
   const matches = nameMatches.slice(0, 100);
   const status = h("p", { class: "side-empty search-progress", role: "status", "aria-live": "polite" }, "Searching page text…");
@@ -602,6 +752,7 @@ function renderRepoPicker() {
 
 function renderWho() {
   const u = store.get("user");
+  applyArt(); // each person keeps their own art
   fill($("#who"), 
     u?.avatar ? h("img", { src: u.avatar, alt: "" }) : h("span", { class: "avatar" }),
     h("span", {}, u?.login || "Not connected"));
@@ -654,7 +805,7 @@ function renderHeader() {
   const title = $("#title");
   const writable = canWrite();
   $("#new-btn").hidden = !writable;
-  $("#export-pdf-btn").hidden = f?.kind !== "md";
+  $("#export-note-btn").hidden = f?.kind !== "md";
   $("#side-new").hidden = !writable;
   if (f) {
     const dir = dirName(f.path);
@@ -679,10 +830,13 @@ function renderHeader() {
       b.title = modes[i][1];
     });
   }
-  // Insert and Add media: in the top bar, next to the title, while a note is edited.
+  // Editing controls stay in their own row, without taking room from the title.
   $("#edit-tools").hidden = !(f?.kind === "md" && f.editor && app.mode === "edit" && writable);
   const image = $("#image-btn");
   image.disabled = !!f?.imageUpload;
+  const formatControls = [...$("#edit-tools").querySelectorAll("button, select")].filter((b) => !b.disabled);
+  if (!formatControls.some((b) => b.tabIndex === 0) && formatControls.length) formatControls[0].tabIndex = 0;
+
   image.classList.toggle("busy", !!f?.imageUpload);
   fill(image, icon(f?.imageUpload ? "spinner" : "image"), h("span", { class: "label" }, f?.imageUpload ? "Uploading…" : "Add media"));
   image.title = f?.imageUpload ? "Uploading the file…" : "Add an image, audio or video at the cursor";
@@ -705,21 +859,28 @@ function renderHeader() {
  * browser's own `history.length` can't tell this app's pages from other sites', or back from forward.
  */
 let navDepth = 0;
+let navTop = 0;
 let navSeen = false;
 function trackHistory() {
   const n = history.state?.navDepth;
-  if (Number.isInteger(n) && n >= 0) navDepth = n;
-  else {
+  if (Number.isInteger(n) && n >= 0) {
+    navDepth = n;
+    // Only the current entry's saved bound is needed after reload. Older entries may describe a discarded branch.
+    if (!navSeen) navTop = Number.isInteger(history.state?.navTop) ? Math.max(n, history.state.navTop) : n;
+    else navTop = Math.max(navTop, n);
+  } else {
     navDepth = navSeen ? navDepth + 1 : 0;
-    try { history.replaceState({ ...(history.state ?? {}), navDepth }, ""); } catch { /* Back just stays hidden */ }
+    navTop = navDepth; // a new page discards the browser's forward branch
   }
+  try { history.replaceState({ ...(history.state ?? {}), navDepth, navTop }, ""); } catch { /* navigation still works for the entries known in this view */ }
   navSeen = true;
   $("#back-btn").hidden = navDepth === 0;
+  $("#forward-btn").disabled = navDepth >= navTop;
 }
 
 /** Goes to `href` in place of the current page (no new history entry), keeping its place in the history. */
 function redirect(href) {
-  try { history.replaceState({ ...(history.state ?? {}), navDepth }, "", href); } catch { return void location.replace(href); }
+  try { history.replaceState({ ...(history.state ?? {}), navDepth, navTop }, "", href); } catch { return void location.replace(href); }
   return route();
 }
 
@@ -749,6 +910,8 @@ async function route() {
   if (parts[0] === "join") {
     return DOWNLOAD ? showProblem("Invite links need the app online", "This is the download to try it out: it can't open notes on GitHub. Open the link in the app online instead.") : join(params);
   }
+  // Help works before anything is set up: it's how to set it up.
+  if (parts[0] === "help") return showHelp(parts[1], heading);
   if (!app.token && !app.repos.some(isLocal)) return showWelcome(store.get("join"));
   document.body.classList.remove("no-token");
   if (parts[0] === "settings") {
@@ -757,12 +920,14 @@ async function route() {
     const fieldsOf = params.has("fields")
       ? app.repos.find((r) => r.id === params.get("fields")) || app.repo || app.repos.find((r) => r.id === store.get("lastRepo")) || app.repos[0]
       : null;
-    showSettings(params.get("add") === "1", params.get("token") || "");
+    // #/settings?tab=look opens one of its tabs.
+    showSettings(params.get("add") === "1", params.get("token") || "", { tab: params.get("tab") || "", fields: !!fieldsOf });
     if (fieldsOf) editTaskFields(fieldsOf);
     return;
   }
   // #/find?vault=<id>&tag=…&stars=…: the Find page, in a vault (the one in the address, else the current one).
-  const finding = parts[0] === "find";
+  // #/backlog?vault=<id>&status=…&done=1: the Backlog page, every task of a vault, the same way.
+  const finding = parts[0] === "find" || parts[0] === "backlog";
   const repo = finding
     ? app.repos.find((r) => r.id === params.get("vault")) || app.repo || app.repos.find((r) => r.id === store.get("lastRepo")) || app.repos[0]
     : app.repos.find((r) => r.id === parts[0]);
@@ -816,7 +981,7 @@ async function route() {
     return;
   }
   if (nav !== app.nav) return;
-  if (finding) return showFind(repo, params, nav);
+  if (finding) return parts[0] === "backlog" ? showBacklog(repo, params, nav) : showFind(repo, params, nav);
   if (!path) {
     // No start page (a folder opened as a vault, say): its first note at the top, else its first note anywhere.
     const notes = [...tree.files.keys()].filter((p) => /\.md$/i.test(p)).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
@@ -886,7 +1051,7 @@ function restoreNoteRoute(f, depthBefore) {
     if (navDepth > depthBefore) history.back();
     else history.forward();
   } else {
-    try { history.replaceState({ ...(history.state ?? {}), navDepth }, "", hrefFor(f.repo, f.path)); } catch { /* the address stays */ }
+    try { history.replaceState({ ...(history.state ?? {}), navDepth, navTop }, "", hrefFor(f.repo, f.path)); } catch { /* the address stays */ }
   }
   return false;
 }
@@ -980,7 +1145,8 @@ function fileView(repo, path, sha, kind) {
 
 function renderFile() {
   const f = app.file;
-  const view = h("div", { class: `doc kind-${f.kind}` });
+  // A code file (a text file with colours) wears this device's code colours in the editor (editor.css).
+  const view = h("div", { class: `doc kind-${f.kind}${f.kind === "text" && hasLanguage(f.path) ? " code-file" : ""}` });
   f.dom = {
     view,
     banners: h("div", { class: "banners" }),
@@ -991,16 +1157,113 @@ function renderFile() {
   f.dom.banners.append(f.dom.linkWarn);
   if (f.kind === "md" && canWrite(f.repo)) setupImageTools(f);
   view.append(f.dom.banners, h("div", { class: "panes" }, f.dom.editorPane, f.dom.preview));
+  // Notes and text files get a handle on their right edge to set their width; tables and base files keep their own.
+  if (f.kind === "md" || f.kind === "text") view.append(f.dom.widthHandle = noteWidthHandle(f));
   showMain(view);
   f.dom.preview.addEventListener("click", onPreviewClick);
+  if (!app.alignWatch) {
+    app.alignWatch = true;
+    $("#main").addEventListener("scroll", () => { if (sideBySide(app.file) && alignChoice() === "scroll") alignLater(); }, { passive: true });
+  }
   // Wide tables are fitted again when the window changes size, and when a base view's rows arrive.
   app.wideWatch?.disconnect();
   if (f.kind === "md" && "ResizeObserver" in window) {
-    app.wideWatch = new ResizeObserver(() => fitWide(f));
+    app.wideWatch = new ResizeObserver(() => { fitWide(f); alignLater(); showNoteWidthValue(f); });
     app.wideWatch.observe($("#main"));
     app.wideWatch.observe(f.dom.preview);
   }
   applyMode();
+  showNoteWidthValue(f);
+}
+
+/**
+ * The custom note width (in pixels, as Settings shows it) that gives a file's column this width on the page: as
+ * document.css draws it, a text file's column is 140 px wider, and in Edit mode with the reading view beside the
+ * editor it holds two of them (twice the width, less 20).
+ */
+const noteWidthFor = (f, columnWidth) => (f?.kind === "text" ? columnWidth - 140 : sideBySide(f) ? (columnWidth + 20) / 2 : columnWidth);
+
+/** The handle's range and value for screen readers: from the narrowest to the room there is, and the width now. */
+function showNoteWidthValue(f) {
+  const handle = f?.dom?.widthHandle;
+  if (!handle?.isConnected) return;
+  const room = Math.max(NOTE_WIDTH.min, Math.round(noteWidthFor(f, $("#main").clientWidth)));
+  const now = Math.min(room, Math.max(NOTE_WIDTH.min, Math.round(noteWidthFor(f, f.dom.view.getBoundingClientRect().width))));
+  handle.setAttribute("aria-valuemin", String(NOTE_WIDTH.min));
+  handle.setAttribute("aria-valuemax", String(room));
+  handle.setAttribute("aria-valuenow", String(now));
+  handle.setAttribute("aria-valuetext", noteWidth() === "full" ? "Whole width" : `${now} pixels`);
+}
+
+/**
+ * The handle on the right edge of a note's column, on a computer (document.css hides it on a phone): dragging it sets
+ * a custom note width (Settings › Look › Note width), and so do the arrow keys on it (Shift for bigger steps); a
+ * double-click or Home goes back to the whole width. The column stays in the middle, so it grows on both sides.
+ */
+function noteWidthHandle(f) {
+  const handle = h("div", { class: "note-resize", role: "separator", "aria-orientation": "vertical", "aria-label": "Width of the note",
+    tabindex: "0", title: "Drag to change the note's width; double-click for the whole width" });
+  const room = () => noteWidthFor(f, $("#main").clientWidth);
+  const columnWidth = () => f.dom.view.getBoundingClientRect().width;
+  const keep = (width, px) => {
+    const ok = width === "full" ? store.set("noteWidth", "full") : store.set("noteWidthCustom", px) && store.set("noteWidth", "custom");
+    if (!ok) toast("Can't keep this setting in this browser.", "error");
+  };
+  // The width asked for, within the room beside the file list and the limits; shown at once, and kept when asked.
+  const set = (px, save = false) => {
+    const w = readNoteWidth(Math.min(room(), px));
+    applyNoteWidth("custom", w);
+    if (save) keep("custom", w);
+    return w;
+  };
+  const whole = () => { applyNoteWidth("full"); keep("full"); };
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || isPhone()) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const x0 = e.clientX;
+    const w0 = columnWidth();
+    let moved = false;
+    let last = null;
+    const to = (ev) => noteWidthFor(f, w0 + 2 * (ev.clientX - x0));
+    const move = (ev) => {
+      if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+      moved = true;
+      document.body.classList.add("note-resizing");
+      last = set(to(ev));
+    };
+    let done = false;
+    const end = (ev) => {
+      if (done) return;
+      done = true;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      handle.removeEventListener("lostpointercapture", end);
+      document.removeEventListener("lostpointercapture", end, true);
+      document.body.classList.remove("note-resizing");
+      // A click without a drag changes nothing, so a double-click can go back to the whole width.
+      if (moved) set(ev.type === "pointerup" ? to(ev) : last, true);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+    // The capture can also go when the page is drawn again mid-drag: end the drag then too, so the page doesn't stay in resizing.
+    handle.addEventListener("lostpointercapture", end);
+    document.addEventListener("lostpointercapture", end, true);
+  });
+  handle.addEventListener("dblclick", whole);
+  handle.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 100 : 20;
+    const now = Math.min(room(), noteWidthFor(f, columnWidth()));
+    if (e.key === "Home") { e.preventDefault(); whole(); return; }
+    if (e.key === "ArrowRight" && noteWidth() === "full") { e.preventDefault(); return; }
+    const to = { ArrowLeft: now - step, ArrowRight: now + step }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    set(to, true);
+  });
+  return handle;
 }
 
 /**
@@ -1022,6 +1285,8 @@ function applyMode(focus = false) {
       vault: f.repo.vault && f.kind === "md",
       readOnly: !canWrite(f.repo),
       people: () => loadMentionable(f.repo),
+      tasks: () => loadTaskIds(f.repo),
+      onGeometry: () => alignLater(),
     });
   }
   if (f.editor) setEditorText(f.editor, f.text);
@@ -1031,13 +1296,86 @@ function applyMode(focus = false) {
   if (editing && focus) f.editor.focus();
   updateLinkWarning();
   renderHeader();
+  alignPanes(f);
 }
 
 function setMode(mode) {
   if (mode === "edit" && !canWrite()) return toast("You can read this repo but not change it.");
+  const line = topLine(app.file);
   app.mode = mode;
   store.set("mode", mode);
   applyMode(true);
+  keepLine(app.file, line);
+}
+
+// Edit and Read on the same part of a note (src/align.js; Settings › Look › Edit and Read side by side).
+const alignChoice = () => alignMode(store.get("alignViews"));
+const editorShown = (f) => !!(f?.editor && f.dom?.view.classList.contains("editing"));
+const sideBySide = (f) => f?.kind === "md" && editorShown(f) && isWide();
+const mainTop = () => $("#main").getBoundingClientRect().top;
+const notePoints = (f) => readingPoints(f.dom.preview, { shift: f.align?.shift ?? 0, lines: f.editor ? f.editor.state.doc.lines : f.text.split("\n").length });
+
+/** The source line at the top of the note's view (with the part of it above), or null at the top of the page. */
+function topLine(f) {
+  if (f?.kind !== "md" || !f.dom?.view.isConnected || $("#main").scrollTop <= 0) return null;
+  return editorShown(f) ? editorLineAt(f.editor, mainTop()) : lineAt(notePoints(f), mainTop());
+}
+
+/** After a switch, scrolls so that `line` is at the top again, and puts the cursor there if it's out of sight. */
+function keepLine(f, line) {
+  if (line == null || f?.kind !== "md") return;
+  const go = () => {
+    if (app.file !== f || !f.dom?.view.isConnected) return;
+    const y = editorShown(f) ? editorLineTop(f.editor, line) : yOfLine(notePoints(f), line);
+    if (y != null) $("#main").scrollTop += y - mainTop();
+  };
+  go();
+  // The editor measures its lines once it's drawn: then the place is put right.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    go();
+    if (app.file !== f || !editorShown(f)) return;
+    const top = mainTop();
+    editorCursorTo(f.editor, line, top, top + $("#main").clientHeight);
+    alignPanes(f);
+  }));
+}
+
+/**
+ * Side by side, the reading view follows the editor: slid to stay level with the top editor line ("scroll"), or each
+ * block padded to its line, with space above editor lines where the reading view is taller ("lines"). Otherwise both
+ * are put back as they were.
+ */
+function alignPanes(f = app.file) {
+  if (f?.kind !== "md" || !f.dom) return;
+  const mode = sideBySide(f) ? alignChoice() : "";
+  if (mode !== "lines") {
+    clearPads(f.dom.preview);
+    if (f.editor) setEditorPads(f.editor, new Map());
+  }
+  if (mode === "scroll") {
+    // Heights in the editor against heights in the reading view, so the top line is level however lines wrap.
+    const points = anchorPoints(notePoints(f).map((p) => ({ line: editorLineTop(f.editor, p.line), y: p.y })));
+    const top = mainTop();
+    slideReading(f, slideFor(points, top, top, $("#main").scrollTop));
+  } else {
+    slideReading(f, 0);
+    if (mode === "lines") setEditorPads(f.editor, padToLines(f.dom.preview, (line) => editorLineTop(f.editor, line), editorPads(f.editor)));
+  }
+}
+
+// The pane's contents slide (its border stays): document.css, .preview[data-slide].
+function slideReading(f, shift) {
+  f.align = { shift };
+  const pane = f.dom.preview;
+  if (shift) { pane.dataset.slide = ""; pane.style.setProperty("--slide", `${shift}px`); }
+  else { delete pane.dataset.slide; pane.style.removeProperty("--slide"); }
+}
+
+// Once a frame at most, for the note open by then.
+let alignFrame = 0;
+function alignLater() {
+  if (alignFrame) return;
+  alignFrame = requestAnimationFrame(() => { alignFrame = 0; alignPanes(app.file); });
 }
 
 function onTextChanged(text, changes) {
@@ -1052,7 +1390,7 @@ function onTextChanged(text, changes) {
 }
 
 /**
- * The chooser (**Add media** in the top bar), the clipboard and an editor drop all go through the same action,
+ * The chooser (**Add media** in the editing row), the clipboard and an editor drop all go through the same action,
  * for an image, an audio or a video file. Here: the paste and the drop on the editor.
  */
 function setupImageTools(f) {
@@ -1119,6 +1457,44 @@ async function addImage(f, file, at = f.editor?.state.selection.main.head) {
     f.imageUpload = null;
     renderHeader();
   }
+}
+
+// ---- Markdown formatting ----
+
+/** A stable row of selection-aware formatting, beside Insert and Add media. */
+function setupFormattingTools() {
+  const tools = $("#edit-tools"), controls = [];
+  for (const a of FORMAT_ACTIONS) {
+    controls.push(h("button", { type: "button", class: `icon-btn format-control format-${a.id}`, "data-format": a.id,
+      title: a.label + (a.shortcut ? ` (Ctrl/Cmd+${a.id === "bold" ? "B" : "I"})` : ""), "aria-label": a.label },
+    a.mark ? h("span", { "aria-hidden": "true" }, a.mark) : icon(a.icon)));
+    if (a.id === "italic") controls.push(h("select", { class: "format-heading", "aria-label": "Heading style", title: "Heading style",
+      onchange: (e) => { applyFormatting(e.target.value); e.target.value = ""; } },
+    h("option", { value: "" }, "Heading"), h("option", { value: "paragraph" }, "Paragraph"),
+    h("option", { value: "h1" }, "Heading 1"), h("option", { value: "h2" }, "Heading 2"), h("option", { value: "h3" }, "Heading 3")));
+  }
+  tools.prepend(...controls, h("span", { class: "format-separator", role: "separator", "aria-orientation": "vertical" }));
+  tools.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+  tools.addEventListener("click", (e) => { const b = e.target.closest("[data-format]"); if (b) applyFormatting(b.dataset.format); });
+  const items = () => [...tools.querySelectorAll("button, select")].filter((b) => !b.disabled && !b.hidden);
+  const activate = (item) => { for (const b of items()) b.tabIndex = b === item ? 0 : -1; };
+  activate(items()[0]);
+  tools.addEventListener("focusin", (e) => { if (e.target.matches("button, select")) activate(e.target); });
+  tools.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.matches("select") && ["Home", "End"].includes(e.key)) return;
+    const list = items(), i = list.indexOf(e.target);
+    if (i < 0) return;
+    e.preventDefault();
+    const next = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length;
+    activate(list[next]); list[next].focus();
+  });
+}
+
+function applyFormatting(action) {
+  const f = app.file;
+  if (!f?.editor || f.kind !== "md" || app.mode !== "edit" || !canWrite()) return;
+  if (!formatEditor(f.editor, action)) toast("Move the cursor into note text outside properties and the navigation box.", "info");
 }
 
 // ---- the Insert menu ----
@@ -1242,10 +1618,27 @@ function updateDirty() {
 
 const previewLater = debounce(() => renderPreview(), 250);
 
+/**
+ * What a block in src/blocks/ gets to draw with: the app's helpers (live, so `gh` is the client of the moment)
+ * and this render's task setup. A block that needs another helper adds it here. Made on first use, since some
+ * helpers are defined further down this file.
+ */
+let blockHelpers = null;
+const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
+  app, md, mirror, h, fill, sanitize, isLocal, shownName, dirName, cleanDir, fullPath, hrefFor, linkEnv, loginFor,
+  loadTree, redrawNote, readNotes, readMarker, baseCache, keepBaseCache, chunks, BLOBS_PER_QUERY, IS_SHA,
+  notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes,
+  overviewPrefs, loadOverviewModule, reviewSummary, taskBoard, moveTaskSprint, suggestBox, attentionBox,
+  baseView, subtasksBox, relationsBox, commitsBox, taskHistoryBox, sprintBox, assetsBox, ratingRow, otherTaskBox, otherSprintBox,
+  APP_NAME, toast, canWrite, renderHeader, renderPreview, applyPreviewEdit, fillImages, fillMedia, treeChanged, wroteCommit,
+  get gh() { return gh; },
+}), render);
+
 function renderPreview() {
   const f = app.file;
   if (f?.kind !== "md") return;
-  const env = linkEnv(f.repo, f.path);
+  // Its blocks carry their source lines, so Edit and Read can stay on the same part (alignPanes).
+  const env = { ...linkEnv(f.repo, f.path), sourceLines: true };
   const { html, frontMatter } = renderNote(md, f.text, env);
   const body = h("div", { class: "note-body" });
   body.innerHTML = sanitize(html);
@@ -1258,24 +1651,6 @@ function renderPreview() {
   if (!canWrite(f.repo)) for (const box of body.querySelectorAll("input.task")) box.disabled = true;
   fillEmbeds(body, f.repo, f.path);
   fillBases(body, f.repo, f.path);
-  const previousBoards = [...f.dom.preview.querySelectorAll(".board-columns")].map((board) => board.scrollLeft);
-  fillBoards(body, f);
-  fillAiTime(body, f);
-  fillOccupied(body, f);
-  fillLocalOnlyLinks(body, f);
-  fillPageLists(body, f);
-  if (previousBoards.some(Boolean)) {
-    requestAnimationFrame(() => body.querySelectorAll(".board-columns").forEach((board, i) => {
-      board.scrollLeft = previousBoards[i] ?? 0;
-    }));
-  }
-  // The top tasks show only where a ```top-tasks block is, an inbox's too.
-  fillTopTasks(body, f);
-  // Inbox items show only where a ```needs-attention block is, like the top tasks.
-  fillAttention(body, f);
-  fillInboxOverview(body, f);
-  // New tasks and Comments get their inline forms where the note can be changed.
-  fillNewTasks(body, f);
   const commentFocus = fillComments(body, f);
   // A task shows its project's fields as a form, and the other properties in the box below it.
   const setup = usable(f.repo) ? taskSetupOf(f.repo) : null;
@@ -1285,24 +1660,42 @@ function renderPreview() {
   const isTask = setup && isSetupTask(setup, f.path);
   const form = isTask && canWrite(f.repo) ? taskForm(f, setup) : null;
   // A task with a ```commits block shows its commits there, not again among its properties.
-  const ownCommits = isTask && hasBlock(f.text, "commits");
+  const ownCommits = isTask && (hasBlock(f.text, "commits") || hasOwnTaskHistory(f.text));
   const inForm = isTask ? new Set([ASSIGNMENT_ID, ...(ownCommits ? ["commits"] : []), ...(form ? setup.fields.filter((x) => x.on).map((x) => x.prop.toLowerCase()) : [])]) : null;
   let props = null;
   if (isTask && frontMatter) try { props = yamlLoad(frontMatter); } catch { /* the properties box shows what's wrong */ }
   const isSprint = setup && !isTask && isSprintNote(setup, f.path);
-  fillAppBlocks(body, {
-    subtasks: isTask && (() => subtasksBox(f, setup)),
-    relations: isTask && (() => relationsBox(f, setup)),
-    commits: isTask && (() => commitsBox(f, props)),
-    sprint: isSprint && ((d) => sprintBox(f, setup, null, d)),
-    assets: isTask && ((d, el) => assetsBox(f, d.empty ? "" : el.querySelector("code")?.textContent ?? "", setup)),
-    rating: () => ratingRow(f),
-  }, setup && ((kind, d) => kind === "sprint" ? otherSprintBox(f, setup, d.sprint, d) : otherTaskBox(f, setup, kind, d.task, isTask ? props : null)));
+  // The blocks in src/blocks/ draw their own boxes.
+  const ctx = blockContext({ setup, isTask, isSprint, props });
+  for (const block of BLOCKS) block.fill?.(body, f, ctx);
+  // Boards keep where they were scrolled to.
+  const previousBoards = [...f.dom.preview.querySelectorAll(".board-columns")].map((board) => board.scrollLeft);
+  if (previousBoards.some(Boolean)) {
+    requestAnimationFrame(() => body.querySelectorAll(".board-columns").forEach((board, i) => {
+      board.scrollLeft = previousBoards[i] ?? 0;
+    }));
+  }
+  // A task opens with its title, then its fields, the AI estimate and its Properties, closed until opened.
+  // An inbox's Properties (owner, github, what was seen) start closed too, so its tasks come first.
+  const title = isTask ? taskTitle(body) : null;
   fillFolds(body, f.repo, f.path);
   const aiEstimate = isTask ? aiEstimateField(f, setup) : null;
-  fill(f.dom.preview, form, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo) : "", body);
+  const startsClosed = isTask || isInboxPath(f.path, f.repo.inbox, f.repo.inboxes || "");
+  const propsOpen = startsClosed ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
+  const pauseInfo = isTask && !form ? taskPauseControls(f, setup, props ?? {}) : null;
+  fill(f.dom.preview, title, form, isTask && !form ? parentTaskLink(f, setup, props) : null, pauseInfo, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo, propsOpen) : "", body);
   commentFocus?.focus();
   fitWide(f);
+  alignLater();
+}
+
+/** Takes a task's title out of its body, to show above its fields: the note's first heading, when it's an h1. */
+function taskTitle(body) {
+  const first = body.querySelector(":scope > :is(h1, h2, h3, h4, h5, h6)");
+  if (first?.tagName !== "H1") return null;
+  first.classList.add("task-title");
+  first.remove();
+  return first;
 }
 
 // AI history stays in this vault and shares the existing task-property cache.
@@ -1314,189 +1707,12 @@ function aiEstimateField(f, setup) {
   if (!samples.length && !setup.fields.some((field) => field.prop === "work_time")) return null;
   const estimate = aiTimeEstimate(samples, noteProps(f.text), setup, f.path);
   if (!estimate) return null;
-  return h("div", { class: "ai-time-estimate", "aria-label": "AI time estimate" },
+  // One small line; what it counts is in its tooltip, and read out after it.
+  const note = "Recorded AI work only, never human time. A guide, not a promised finish time.";
+  return h("div", { class: "ai-time-estimate", "aria-label": "AI time estimate", title: note },
     h("strong", {}, "AI time estimate: "), estimate.reason || `${aiTimeLabel(estimate.mean)} average`,
-    estimate.count ? h("small", { class: "muted" }, ` · ${estimate.count} completed task${estimate.count === 1 ? "" : "s"} · observed ${aiTimeLabel(estimate.min)}–${aiTimeLabel(estimate.max)}${estimate.count === 1 ? " · provisional: one sample" : ""}`) : null,
-    h("small", { class: "muted ai-time-note" }, "Recorded AI work only, never human time. A guide, not a promised finish time."));
-}
-
-/**
- * Each ```occupied block becomes the list of assets that tasks in progress occupy now (from their ```assets blocks),
- * with the tasks on each and a warning where two or more overlap. `show: conflicts` lists only those. It's worked
- * out from the saved tasks each time, so finishing, unclaiming or editing a task updates it. Nothing is locked.
- */
-function fillOccupied(root, f) {
-  const blocks = root.querySelectorAll(".occupied-block");
-  if (!blocks.length) return;
-  const setup = taskSetupOf(f.repo);
-  const all = setup ? taskAssetsOf(f.repo, setup).tasks : null;
-  for (const el of blocks) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    if (!setup || !all) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for occupied assets…")); continue; }
-    const onlyConflicts = /^\s*show\s*:\s*conflicts\s*$/im.test(el.querySelector("code")?.textContent ?? "");
-    const rows = occupiedAssets(all, setup).filter((r) => !onlyConflicts || r.conflict);
-    const conflicts = rows.filter((r) => r.conflict).length;
-    const taskRef = (t) => h("a", { href: hrefFor(f.repo, t.path), class: "occupied-task" },
-      t.props.id ? h("span", { class: "st-id" }, String(t.props.id)) : null, shownName(t.path),
-      h("span", { class: "muted" }, ` · ${t.props.status ?? ""}${t.props.assignee ? `, ${t.props.assignee}` : ""}`));
-    el.replaceWith(h("section", { class: "occupied", "aria-label": "Occupied assets" },
-      h("div", { class: "st-head" }, h("span", { class: "st-title" }, onlyConflicts ? "Asset conflicts" : "Occupied assets"),
-        h("span", { class: "st-count" }, `${rows.length} ${rows.length === 1 ? "asset" : "assets"}`
-          + (conflicts && !onlyConflicts ? ` · ${conflicts} with more than one task` : ""))),
-      rows.length
-        ? h("ul", { class: "st-list occupied-list" }, rows.map((r) => h("li", { class: r.conflict ? "conflict" : null },
-          h("span", { class: "occupied-path" }, icon(r.conflict ? "warning" : r.folder ? "folder" : "file"),
-            r.repo ? h("span", { class: "muted" }, `${r.repo}: `) : null, r.path + (r.folder ? "/" : "")),
-          h("span", { class: "occupied-tasks" }, ...r.tasks.flatMap((t, i) => [i ? h("span", { class: "muted" }, " and ") : null, taskRef(t)])))))
-        : h("p", { class: "muted sprint-empty" }, onlyConflicts ? "No two tasks in progress plan to change the same asset."
-          : "No task in progress lists assets yet. A task's ```assets block lists them; it counts while the task is in progress or claimed, until it goes to Testing or is done."),
-      h("p", { class: "muted assets-hint" }, "From the ```assets blocks of tasks in progress or claimed (not in Testing). A warning, not a lock: check with the other task before you change the same file.")));
-  }
-}
-
-/**
- * Every link from a note into a `_local_only` folder that isn't its own (`localOnlyFrom`), for the vault's notes,
- * read once per tree version: each note's links are kept by blob sha (`linkCandidates`), and resolved against the
- * current tree, so a page added later counts. `links` is null until they're in; the open note is drawn again then.
- */
-const localOnlyLoads = new Map();
-function localOnlyLinksOf(repo) {
-  const tree = app.trees.get(repo.id);
-  if (!tree) return { links: null };
-  const known = localOnlyLoads.get(repo.id);
-  if (known?.version === tree.version) return known;
-  const entry = { version: tree.version, links: known?.links ?? null };
-  const paths = [...tree.files.keys()].filter((p) => /\.md$/i.test(p));
-  entry.load = (async () => {
-    const cache = baseCache("linkCandidates", repo);
-    const missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
-    if (missing.length) {
-      for (const [p, text] of await readNotes(repo, tree, missing)) cache[tree.files.get(p)] = linkCandidates(text, p);
-      const live = new Set(tree.files.values());
-      keepBaseCache("linkCandidates", repo, (sha) => live.has(sha));
-    }
-    return paths.flatMap((p) => localOnlyFrom(cache[tree.files.get(p)] ?? [], p, (t, from) => tree.index.resolve(t, from))
-      .map((l) => ({ ...l, from: p })));
-  })().then((links) => { entry.links = links; redrawNote(); }, () => { localOnlyLoads.delete(repo.id); });
-  localOnlyLoads.set(repo.id, entry);
-  return entry;
-}
-
-/**
- * Each ```local-only-links block becomes the list of links from notes into a `_local_only` folder that isn't their
- * own: notes there stay on one device (the folder is listed in .gitignore), so such a link leads nowhere for everyone else.
- * Each row names the note (with its line) and the target; a warning, nothing is changed.
- */
-function fillLocalOnlyLinks(root, f) {
-  const blocks = root.querySelectorAll(".local-only-block");
-  if (!blocks.length) return;
-  const { links } = localOnlyLinksOf(f.repo);
-  for (const el of blocks) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    if (!links) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for links into _local_only…")); continue; }
-    el.replaceWith(h("section", { class: "occupied local-only-links", "aria-label": "Links into _local_only" },
-      h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Links into _local_only"),
-        h("span", { class: "st-count" }, `${links.length} ${links.length === 1 ? "link" : "links"}`)),
-      links.length
-        ? h("ul", { class: "st-list occupied-list" }, links.map((l) => h("li", { class: "conflict" },
-          h("span", { class: "occupied-path" }, icon("warning"),
-            h("a", { href: hrefFor(f.repo, l.from) }, shownName(l.from)), l.line ? h("span", { class: "muted" }, ` · line ${l.line}`) : null),
-          h("span", { class: "occupied-tasks" }, h("code", {}, l.raw), h("span", { class: "muted" }, " → "), l.target))))
-        : h("p", { class: "muted sprint-empty" }, "No note links into a _local_only folder."),
-      h("p", { class: "muted assets-hint" }, `A ${LOCAL_ONLY} folder is for notes that stay on one device (list it in the repo's .gitignore), so a link into it from anywhere else leads nowhere for everyone else. Notes inside one may link to each other.`)));
-  }
-}
-
-function fillAiTime(root, f) {
-  const blocks = root.querySelectorAll(".ai-time-block");
-  const setup = taskSetupOf(f.repo);
-  if (!blocks.length || !setup) return;
-  const entry = taskNotes(f.repo, setup);
-  for (const el of blocks) {
-    // Embedded pages retain their fence, as other app blocks do.
-    if (el.parentElement.closest(".embed-page")) continue;
-    if (!entry.notes) { fill(el, h("p", { class: "muted", role: "status" }, "Loading AI work history…")); continue; }
-    let options;
-    try { options = yamlLoad(el.querySelector("code").textContent) || {}; }
-    catch { fill(el, h("p", { class: "muted" }, "Check this ai-work-time block: use group: area-type, area or type.")); continue; }
-    const group = options.group || "area-type";
-    if (!["area-type", "area", "type"].includes(group)) { fill(el, h("p", { class: "muted" }, "Use group: area-type, area or type.")); continue; }
-    const groups = aiTimeGroups(aiTimeSamples(entry.notes, setup), group);
-    const largest = groups[0]?.mean || 1;
-    el.replaceWith(h("section", { class: "ai-time-chart", "aria-label": "AI work history" },
-      h("h3", {}, "AI work history"),
-      h("p", { class: "muted" }, "Average recorded AI minutes by " + (group === "area-type" ? "area and type" : group) + ". Completed tasks only; never a measure of a person."),
-      groups.length ? h("ul", { class: "ai-time-groups" }, groups.map((g) => h("li", {},
-        h("strong", {}, g.label), h("span", {}, `${aiTimeLabel(g.mean)} average · ${g.count} task${g.count === 1 ? "" : "s"}`),
-        h("div", { class: "ai-time-track", "aria-hidden": "true" }, h("span", { style: `width: ${g.mean / largest * 100}%` })),
-        h("small", { class: "muted" }, `Observed ${aiTimeLabel(g.min)}–${aiTimeLabel(g.max)}${g.count === 1 ? " · one sample" : ""}`))))
-        : h("p", { class: "muted" }, "No completed AI tasks with valid work_time minutes and these grouping fields yet."),
-      h("small", { class: "muted" }, "work_time is AI-only whole minutes. Missing or invalid values, cancelled tasks and epics are excluded. History does not predict a guaranteed finish time.")));
-  }
-}
-
-/**
- * A ```toc block lists the page's headings, each a link to its place; a ```subpages block lists the pages whose
- * `parent` property leads to this page (not the project's tasks, which the board lists). Both follow the page as
- * it changes, and stay as their source in embedded pages.
- */
-function fillPageLists(root, f) {
-  for (const el of root.querySelectorAll(".page-list-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    const kind = el.dataset.kind;
-    // An empty block shows its name as its source (see markdown.js), which is no option.
-    const source = el.querySelector("code").textContent;
-    let options;
-    try { options = source.trim() === kind ? {} : yamlLoad(source) || {}; } catch { options = null; }
-    const depth = options && typeof options === "object" ? pageListDepth(kind, options) : null;
-    if (depth == null) {
-      fill(el, h("p", { class: "muted" }, kind === "toc" ? "Check this toc block: depth is 2 to 6 (the smallest heading it shows)." : "Check this subpages block: depth is 1 to 3 (how many levels of pages)."));
-      continue;
-    }
-    el.replaceWith(kind === "toc" ? tocBox(root, f, depth) : subpagesBox(f, depth, linkTarget(options.page)));
-  }
-}
-
-function tocBox(root, f, depth) {
-  const headings = [...root.querySelectorAll(":scope > [data-heading]")].filter((x) => /^H[1-6]$/.test(x.tagName))
-    .map((x) => ({ name: x.dataset.heading, shown: x.textContent.trim() || x.dataset.heading, level: Number(x.tagName[1]) }));
-  const shown = new Map(headings.map((x) => [x.name, x.shown]));
-  const list = (nodes) => h("ul", {}, nodes.map((n) => h("li", {},
-    h("a", { class: "wikilink", href: hrefFor(f.repo, f.path, n.name), "data-path": f.path, "data-heading": n.name, "data-target": shownName(f.path) }, shown.get(n.name) || n.name),
-    n.children.length ? list(n.children) : null)));
-  const tree = tocTree(headings, depth);
-  return h("nav", { class: "page-list", "aria-label": "Contents" }, h("strong", {}, "Contents"),
-    tree.length ? list(tree) : h("p", { class: "muted" }, "No headings on this page yet. Add ## headings to list them here."));
-}
-
-/** `page:` (a name or a link) lists that page's subpages instead of this page's. */
-function subpagesBox(f, depth, page = "") {
-  const tree = app.trees.get(f.repo.id);
-  const entry = notesWithProps(f.repo, "pages", (p) => /\.md$/i.test(p));
-  const head = h("strong", {}, "Subpages");
-  if (!tree || !entry.notes) return h("nav", { class: "page-list", "aria-label": "Subpages" }, head, h("p", { class: "muted", role: "status" }, "Looking for subpages…"));
-  const of = page ? tree.index.resolve(page, f.path) : f.path;
-  if (!of) return h("nav", { class: "page-list", "aria-label": "Subpages" }, head, h("p", { class: "muted" }, `No page is called “${page}”, so this subpages block shows nothing.`));
-  const setup = taskSetupOf(f.repo);
-  // Tasks (the board lists them) and templates (their `parent` is for the notes made from them) are left out.
-  const template = cleanDir(f.repo.template || "");
-  const templates = template ? dirName(template) : "";
-  const isTemplate = (p) => p === template || (!!templates && p.startsWith(`${templates}/`));
-  const pages = subpagesOf(entry.notes, of, { resolve: (t, from) => tree.index.resolve(t, from), skip: (p) => isTemplate(p) || (!!setup && isSetupTask(setup, p)), depth });
-  // A page's `description` property shows after its name, as a line of Markdown (code, links, bold).
-  const props = new Map(entry.notes.map((n) => [n.path, n.props]));
-  const about = (path) => {
-    const said = props.get(path)?.description;
-    if (typeof said !== "string" || !said.trim()) return null;
-    const span = h("span", { class: "page-list-about" });
-    span.innerHTML = sanitize(md.renderInline(said.trim(), linkEnv(f.repo, path)));
-    return [": ", span];
-  };
-  const list = (nodes) => h("ul", {}, nodes.map((n) => h("li", {},
-    h("a", { class: "wikilink", href: hrefFor(f.repo, n.path), "data-path": n.path, "data-heading": "", "data-target": shownName(n.path) }, shownName(n.path)),
-    about(n.path), n.children.length ? list(n.children) : null)));
-  return h("nav", { class: "page-list", "aria-label": "Subpages" }, head,
-    pages.length ? list(pages) : h("p", { class: "muted" }, `No pages have ${shownName(of)} as their parent yet. Add parent: "[[${shownName(of)}]]" to a page's properties to list it here.`));
+    estimate.count ? ` · ${estimate.count} completed task${estimate.count === 1 ? "" : "s"} · observed ${aiTimeLabel(estimate.min)}–${aiTimeLabel(estimate.max)}${estimate.count === 1 ? " · provisional: one sample" : ""}` : null,
+    h("span", { class: "ai-time-note" }, ` ${note}`));
 }
 
 /** How wide a table or base view may grow on a big screen. */
@@ -1531,24 +1747,8 @@ function fitWide(f) {
   }
 }
 
-/**
- * Puts each box where its block is written in the note (```subtasks, ```relations, ```commits, ```sprint, ```rating).
- * A box with nothing to show leaves no trace; a block on a page that isn't a task (or a sprint), or one
- * inside an embedded page, keeps its code, as it does outside the app. No block, no box.
- */
-function fillAppBlocks(body, boxes, other = null) {
-  for (const el of body.querySelectorAll(".app-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    // A block with a `task:` (or, for a sprint, `sprint:`) line shows that task's or sprint's box, on any page.
-    const box = (el.dataset.task || el.dataset.sprint) && other ? other(el.dataset.block, el.dataset) : undefined;
-    if (box !== undefined) { el.replaceWith(box ?? ""); continue; }
-    const make = boxes[el.dataset.block];
-    if (make) el.replaceWith(make(el.dataset, el) ?? "");
-  }
-}
-
 /** The task kinds of block that can name another task with `task:`. */
-const TASK_BOX_KINDS = ["subtasks", "relations", "commits"];
+const TASK_BOX_KINDS = ["subtasks", "relations", "commits", "task-history"];
 
 /**
  * A ```subtasks, ```relations or ```commits block's box for the task its `task:` line names (an ID, a name or a
@@ -1561,6 +1761,7 @@ function otherTaskBox(f, setup, kind, input, ownProps) {
   if (!entry.notes) return h("div", { class: "subtasks none" }, h("span", { class: "muted" }, "Looking for the task…"));
   const t = findTask(entry.notes, input);
   if (!t) return h("div", { class: "subtasks none" }, h("span", { class: "muted" }, `No task is called “${linkName(input)}”, so this ${kind} block shows nothing.`));
+  if (kind === "task-history") return taskHistoryBox(f, t.path === f.path ? null : { path: t.path, props: t.props });
   if (t.path === f.path) {
     return kind === "subtasks" ? subtasksBox(f, setup) : kind === "relations" ? relationsBox(f, setup) : commitsBox(f, ownProps ?? t.props);
   }
@@ -1773,6 +1974,97 @@ async function addRelation(f, setup, fields) {
   const p = pick();
   if (!p.found) return p.error && toast(p.error, "error");
   await setTaskField(f, p.field, [...p.now, shownName(p.found.path)], h("button"));
+}
+
+// ---- sprint charts from saved task history ----
+
+
+// ---- a task's committed field history ----
+
+/** Only explicit blocks read history. Pages are pinned to this tree's head and live only in this view. */
+function taskHistoryBox(f, of = null) {
+  const path = of?.path ?? f.path, status = h("p", { class: "muted", role: "status" });
+  const list = h("ol", { class: "task-history-list" });
+  const box = h("section", { class: "task-history", "aria-label": "Task history" },
+    h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Task history"), ofTask(f.repo, of)),
+    h("p", { class: "muted" }, "Work notes and commit links from this note, with saved GitHub field changes. Unsaved and queued field changes are not included."), list, status);
+  const stored = storedTaskHistory(of ? "" : f.text, of?.props);
+  const local = isLocal(f.repo);
+  const renderRow = row => {
+    if (row.kind) {
+      const content = h("div", { class: "history-content" });
+      content.innerHTML = sanitize(md.render(row.markdown, { ...linkEnv(f.repo, path), inNoteSection: true }));
+      for (const checkbox of content.querySelectorAll('input[type="checkbox"]')) {
+        checkbox.disabled = true;
+        checkbox.removeAttribute("data-line");
+      }
+      decorate(content, f.repo, path);
+      return h("li", { class: `history-${row.kind}` }, h("div", { class: "muted" }, row.kind === "commit" ? "Commit" : "Work note"), content);
+    }
+    const time = h("time", { datetime: row.date }, row.date ? new Date(row.date).toLocaleString() : "Unknown date");
+    return h("li", {}, h("div", { class: "muted" }, time, " \u00b7 ", row.who, " \u00b7 ",
+      h("a", { href: row.url, target: "_blank", rel: "noopener noreferrer" }, row.sha.slice(0, 7))),
+      row.field === null ? h("p", {}, "Text changed") : h("p", {}, h("strong", {}, row.field), ": ",
+        h("span", { class: "history-old" }, historyValue(row.before)), " \u2192 ", h("span", {}, historyValue(row.after))));
+  };
+  if (local && !of) {
+    list.replaceChildren(...stored.map(renderRow));
+    status.textContent = "Local vaults show saved work notes and commit links; local vaults have no GitHub commits or field history.";
+    return box;
+  }
+  const source = gh, tree = app.trees.get(f.repo.id), ref = tree?.head ?? null, version = tree?.version;
+  const key = JSON.stringify([path, ref, version]);
+  const cache = f.taskHistories ??= new Map();
+  if (!cache.has(key) || cache.get(key).source !== source) cache.set(key, { source, ref, rows: [], stored: null,
+    page: 1, more: !local, loaded: local, load: null, error: null, storedError: null, views: new Set() });
+  const entry = cache.get(key);
+  // A resize redraws the preview; keep its pages and in-flight read without retaining old DOM nodes.
+  const current = () => app.file === f && gh === source && app.trees.get(f.repo.id) === tree && tree?.version === version;
+  const button = h("button", { class: "btn", type: "button", onclick: load }, "Load older");
+  box.append(button);
+  function draw() {
+    const rows = mergeTaskHistory(entry.stored ?? stored, entry.rows);
+    const error = entry.storedError || entry.error;
+    list.replaceChildren(...rows.map(renderRow));
+    status.textContent = error ? "History unavailable. " + error + " Check the connection and this repository's read access, then retry."
+      : entry.load ? "Loading task history…" : local ? "Local vaults show saved work notes and commit links; local vaults have no GitHub commits or field history."
+      : !entry.rows.length ? "No field or text changes available for this path."
+        : entry.more ? "Newest changes first; more commits are available." : "All available changes for this path are shown.";
+    button.disabled = !!entry.load; button.hidden = !error && (local || entry.loaded && !entry.more);
+    button.textContent = error ? "Retry history" : "Load older";
+  }
+  entry.views.add({ box, draw });
+  function refresh() {
+    for (const view of entry.views) {
+      if (view.box.isConnected) view.draw(); else entry.views.delete(view);
+    }
+  }
+  function load() {
+    if (entry.load || !current() || !box.isConnected) return;
+    const readChanges = !local && (!entry.loaded || entry.more && (!entry.storedError || entry.error));
+    entry.error = null;
+    entry.storedError = null;
+    const saved = of && entry.stored === null && readNotes(f.repo, tree, [path]).then(texts => {
+      if (!current()) return;
+      if (!texts.has(path)) throw Error("The task's saved work notes could not be read.");
+      entry.stored = storedTaskHistory(texts.get(path), of.props);
+      refresh();
+    }).catch(e => { if (current()) entry.storedError = e.message; });
+    const changes = readChanges && (async () => {
+      if (!entry.ref) entry.ref = (await source.headSha(f.repo)).sha;
+      if (!entry.ref) throw Error("The branch revision could not be read.");
+      if (!current()) throw Error("History view changed.");
+      return loadTaskHistory(source, f.repo, fullPath(f.repo, path), { ref: entry.ref, page: entry.page, current });
+    })()
+      .then(result => { if (!current()) return; entry.rows.push(...result.rows); entry.page++; entry.more = result.more; entry.loaded = true; })
+      .catch(e => { if (current()) entry.error = e.message; });
+    entry.load = Promise.all([saved, changes]).finally(() => { entry.load = null; if (current()) refresh(); });
+    refresh();
+  }
+  draw();
+  // The preview attaches the box synchronously before this callback runs.
+  if (!entry.error && !entry.storedError && (!entry.loaded || of && entry.stored === null)) setTimeout(load, 0);
+  return box;
 }
 
 // ---- a task's commits ----
@@ -1992,6 +2284,7 @@ function sprintBox(f, setup, path = null, opts = {}) {
       h("span", { class: `sprint-when ${me.when}` }, WHEN[me.when]),
       h("span", { class: "st-count" }, dates), start),
     me.goal ? h("p", { class: "sprint-goal" }, h("strong", {}, "Goal: "), me.goal) : null,
+    s.paused ? h("p", { class: "muted sprint-paused" }, `${s.paused} paused ${s.paused === 1 ? "task" : "tasks"} excluded from progress`) : null,
     s.total ? [
       h("div", { class: "st-count sprint-done" }, done),
       h("div", { class: "st-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(s.total), "aria-valuenow": String(s.done),
@@ -2145,6 +2438,18 @@ function shownValue(raw) {
   return raw == null ? "" : String(raw);
 }
 
+/** Link only to a saved parent task in this vault, including values saved as a task ID. */
+function parentTaskLink(f, setup, props) {
+  const field = setup.fields.find(x => x.key === "part_of" && x.on);
+  const value = field && props?.[field.prop];
+  if (!String(value ?? "").trim()) return null;
+  const tree = app.trees.get(f.repo.id), known = taskNotes(f.repo, setup).notes ?? [];
+  const target = findTask(known, value)?.path || tree?.index.resolve(linkTarget(value), f.path);
+  if (!target || target === f.path || !tree?.files.has(target) || !isSetupTask(setup, target)) return null;
+  return h("a", { class: "btn ghost small task-parent-link", href: hrefFor(f.repo, target),
+    "aria-label": "Open parent task " + shownName(target), title: "Open " + shownName(target) }, icon("up"), "Open parent");
+}
+
 /** The setup's fields that are on, as pickers and inputs over a task's text. Each change saves that one line. */
 function taskForm(f, setup) {
   const props = noteProps(f.text);
@@ -2189,10 +2494,71 @@ function taskForm(f, setup) {
     }
     control.addEventListener("change", () => setTaskField(f, field, control.value, control));
     const unit = field.kind === "number" && field.unit ? h("small", { class: "muted" }, ` (${field.unit})`) : null;
-    return [h("label", { class: "tf-label", for: id }, field.label, unit), control];
+    const parentLink = field.key === "part_of" ? parentTaskLink(f, setup, props) : null;
+    return [h("label", { class: "tf-label", for: id }, field.label, unit), parentLink ? h("div", { class: "tf-parent-control" }, control, parentLink) : control];
   });
   if (!cells.length) return null;
-  return h("section", { class: "task-form", "aria-label": "Task fields" }, h("div", { class: "tf-grid" }, cells), lists);
+  return h("section", { class: "task-form", "aria-label": "Task fields" }, h("div", { class: "tf-grid" }, cells), taskPauseControls(f, setup, props), lists);
+}
+
+/** Pause is task-field chrome. It records a single note, keeping its assignee and child notes as saved. */
+function taskPauseControls(f, setup, props) {
+  const statusKey = fieldProp(setup, "status"), status = String(props[statusKey] ?? "").trim().toLowerCase();
+  const paused = isPaused(props, statusKey), active = canPause(props, { statusKey, done: value => isDoneStatus(value, setup) });
+  const children = taskNotes(f.repo, setup).notes ?? [];
+  const tree = app.trees.get(f.repo.id);
+  const derived = !paused && String(props[fieldProp(setup, "type")] ?? "").toLowerCase() === "epic" && epicPaused(
+    [{ path: f.path, props }, ...children.filter(n => n.path !== f.path)], f.path,
+    { statusKey, typeKey: fieldProp(setup, "type"), parentKey: fieldProp(setup, "part_of"), target: linkTarget,
+      resolve: (target, from) => tree.index.resolve(target, from), done: value => isDoneStatus(value, setup) });
+  let total;
+  try { total = pausedMinutes(props); } catch (e) { total = e.message; }
+  const recorded = aiMinutes(props.work_time);
+  if (!paused && !active && !derived && !total && recorded == null) return null;
+  return h("div", { class: "task-pause" },
+    derived ? h("span", { class: "chip task-effective-status" }, "Paused: all open parts are paused") : null,
+    derived ? h("small", { class: "muted" }, "Resume a part to restart that work; this epic keeps its own saved status.") : null,
+    canWrite(f.repo) && (paused || active) ? h("button", { class: "btn small task-pause-action", type: "button",
+      disabled: !!f.dirty || !!f.imageUpload, onclick: event => saveTaskPause(f, setup, event.currentTarget, paused ? "resume" : "pause") }, paused ? "Resume" : "Pause") : null,
+    paused || total ? h("span", { class: "muted task-paused-time" }, typeof total === "number" ? `Paused time: ${aiTimeLabel(total)}` : total) : null,
+    recorded != null ? h("span", { class: "muted task-active-time" }, `Recorded AI work: ${aiTimeLabel(recorded)}`) : null);
+}
+
+/** A fresh revision and one write keep pause fields atomic; typing while a write finishes stays in the editor. */
+async function saveTaskPause(f, setup, control, action, targetStatus = null) {
+  if (!canWrite(f.repo) || app.file !== f) return;
+  if (f.dirty || f.imageUpload || hasCaptureDraft(f)) return toast("Save your edits and ideas before changing the pause state.", "info");
+  control.disabled = true;
+  try {
+    const data = await gh.readText(f.repo, fullPath(f.repo, f.path), { fresh: true, readOnly: true });
+    if (app.file !== f || f.dirty) return;
+    if (data.sha !== f.sha || toLf(data.text) !== toLf(f.saved)) throw Error("This task changed. Reload it before changing the pause state.");
+    const statusKey = fieldProp(setup, "status");
+    const entries = pauseEdits(noteProps(data.text), { statusKey, action, done: value => isDoneStatus(value, setup) });
+    if (targetStatus != null) entries[0] = [statusKey, targetStatus];
+    const next = await withWorkSprint(f.repo, f.path, withProps(data.text, entries));
+    const sprintKey = fieldProp(setup, "sprint");
+    if (noteProps(next)[sprintKey] !== noteProps(data.text)[sprintKey]) entries.push([sprintKey, noteProps(next)[sprintKey]]);
+    if (app.file !== f || f.dirty) return;
+    const id = String(noteProps(data.text).id ?? "").trim();
+    const result = await gh.writeText(f.repo, fullPath(f.repo, f.path), next, data.sha,
+      `${id ? id + ": " : ""}${action === "pause" ? "paused" : "pause ended"} from ${APP_NAME}`);
+    wroteCommit(f.repo, result);
+    baseCache("baseProps", f.repo)[result.sha] = noteProps(next);
+    treeChanged(f.repo, f.path, result.sha);
+    if (app.file === f) {
+      f.sha = result.sha; f.saved = next;
+      f.text = f.dirty ? withProps(f.text, entries) : next;
+      if (f.editor) setEditorText(f.editor, f.text);
+      updateDirty();
+      if (!f.dirty) store.remove(draftKey(f));
+      renderPreview();
+    }
+    checkInboxDot(f.repo);
+    toast(action === "pause" ? "Task paused." : "Pause ended.", "ok");
+  } catch (e) {
+    toast(e.isConflict ? "This task changed. Reload it before changing the pause state." : `Not changed: ${e.message}`, "error");
+  } finally { if (control.isConnected) { control.disabled = false; if (control.tagName === "SELECT") control.value = String(noteProps(f.text)[fieldProp(setup, "status")] ?? ""); } }
 }
 
 /**
@@ -2221,6 +2587,11 @@ const saidValue = (v, none) => (Array.isArray(v) ? (v.length ? v.map(linkName).j
  * with some, the line changes in the text and Save keeps it with the rest.
  */
 async function setTaskField(f, field, input, control) {
+  if (field.key === "status") {
+    const setup = taskSetupOf(f.repo), current = noteProps(f.text), status = String(input).trim().toLowerCase();
+    if (isPausedStatus(status) && !isPaused(current, field.prop)) return saveTaskPause(f, setup, control, "pause", input);
+    if (isPaused(current, field.prop) && !isPausedStatus(status)) return saveTaskPause(f, setup, control, "resume", input);
+  }
   // A parent task is picked by its ID or name, and can't be the task itself or one under it.
   if (field.kind === "task" && String(input ?? "").trim()) {
     const setup = taskSetupOf(f.repo);
@@ -2243,8 +2614,9 @@ async function setTaskField(f, field, input, control) {
   let next;
   try {
     next = await withWorkSprint(f.repo, f.path, withProps(f.text, entries));
-    const prop = fieldProp(taskSetupOf(f.repo), "sprint");
-    if (noteProps(next)[prop] !== noteProps(f.text)[prop]) entries.push([prop, noteProps(next)[prop]]);
+    for (const prop of [fieldProp(taskSetupOf(f.repo), "sprint"), fieldProp(taskSetupOf(f.repo), "assignee"), ASSIGNMENT_ID]) {
+      if (noteProps(next)[prop] !== noteProps(f.text)[prop]) entries.push([prop, noteProps(next)[prop]]);
+    }
   } catch (e) { return toast(`Not changed: ${e.message}`, "error"); }
   if (next === toLf(f.text)) return;
   const redraw = () => {
@@ -2285,6 +2657,60 @@ async function setTaskField(f, field, input, control) {
   }
 }
 
+/** Save the current source, including unsaved edits, as a separate file. */
+async function exportNote() {
+  const f = app.file;
+  if (f?.kind !== "md") return;
+  const native = typeof globalThis.showSaveFilePicker === "function";
+  const format = h("select", { id: "note-copy-format", class: "input" },
+    h("option", { value: "md" }, "Markdown (.md)"), h("option", { value: "txt" }, "Plain text (.txt)"),
+    h("option", { value: "pdf" }, "PDF (.pdf)"));
+  const status = h("p", { role: "status", class: "muted" });
+  const destination = h("p", { class: "muted" });
+  let button, active = true;
+  const updateDestination = () => {
+    destination.textContent = format.value === "pdf" ? "PDF downloads a formatted, expanded copy. PDF text cannot be selected or searched."
+      : native ? "Choose a name and destination in the next dialog."
+      : "Your browser will download the copy. Its download settings decide where it is saved.";
+  };
+  format.addEventListener("change", updateDestination);
+  updateDestination();
+  await modal({ title: "Export", cls: "export-modal", body: [
+    h("p", {}, f.dirty ? "This copy includes your unsaved edits. Your note and its draft stay as they are." : "Your note stays as it is."),
+    h("p", {}, "Markdown and plain text keep the complete note source, including properties. Images stay as links."),
+    h("label", { for: "note-copy-format" }, "File format"), format,
+    destination, status,
+  ], buttons: [{ label: "Cancel", value: false }, { label: "Export", kind: "primary", icon: "download", onclick: async () => {
+    if (app.file !== f) { status.textContent = "The open note changed. Close this dialog and try again."; return false; }
+    button.disabled = true;
+    format.disabled = true;
+    const menuButton = $("#export-note-btn");
+    menuButton.disabled = true;
+    try {
+      if (format.value === "pdf") {
+        // Flush unsaved edits into the preview without saving the note or its draft.
+        renderPreview();
+        status.textContent = "Preparing PDF...";
+        const blob = await exportPdf({ preview: f.dom.preview, title: shownName(f.path), isCurrent: () => active && app.file === f, drawDiagram: src => diagramSvg(src, "pdf") });
+        if (!active || app.file !== f) return false;
+        await saveNoteCopy({ name: shownName(f.path) + ".pdf", blob }, { picker: null });
+        toast("PDF download started. Your note is unchanged.", "ok");
+        return true;
+      }
+      // This call reaches the native picker before awaiting anything, preserving the click's user activation.
+      const result = await saveNoteCopy(noteCopy(f.path, f.text, format.value));
+      if (result === "cancelled") { status.textContent = "Cancelled. Your note and draft are unchanged."; return false; }
+      toast(result === "saved" ? "Copy saved. Your note is unchanged." : "Copy download started. Your note is unchanged.", "ok");
+      return true;
+    } catch (error) { status.textContent = "Copy not saved: " + error.message; return false; }
+    finally { button.disabled = false; format.disabled = false; menuButton.disabled = false; }
+  } }], onOpen: ({ dlg, buttons }) => {
+    button = buttons[1];
+    dlg.addEventListener("close", () => { active = false; });
+    format.focus();
+  } });
+}
+
 // ---- the top tasks to start: in a ```top-tasks block, on an inbox or any other page ----
 
 /** A deferred task can be shown as free before any change is written to the note. */
@@ -2292,7 +2718,8 @@ const returnFromWaiting = (note, days, today) => waitingReady(note.props, days, 
   ? { ...note, props: { ...note.props, status: "To Do" }, backFromWaiting: true }
   : note;
 
-const clearWaitingDate = (props) => props.waiting_since ? [["waiting_since", ""]] : [];
+/** A paused task coming back clears what its pause wrote. */
+const clearWaitingDate = (props) => pauseClears(props);
 
 /** One look-up per tree version and options, so typing in the inbox doesn't redo it. */
 const suggestLoads = new Map();
@@ -2336,16 +2763,35 @@ function loadSuggestions(repo, areas, who, count, sprintMode, order, waitDays) {
   return suggestLoads.get(key);
 }
 
-/** Include today's sprint in the same save as active task work. */
+/** Include the current person and today's sprint in the same save as active task work. */
 async function withWorkSprint(repo, path, text) {
   if (!text) return text;
   const setup = await loadTaskSetup(repo), props = noteProps(text);
-  if (!isSetupTask(setup, path) || !sprintField(setup)
+  if (!isSetupTask(setup, path)
     || String(props[fieldProp(setup, "status")] ?? "").trim().toLowerCase() !== "in progress"
     || String(props[fieldProp(setup, "type")] ?? "").trim().toLowerCase() === "epic") return text;
-  const tree = app.trees.get(repo.id) ?? await loadTree(repo);
-  const sprint = await suggestSprints(repo, tree);
-  return withProps(text, workSprintProps(props, { setup, current: sprint?.now }));
+  let edits = [];
+  if (workAssigneeProps(props, { setup, person: "check" }).length) {
+    const login = loginFor(repo);
+    let person = "";
+    if (login) {
+      const people = await loadPeople(repo).catch(() => []);
+      person = people.find((p) => p.login.toLowerCase() === login.toLowerCase())?.name || "@" + login;
+    } else if (isLocal(repo)) {
+      // A local vault has no account; its configured own inbox supplies the explicit owner.
+      const inbox = inboxOf(repo);
+      const notes = inbox ? await loadInboxNotes(repo) : [];
+      person = String(notes.find((n) => n.path === inbox)?.props.owner ?? "").trim();
+    }
+    edits = workAssigneeProps(props, { setup, person });
+    if (edits.length) edits.push(...assignmentEdits(person));
+  }
+  if (sprintField(setup)) {
+    const tree = app.trees.get(repo.id) ?? await loadTree(repo);
+    const sprint = await suggestSprints(repo, tree);
+    edits.push(...workSprintProps(props, { setup, current: sprint?.now }));
+  }
+  return withProps(text, edits);
 }
 
 /** The sprint property and current/next sprints; no current choice when dates overlap. */
@@ -2358,26 +2804,6 @@ async function suggestSprints(repo, tree) {
   const list = sprints(await baseNotes(repo, tree, paths), isoDate());
   const active = list.filter((s) => s.when === "now");
   return { prop: field.prop, now: active.length === 1 ? active[0] : null, next: list.find((s) => s.when === "next") ?? null };
-}
-
-/**
- * Each ```top-tasks block on the page becomes the box, with only the options written in it: `range`, `areas`,
- * `sprint` and `owner` (whom Claim claims for). The page can set `waiting_days` for deferrals. A page
- * without the block has no box, an inbox too. In a repo without tasks, the block's code stays.
- */
-function fillTopTasks(root, f) {
-  const blocks = root.querySelectorAll(".top-tasks-block");
-  if (!blocks.length) return;
-  const waitDays = waitingDays(noteProps(f.text).waiting_days);
-  for (const el of blocks) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    const shown = (el.dataset.areas || "").split(",").map((a) => a.trim()).filter(Boolean);
-    const box = suggestBox(f.repo, { areas: listProp(shown), shown, who: el.dataset.owner || "", waitDays,
-      count: Number(el.dataset.count) || TOP_TASKS_COUNT, countSet: !el.dataset.countDefault,
-      order: el.dataset.order || "priority-newest", orderSet: !el.dataset.orderDefault, sprintMode: el.dataset.sprint || "off",
-      fields: el.dataset.fieldsDefault ? [...TOP_TASKS_FIELDS] : (el.dataset.fields || "").split(",").filter(Boolean), fieldsSet: !el.dataset.fieldsDefault });
-    if (box) el.replaceWith(box);
-  }
 }
 
 /** One look-up per tree version and owner, so typing in the inbox doesn't redo it. */
@@ -2452,6 +2878,30 @@ function loadMentionable(repo) {
   return loadInboxNotes(repo).then((notes) => [...vaultPeople(notes), ...vaultAgents(notes)]);
 }
 
+/** The repo's tasks that have an ID ([{ id, path, name }], `taskIds`), once they're read: for task links and the task picker. */
+async function loadTaskIds(repo) {
+  const entry = taskNotes(repo, await loadTaskSetup(repo));
+  if (!entry.notes) await entry.load;
+  return taskIds(entry.notes);
+}
+
+/**
+ * Each task ID in a task's sections (`C-42`, a `span.task-ref` from src/markdown.js) becomes a link to that task,
+ * with its name as the tooltip; an ID no task has stays plain text. The note's text isn't changed.
+ */
+function fillTaskRefs(root, repo) {
+  const spans = [...root.querySelectorAll("span.task-ref")];
+  if (!spans.length) return;
+  loadTaskIds(repo).then((tasks) => {
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    for (const span of spans) {
+      const t = byId.get(span.dataset.taskId);
+      if (!t || !span.isConnected) continue;
+      span.replaceWith(h("a", { class: "wikilink task-ref", href: hrefFor(repo, t.path), "data-path": t.path, title: t.name }, span.textContent));
+    }
+  }, () => {});
+}
+
 /**
  * Each `@login` of a person with an inbox becomes a link to that inbox, and each `@name` of their agent
  * (`agent_mention`) a link to the same inbox, which the agent sorts; any other stays plain text.
@@ -2507,6 +2957,17 @@ function loadMentions(repo, login) {
   return mentionLoads.get(key);
 }
 
+/** `loadMentions`, each mention on a task note with its task's ID (`mentionTaskIds`), for the Needs attention rows. */
+async function loadMentionsWithIds(repo, login) {
+  const tasks = loadTaskSetup(repo).then(async (setup) => {
+    const entry = taskNotes(repo, setup);
+    await entry.load;
+    return entry.notes ?? [];
+  }).catch(() => []);
+  const [loaded, notes] = await Promise.all([loadMentions(repo, login), tasks]);
+  return { ...loaded, found: mentionTaskIds(loaded.found, notes) };
+}
+
 /** Apply a change from an inline note control and keep the reader's place. */
 function applyPreviewEdit(f, next) {
   if (app.file !== f || next === f.text) return false;
@@ -2534,141 +2995,6 @@ function hasCaptureDraft(f) {
   return [...(f?.newTaskDrafts?.values() ?? [])].some((draft) => draft.text.trim() && draft.text !== (draft.initial ?? ""));
 }
 
-function fillNewTasks(root, f) {
-  if (!canWrite(f.repo)) return;
-  const boxes = [...root.querySelectorAll("section.newtasks")].filter((el) => !el.closest(".embed-page"));
-  const boxAt = (n) => [...f.dom.preview.querySelectorAll("section.newtasks")].filter((el) => !el.closest(".embed-page"))[n];
-  f.newTaskDrafts ||= new Map();
-  boxes.forEach((el, n) => {
-    const start = Number(el.dataset.start), close = Number(el.dataset.close);
-    if (!(start >= 0 && close > start)) return;
-    const source = f.text.split("\n").slice(start + 1, close).join("\n");
-    const draft = f.newTaskDrafts.get(n) ?? { text: "", mode: "add", source };
-    f.newTaskDrafts.set(n, draft);
-    if (draft.mode === "add") draft.source = source;
-    const focus = () => boxAt(n)?.querySelector(".newtasks-add textarea")?.focus();
-    const begin = (mode, index = -1) => {
-      if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
-      if (draft.text.trim()) return toast("Add or clear your current draft before editing another item.", "info");
-      Object.assign(draft, { mode, source, index, text: mode === "list"
-        ? newTasksBlock(source).items.map((item) => "- " + item).join("\n") : newTasksBlock(source).items[index] });
-      draft.initial = draft.text;
-      renderPreview();
-      focus();
-    };
-    for (const [index, li] of [...el.querySelectorAll(".newtasks-list li[data-line]")].entries()) {
-      const line = Number(li.dataset.line), was = li.dataset.item;
-      li.append(h("span", { class: "newtasks-tools" },
-        h("button", { class: "icon-btn", type: "button", title: "Change this task", "aria-label": "Change this task", onclick: () => begin("item", index) }, icon("edit")),
-        h("button", { class: "icon-btn", type: "button", title: "Take this task out", "aria-label": "Take this task out", onclick: () => {
-          if (app.saving || f.imageUpload) return toast("Wait for the current save or upload to finish.", "info");
-          applyPreviewEdit(f, editNewTask(f.text, line, was, ""));
-        } }, icon("x"))));
-    }
-    const input = h("textarea", { class: "input", rows: 4, placeholder: "Write ideas here, one per line. Bullets are optional.",
-      "aria-label": draft.mode === "add" ? "New tasks" : draft.mode === "list" ? "Edit new tasks" : "Change this task",
-      oninput: () => { draft.text = input.value; },
-    }, draft.text);
-    const reset = () => {
-      if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
-      f.newTaskDrafts.delete(n);
-      renderPreview();
-      focus();
-    };
-    const attachments = h("div", { class: "newtasks-attachments" });
-    const status = h("p", { class: "newtasks-hint", role: "status" });
-    const paintAttachments = () => {
-      const links = (draft.files ?? []).filter((file) => input.value.includes(file.link)).map((file) => file.link);
-      attachments.innerHTML = sanitize(md.renderInline(links.join(" "), linkEnv(f.repo, f.path)));
-      fillImages(attachments, f.repo, f.path);
-      fillMedia(attachments, f.repo);
-      status.textContent = draft.upload ? "Uploading attachment…" : draft.error || "";
-      status.setAttribute("role", draft.error ? "alert" : "status");
-    };
-    const upload = async (file, at = input.selectionStart) => {
-      if (!file || app.file !== f || !canWrite(f.repo)) return;
-      if (app.saving || f.imageUpload) return toast("Wait for the current save or upload to finish.", "info");
-      if (!isLocal(f.repo) && navigator.onLine === false) {
-        draft.error = "Connect to GitHub before adding an attachment. Your text is kept.";
-        draft.failed = file;
-        renderPreview();
-        return;
-      }
-      draft.upload = true;
-      draft.error = "";
-      f.imageUpload = { at: 0, capture: true };
-      for (const control of form.querySelectorAll("textarea, button, input")) control.disabled = true;
-      paintAttachments();
-      renderHeader();
-      try {
-        const tree = app.trees.get(f.repo.id);
-        const attachment = captureAttachment(file, f.path, f.repo.attachments, tree?.files.keys() ?? []);
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        const saved = await gh.writeBytes(f.repo, fullPath(f.repo, attachment.path), bytes, `Add ${attachment.path} from ${APP_NAME}`);
-        wroteCommit(f.repo, saved);
-        treeChanged(f.repo, attachment.path, saved.sha);
-        const inserted = captureAttachmentText(draft.text, at, attachment.link);
-        draft.text = inserted.text;
-        (draft.files ||= []).push(attachment);
-        draft.failed = null;
-      } catch (e) {
-        draft.error = `Attachment not added: ${e.message} Your text is kept. Retry or choose another file.`;
-        draft.failed = file;
-      } finally {
-        draft.upload = false;
-        f.imageUpload = null;
-        renderHeader();
-        if (app.file === f) { renderPreview(); focus(); }
-      }
-    };
-    let attachmentAt = input.value.length;
-    const picker = h("input", { type: "file", hidden: true, "aria-label": "Choose an attachment", onchange: () => {
-      const file = picker.files[0];
-      picker.value = "";
-      upload(file, attachmentAt);
-    } });
-    input.addEventListener("paste", (event) => {
-      const transfer = event.clipboardData;
-      const file = transfer?.files?.[0] || [...(transfer?.items ?? [])].find((item) => item.kind === "file")?.getAsFile();
-      if (!file) return;
-      event.preventDefault();
-      upload(file);
-    });
-    input.addEventListener("input", paintAttachments);
-
-    const form = h("form", { class: "note-add newtasks-add", onsubmit: (e) => {
-      e.preventDefault();
-      if (app.file !== f || !canWrite(f.repo)) return;
-      if (app.saving || f.imageUpload) return toast("Wait for the current save or upload to finish.", "info");
-      const entered = newTaskItems(input.value);
-      if (draft.mode === "add" && !entered.length) return;
-      const current = f.text.split("\n").slice(start + 1, close).join("\n");
-      if (current !== draft.source) return toast("The list changed. Your text is kept; reopen the list before applying it.", "error");
-      const items = newTasksBlock(current).items;
-      if (draft.mode === "add") items.push(...entered);
-      else if (draft.mode === "list") items.splice(0, items.length, ...entered);
-      else items.splice(draft.index, 1, ...entered);
-      const next = replaceNewTasks(f.text, start, close, current, items);
-      if (next == null) {
-        return toast("Close the New tasks block in Edit before changing its list.", "error");
-      }
-      f.newTaskDrafts.delete(n);
-      if (!applyPreviewEdit(f, next)) renderPreview();
-      focus();
-    } }, input, picker, attachments, status, h("p", { class: "newtasks-hint" }, "One idea per line. Add or keep changes, then Save the note."),
-    h("div", { class: "newtasks-actions" },
-      h("button", { class: "btn small", type: "submit" }, icon(draft.mode === "add" ? "plus" : "check"), draft.mode === "add" ? "Add" : "Keep changes"),
-      h("button", { class: "btn small ghost", type: "button", onclick: () => { attachmentAt = input.selectionStart; picker.click(); } }, icon("image"), "Attach file"),
-      draft.failed ? h("button", { class: "btn small ghost", type: "button", onclick: () => upload(draft.failed) }, "Retry attachment") : null,
-      draft.mode === "add" ? h("button", { class: "btn small ghost", type: "button", onclick: () => begin("list") }, "Edit list") : null,
-      h("button", { class: "btn small ghost", type: "button", onclick: reset }, draft.mode === "add" ? "Clear" : "Cancel")));
-    if (draft.mode === "list") el.querySelector(".newtasks-list").hidden = true;
-    if (draft.upload) for (const control of form.querySelectorAll("textarea, button, input")) control.disabled = true;
-    paintAttachments();
-    el.append(form);
-  });
-}
-
 
 // ---- comments: inline posting in a Markdown note ----
 
@@ -2689,7 +3015,7 @@ function fillComments(root, f) {
     const suggested = commentReply(lines.slice(start + 1, close).join("\n"), login);
     const old = previous[index];
     const field = old?.field ?? h("div", { class: "input comment-input" });
-    const view = old?.view ?? createCommentEditor(field, suggested, () => loadMentionable(f.repo));
+    const view = old?.view ?? createCommentEditor(field, suggested, () => loadMentionable(f.repo), () => loadTaskIds(f.repo));
     if (old && view.state.doc.toString() === old.suggested) setEditorText(view, suggested);
     if (view.hasFocus) focused = view;
     f.commentEditors.push({ field, view, suggested });
@@ -2738,6 +3064,228 @@ function overviewSettings() {
     h("small", { class: "hint" }, "Off by default. A private read-only view of vaults you select. Open or refresh it to read those sources; act on each item in its original vault."),
     h("div", { class: "btn-row" }, h("button", { class: "btn small", type: "button", onclick: () => openOverviewSetup().catch((e) => toast(e.message, "error")) }, "Set up inbox overview"),
       prefs.enabled && prefs.repo ? h("a", { class: "btn small", href: hrefFor({ id: prefs.repo }, prefs.path) }, "Open overview") : null));
+}
+
+// ---- Settings › Look › Fonts ----
+
+/** Fonts many devices have, offered while typing a font of your own; any installed font's name works. */
+const COMMON_FONTS = ["Arial", "Calibri", "Cambria", "Consolas", "Courier New", "Garamond", "Georgia", "Helvetica",
+  "Palatino Linotype", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
+let fontCanvas = null;
+const fontFound = (name) => fontInstalled(name, (fontCanvas ||= document.createElement("canvas")).getContext("2d"));
+
+/** The reading and editing fonts, each with its own choice, a font of your own, and a sample in that font. */
+function fontSettings() {
+  let prefs = fontPrefs();
+  const VIEWS = [
+    { view: "read", label: "Reading", sample: () => h("div", { class: "font-sample preview" },
+      h("p", {}, h("strong", {}, "Notes for the week"), ": the quick brown fox jumps over the lazy dog. ",
+        h("em", {}, "Italic"), ", ", h("code", {}, "code"), " and 0123456789.")) },
+    { view: "edit", label: "Editing", sample: () => h("div", { class: "font-sample font-sample-edit" },
+      "## Notes for the week\nThe quick brown fox jumps over the lazy dog. **Bold**, *italic*, `code`, 0123456789.") },
+  ];
+  const rows = VIEWS.map(({ view, label, sample: makeSample }) => {
+    const now = prefs[view];
+    const select = h("select", { class: "input", "aria-label": `${label} font` },
+      ...FONT_CHOICES.map((c) => h("option", { value: c.id, selected: c.id === now.choice }, c.label)));
+    const custom = h("input", { class: "input font-custom", type: "text", value: now.custom, list: "font-names",
+      placeholder: "Font name, as installed", autocomplete: "off", spellcheck: "false", "aria-label": `${label}: the name of a font on this device`,
+      hidden: now.choice !== "custom" });
+    const sample = makeSample();
+    const hint = h("small", { class: "hint font-found", "aria-live": "polite" });
+    const show = () => {
+      const typed = custom.value.trim();
+      const pick = select.value === "custom" ? { choice: "custom", custom: typed } : { choice: select.value, custom: "" };
+      sample.style.fontFamily = fontStack(pick);
+      hint.classList.remove("bad");
+      if (select.value !== "custom") { hint.textContent = ""; hint.hidden = true; return; }
+      hint.hidden = false;
+      if (!typed) hint.textContent = "Type the name of a font installed on this device. Until then, the app's default font shows.";
+      else if (fontFound(typed)) hint.textContent = `${typed} is on this device.`;
+      else { hint.textContent = `${typed} isn't on this device, so the app's default font shows instead.`; hint.classList.add("bad"); }
+    };
+    const save = () => {
+      const value = select.value === "custom" ? { choice: "custom", custom: custom.value } : { choice: select.value, custom: custom.value };
+      const next = upgradeFonts({ ...prefs, [view]: value });
+      if (!store.set("fonts", next)) { toast("Can't keep this setting in this browser.", "error"); return; }
+      prefs = next;
+      applyFonts(prefs);
+    };
+    select.addEventListener("change", () => {
+      custom.hidden = select.value !== "custom";
+      if (!custom.hidden && !custom.value.trim()) custom.focus();
+      save(); show();
+    });
+    const typed = debounce(() => { save(); show(); }, 250);
+    custom.addEventListener("input", () => { show(); typed(); });
+    show();
+    return h("div", { class: "font-view" }, h("div", { class: "font-view-head" }, h("b", {}, label), select, custom), sample, hint);
+  });
+  return h("div", { class: "field font-setting" }, h("span", {}, "Fonts"), ...rows,
+    h("datalist", { id: "font-names" }, ...COMMON_FONTS.map((n) => h("option", { value: n }))),
+    h("small", { class: "hint" }, "Kept on this device only. Your notes don't change: only how they look here."));
+}
+
+/** A sample of code in every colour, shown under the choice, in the colours chosen. */
+const CODE_SAMPLE = [
+  [["comment", "// The tasks that are done"]],
+  [["keyword", "const"], " ", ["function", "done"], " = (tasks: ", ["type", "Task"], "[]) =>"],
+  ["  tasks.", ["function", "filter"], "((t) => t.", ["property", "status"], " === ", ["string", '"Done"'], ");"],
+  [["keyword", "if"], " (", ["function", "done"], "(list).", ["property", "length"], " > ", ["number", "10"], ") ", ["function", "archive"], "();"],
+];
+
+/** Which colours code is shown in: the app's own, or a scheme known from code editors, with a sample. */
+function codeColourSettings() {
+  const now = codeColours();
+  const option = (s) => h("option", { value: s.id, selected: s.id === now }, s.label);
+  const select = h("select", { class: "input code-colours-pick", id: "code-colours" },
+    option(CODE_COLOURS[0]),
+    h("optgroup", { label: "Dark code box" }, ...CODE_COLOURS.filter((s) => s.dark).map(option)),
+    h("optgroup", { label: "Light code box" }, ...CODE_COLOURS.filter((s) => s.colours && !s.dark).map(option)));
+  const sample = h("pre", { class: "code-sample", "aria-hidden": "true" },
+    ...CODE_SAMPLE.flatMap((line, i) => [i ? "\n" : "",
+      ...line.map((part) => (typeof part === "string" ? part : h("span", { class: `code-${part[0]}` }, part[1])))]));
+  select.addEventListener("change", () => {
+    if (!store.set("codeColours", select.value)) { toast("Can't keep this setting in this browser.", "error"); return; }
+    applyCodeColours(select.value);
+  });
+  return h("div", { class: "field code-colours-setting" }, h("span", {}, h("label", { for: "code-colours" }, "Code colours")), select, sample,
+    h("small", { class: "hint" }, "For code blocks in notes and for code files in the editor. The app's own colours follow light and dark; any other choice brings its own background. Kept on this device only."));
+}
+
+/**
+ * Whole width, the middle column or a custom width (a slider, or the handle on a note's right edge), for every note,
+ * text file and base file on this device.
+ */
+function noteWidthSettings() {
+  const CHOICES = [["full", "Whole width"], ["column", "Middle column"], ["custom", "Custom"]];
+  const hint = h("small", { class: "hint" });
+  const buttons = CHOICES.map(([value, label]) => h("button", { type: "button", "data-width": value }, label));
+  // The slider goes from a narrow column to the room a note has beside the file list now.
+  const room = () => {
+    const w = $("#main")?.clientWidth || innerWidth;
+    return Math.max(NOTE_WIDTH.min, Math.min(NOTE_WIDTH.max, Math.floor(w / NOTE_WIDTH.step) * NOTE_WIDTH.step));
+  };
+  // A width set in a wider window stays on the slider, so it isn't cut down just by opening Settings.
+  const widest = () => Math.max(room(), customNoteWidth());
+  const slider = h("input", { type: "range", id: "note-width-range", class: "line-length-range", min: String(NOTE_WIDTH.min), max: String(widest()),
+    step: String(NOTE_WIDTH.step), value: String(customNoteWidth()), "aria-label": "Note width in pixels" });
+  const value = h("output", { class: "line-length-value", for: "note-width-range", "aria-live": "polite" });
+  const reset = h("button", { type: "button", class: "btn small ghost" }, "Back to whole width");
+  const row = h("div", { class: "line-length-row note-width-row" }, slider, value, reset);
+  const show = (now) => {
+    for (const b of buttons) { const on = b.dataset.width === now; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    row.hidden = now !== "custom";
+    value.textContent = `${slider.value} px`;
+    hint.textContent = now === "full"
+      ? "A note uses all the room beside the file list. Kept on this device only."
+      : now === "column"
+        ? "A note stays in a column in the middle, with shorter lines. Kept on this device only."
+        : "A note stays in a column in the middle, as wide as you set it. On a computer you can also drag the note's right edge; double-click it for the whole width. Text files are a little wider, and Edit mode with the reading view beside the editor has two columns this wide. On a phone a note uses the whole width. Kept on this device only.";
+  };
+  const choose = (width) => {
+    if (!store.set("noteWidth", width)) { toast("Can't keep this setting in this browser.", "error"); return; }
+    if (width === "custom") { slider.max = String(widest()); slider.value = String(customNoteWidth()); }
+    applyNoteWidth(width);
+    show(width);
+  };
+  for (const b of buttons) b.addEventListener("click", () => choose(b.dataset.width));
+  reset.addEventListener("click", () => { choose("full"); buttons[0].focus(); });
+  // The page follows the slider at once; the width is kept when it's let go (and from the keyboard, a moment later).
+  const kept = debounce(() => {
+    if (!store.set("noteWidthCustom", readNoteWidth(slider.value))) toast("Can't keep this setting in this browser.", "error");
+  }, 250);
+  slider.addEventListener("input", () => { value.textContent = `${slider.value} px`; applyNoteWidth("custom", readNoteWidth(slider.value)); kept(); });
+  show(noteWidth());
+  return h("div", { class: "field note-width-setting" }, h("span", {}, "Note width"),
+    h("div", { class: "seg note-width-pick", role: "group", "aria-label": "Note width" }, ...buttons), row, hint);
+}
+
+/**
+ * The night strip under the file list (Show or Hide) and the picture while a note loads (the cabin, or only the
+ * words), kept for the person signed in on this device (src/store.js: artFor, keepArt).
+ */
+function artSettings() {
+  const ROWS = [
+    ["strip", "Night strip under the file list", [["show", "Show"], ["hide", "Hide"]]],
+    ["loading", "While a note loads", [["cabin", "The cabin"], ["plain", "Plain"]]],
+  ];
+  const login = artLogin();
+  const groups = ROWS.map(([key, label, choices]) => {
+    const id = `art-${key}-label`;
+    const buttons = choices.map(([value, text]) => h("button", { type: "button", "data-value": value }, text));
+    return { key, buttons, row: h("div", { class: "art-row" }, h("b", { id }, label),
+      h("div", { class: `seg art-pick art-${key}-pick`, role: "group", "aria-labelledby": id }, ...buttons)) };
+  });
+  const show = (art) => {
+    for (const { key, buttons } of groups) {
+      for (const b of buttons) { const on = b.dataset.value === art[key]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    }
+  };
+  for (const { key, buttons } of groups) {
+    for (const b of buttons) b.addEventListener("click", () => {
+      const art = { ...artFor(login), [key]: b.dataset.value };
+      if (!keepArt(login, art)) { toast("Can't keep this setting in this browser.", "error"); return; }
+      applyArt(art);
+      show(art);
+    });
+  }
+  show(artFor(login));
+  return h("div", { class: "field art-setting" }, h("span", {}, "Art"), ...groups.map((g) => g.row),
+    h("small", { class: "hint" }, "Plain shows only the word Loading. "
+      + (login ? `Kept for ${login} on this device only; someone else signed in here keeps their own.` : "Kept on this device only.")));
+}
+
+/** How the reading view follows the editor beside it, in a wide window in Edit mode (src/align.js). */
+function alignSettings() {
+  const hint = h("small", { class: "hint" });
+  const buttons = ALIGN_MODES.map(([value, label]) => h("button", { type: "button", "data-align": value }, label));
+  const show = (now) => {
+    for (const b of buttons) { const on = b.dataset.align === now; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    hint.textContent = (now === "lines"
+      ? "In a wide window in Edit mode, each block of the reading view starts level with its line in the editor. Where the reading view is taller, the editor leaves space above the next line."
+      : "In a wide window in Edit mode, the reading view slides as you scroll, so the part beside the top line of the editor stays level with it.")
+      + " Switching Read and Edit keeps the same part of the note at the top, on every screen. Kept on this device only.";
+  };
+  for (const b of buttons) b.addEventListener("click", () => {
+    if (!store.set("alignViews", b.dataset.align)) { toast("Can't keep this setting in this browser.", "error"); return; }
+    show(b.dataset.align);
+  });
+  show(alignChoice());
+  return h("div", { class: "field align-setting" }, h("span", {}, "Edit and Read side by side"),
+    h("div", { class: "seg align-pick", role: "group", "aria-label": "Edit and Read side by side" }, ...buttons), hint);
+}
+
+/** How many characters a line of a note's text may have in Read mode, or no limit; tables, blocks and code keep the width. */
+function lineLengthSettings() {
+  const saved = lineLength();
+  const slider = h("input", { type: "range", class: "line-length-range", min: String(LINE_LENGTH.min), max: String(LINE_LENGTH.max),
+    step: String(LINE_LENGTH.step), value: String(saved || LINE_LENGTH.usual), "aria-label": "Characters per line" });
+  const value = h("output", { class: "line-length-value", "aria-live": "polite" });
+  const none = h("input", { type: "checkbox", checked: saved === 0 });
+  const usual = h("button", { type: "button", class: "btn small ghost" }, `Usual (${LINE_LENGTH.usual})`);
+  const show = () => {
+    const chars = none.checked ? 0 : Number(slider.value);
+    slider.disabled = none.checked;
+    value.textContent = chars ? `${chars} characters` : "No limit";
+    usual.hidden = chars === LINE_LENGTH.usual;
+    return chars;
+  };
+  const save = () => {
+    const chars = show();
+    if (!store.set("lineLength", chars)) { toast("Can't keep this setting in this browser.", "error"); return; }
+    applyLineLength(chars);
+  };
+  // The page follows the slider at once; the choice is kept when it's let go (and from the keyboard, a moment later).
+  const kept = debounce(save, 250);
+  slider.addEventListener("input", () => { applyLineLength(show()); kept(); });
+  none.addEventListener("change", save);
+  usual.addEventListener("click", () => { none.checked = false; slider.value = String(LINE_LENGTH.usual); save(); });
+  show();
+  return h("div", { class: "field line-length-setting" }, h("span", {}, "Line length"),
+    h("div", { class: "line-length-row" }, slider, value, usual),
+    h("label", { class: "check-line" }, none, "No limit: text uses the whole width"),
+    h("small", { class: "hint" }, "In Read mode, a note's text stops at this many characters a line, so your eyes find the next line easily: about 60 to 75 is comfortable. Tables, boards, pictures and code keep the whole width. Kept on this device only."));
 }
 
 async function openOverviewSetup() {
@@ -2802,127 +3350,13 @@ async function openOverviewSetup() {
   });
 }
 
-function fillInboxOverview(root, f) {
-  const blocks = [...root.querySelectorAll(".inbox-overview-block")];
-  if (!blocks.length) return;
-  const prefs = overviewPrefs();
-  for (const el of blocks) {
-    const message = f.repo.local !== "browser" || el.parentElement.closest(".embed-page")
-      ? "An inbox overview can run only in its private browser-local dashboard, never in a shared note or embed."
-      : !prefs.enabled ? "Inbox overview is off. Enable it in Settings › This device."
-        : prefs.repo !== f.repo.id || prefs.path !== f.path ? "This is not the private dashboard selected in Settings."
-          : blocks.length !== 1 ? "Use one overview block per dashboard; choose separate notes for separate contexts."
-            : f.dirty ? "Save the dashboard before reading its selected sources." : "";
-    if (message) { fill(el, h("p", { class: "note" }, message)); continue; }
-    const options = el.querySelector("code")?.textContent || "";
-    // Repainting the note (layout, task settings) keeps this scan; only opening or Refresh reads again.
-    if (f.overview?.options === options && f.overview.el.isConnected) { el.replaceWith(f.overview.el); continue; }
-    f.overview = { options, el };
-    const current = () => app.file === f && !f.dirty && el.isConnected && overviewPrefs().enabled
-      && overviewPrefs().repo === f.repo.id && overviewPrefs().path === f.path;
-    loadOverviewModule().then((mod) => {
-      if (!current()) return;
-      mod.mountOverview(el, options, { h, fill, icon, current, repos: () => app.repos, href: hrefFor, reviewSummary,
-        read: readOverviewSource,
-        prune: (keys) => {
-          const kept = store.get("inboxOverviewSourceSettings", {});
-          if (!kept || typeof kept !== "object" || Array.isArray(kept)) { store.remove("inboxOverviewSourceSettings"); return; }
-          for (const key of Object.keys(kept)) if (!keys.includes(key)) delete kept[key];
-          store.set("inboxOverviewSourceSettings", kept);
-        },
-        forget: (key) => { const kept = store.get("inboxOverviewSourceSettings", {}); if (kept && typeof kept === "object") { delete kept[key]; store.set("inboxOverviewSourceSettings", kept); } },
-      });
-    }).catch(() => { if (current()) fill(el, h("p", { class: "note error" }, "Couldn't load the inbox overview. Reload and try again.")); });
-  }
-}
-
-/** Only this adapter reads sources. The renderer receives data and source links, never write access. */
-async function readOverviewSource(repo, source, options, files, current) {
-  const fail = (kind, message, status) => Object.assign(new Error(message), { kind, status });
-  const check = () => { if (!current()) throw fail("cancelled", "The overview selection changed."); };
-  check();
-  if (repo.id === overviewPrefs().repo) throw fail("setup", "Keep the dashboard separate from its selected source vaults.");
-  const localSource = isLocal(repo), login = loginFor(repo);
-  if (!localSource && !gh.tokenFor(repo.owner)) throw fail("access", "Connect this vault in Settings first.");
-  if (!localSource && source.login && source.login.toLowerCase() !== login.toLowerCase()) throw fail("setup", "The selected mention login does not match this vault's connected account.");
-  const key = JSON.stringify(localSource ? [repo.local, repo.id] : ["github", repo.owner.toLowerCase(), repo.repo.toLowerCase(), repo.branch, repo.folder || ""]);
-  const credential = localSource ? repo.id : gh.tokenFor(repo.owner);
-  if (files.credential !== credential) { files.clear(); files.credential = credential; files.accessEpoch = (files.accessEpoch || 0) + 1; }
-  let offline = false;
-  if (!localSource) {
-    try { await gh.repo(repo); } catch (e) {
-      if (e.status !== 0) throw fail("access", "Open this source to check its token and access.", e.status);
-      // The copy may be on disk but not loaded in this session yet. Its tree validates availability below.
-      offline = true;
-    }
-  }
-  check();
-  const settings = store.get("inboxOverviewSourceSettings", {});
-  let marker = null;
-  try {
-    const read = await readMarker(repo);
-    check();
-    marker = read.text ? JSON.parse(read.text) : {};
-    const latest = store.get("inboxOverviewSourceSettings", {});
-    const kept = latest && typeof latest === "object" && !Array.isArray(latest) ? latest : {};
-    kept[key] = { login, disabled: marker.modules?.inboxes === false, tasks: marker.tasks ?? null, checkedAt: Date.now() };
-    store.set("inboxOverviewSourceSettings", kept);
-  } catch (e) {
-    if (e.need === "folder" || e.need === "permission" || e.need === "stuck") throw fail("permission", "Open this source and allow its folder.");
-    const prior = settings?.[key];
-    if ((offline || e.status === 0) && prior && prior.login === login) { marker = { modules: { inboxes: !prior.disabled }, tasks: prior.tasks }; offline = true; }
-    else throw fail(e.status === 401 || e.status === 403 ? "access" : "setup", "The source's settings could not be checked. Open it online, then refresh.", e.status);
-  }
-  check();
-  if (marker.modules?.inboxes === false) throw fail("disabled", "This source has its inbox module turned off.");
-  const setup = taskSetup(marker.tasks ?? null);
-  let tree;
-  try { tree = await loadTree(repo, true, { readOnly: true, current }); } catch (e) {
-    if (e.need === "folder" || e.need === "permission" || e.need === "stuck") throw fail("permission", "Open this source and allow its folder.");
-    throw e;
-  }
-  check();
-  if (!tree.files.has(source.inbox)) throw fail("setup", "The configured inbox page is missing. Check the source binding.");
-  const whole = options.show.includes("mentions") || options.show.includes("new-tasks");
-  const paths = [...tree.files.keys()].filter((p) => /\.md$/i.test(p) && (whole || p === source.inbox || isSetupTask(setup, p)));
-  const missing = paths.filter((p) => files.get(p)?.sha !== tree.files.get(p));
-  const readHere = localSource || mirror.searchesHere(repo);
-  let failed = false;
-  if (readHere) {
-    let next = 0;
-    const worker = async () => { while (current() && !failed && next < missing.length) {
-      const path = missing[next++];
-      try { const data = await gh.readText(repo, fullPath(repo, path), { readOnly: true }); check(); files.set(path, { sha: tree.files.get(path), text: data.text }); }
-      catch (e) { failed = true; if (e.need === "folder" || e.need === "permission" || e.need === "stuck") throw fail("permission", "Open this source and allow its folder."); throw e; }
-    } };
-    await Promise.all(Array.from({ length: Math.min(6, missing.length) }, worker));
-  } else {
-    for (const batch of chunks(missing, BLOBS_PER_QUERY)) {
-      check();
-      const good = batch.filter((p) => IS_SHA.test(tree.files.get(p)));
-      if (good.length) {
-        const fields = good.map((p, i) => `b${i}: object(oid: "${tree.files.get(p)}") { ... on Blob { text } }`).join("\n");
-        try {
-          const data = await gh.graphql(`query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {\n${fields}\n} }`, { owner: repo.owner, name: repo.repo });
-          check();
-          good.forEach((p, i) => { const text = data.repository?.[`b${i}`]?.text; if (text != null) files.set(p, { sha: tree.files.get(p), text }); });
-        } catch (e) { if (e.status === 401 || e.status === 403 || e.status === 0) throw e; /* use this source's REST reader for unsupported GraphQL */ }
-      }
-      for (const path of batch.filter((p) => files.get(p)?.sha !== tree.files.get(p))) {
-        check(); const data = await gh.readText(repo, fullPath(repo, path), { readOnly: true }); check(); files.set(path, { sha: tree.files.get(path), text: data.text });
-      }
-    }
-  }
-  check();
-  for (const path of [...files.keys()]) if (!paths.includes(path)) files.delete(path);
-  const notes = paths.map((path) => ({ path, ...files.get(path), props: noteProps(files.get(path).text) }));
-  const inboxProps = notes.find((n) => n.path === source.inbox)?.props || {};
-  return { notes, setup, inboxProps, state: tree.truncated ? "partial" : offline || tree.offline ? "offline" : "current",
-    checkedAt: offline || tree.offline ? mirror.info(repo).syncedAt || Date.now() : Date.now(),
-    message: tree.truncated ? "The vault file list is incomplete; these counts are partial." : options.show.includes("mentions") && !source.login ? "No mention login is configured; other selected kinds are shown." : "" };
-}
-
 window.addEventListener("storage", (event) => {
+  if (event.key === "commonplace:fonts") applyFonts();
+  if (event.key === "commonplace:noteWidth" || event.key === "commonplace:noteWidthCustom") applyNoteWidth();
+  if (event.key === "commonplace:codeColours") applyCodeColours();
+  if (event.key === "commonplace:lineLength") applyLineLength();
+  if (event.key === "commonplace:user" || event.key === "commonplace:art" || event.key?.startsWith("commonplace:art:")) applyArt();
+  if (event.key === "commonplace:alignViews") alignLater();
   if (["commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) { app.token = store.get("token", ""); gh = client(app.token, tokenMap()); }
   if (["commonplace:inboxOverview", "commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) {
     if (!overviewPrefs().enabled) store.remove("inboxOverviewSourceSettings");
@@ -2933,18 +3367,6 @@ window.addEventListener("storage", (event) => {
 });
 
 // ---- needs your attention: questions and mentions ----
-
-/** Puts the box where each ```needs-attention block is (the top of an inbox), but not inside an embed. */
-function fillAttention(root, f) {
-  for (const el of root.querySelectorAll(".attention-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    const show = (el.dataset.show || "questions,mentions").split(",").filter(Boolean);
-    let reviewStatuses = ["Testing"];
-    try { reviewStatuses = JSON.parse(el.dataset.reviewStatuses || '["Testing"]'); } catch { /* use Testing for an older block */ }
-    const box = attentionBox(f.repo, { owner: el.dataset.owner || "", login: el.dataset.login || "", show, showSet: !el.dataset.showDefault, reviewStatuses, note: f });
-    if (box) el.replaceWith(box);
-  }
-}
 
 /** Each kind of box: its name, and the icon in its head. */
 function assignmentEdits(value) {
@@ -3046,7 +3468,8 @@ const ATTENTION_TITLES = { both: ["Needs your attention", "info"], questions: ["
  * What waits on someone, as one box or one of its halves (`show`): the questions waiting on `owner` (tasks with
  * a `question` property they asked for, review or whose agent has them), waiting for an answer first, then
  * answered; then the places that mention `@login`, newest first. Each row says which it is and links to the
- * task, or to the heading the mention is under. The head says whose, and what's missing from the block.
+ * task, or to the heading the mention is under; a row about a task shows its ID first. The head says whose,
+ * and what's missing from the block.
  * A mention with a reply right under it is left out (the head counts them); one marked **Seen** folds under
  * *Seen*. The seen list is the `seen_mentions` property of `note`, the open note the box is in.
  */
@@ -3087,14 +3510,15 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
     h("a", { href: hrefFor(repo, task.path), class: "suggest-name" }, task.id ? h("span", { class: "muted" }, task.id + " ") : null, shownName(task.path)),
     !seen && canMark ? h("button", { class: "btn small ghost attention-seen-btn", type: "button", title: "Mark assignment as seen", onclick: () => markSeen([], [task]) }, icon("check"), "Seen") : null);
   const mentionRow = (m, seen = false) => h("li", {}, show.length > 1 ? kind("mention") : null,
-    h("a", { href: hrefFor(repo, m.path, m.heading || null), class: "suggest-name" }, shownName(m.path), m.heading ? h("span", { class: "muted" }, ` › ${m.heading}`) : null),
+    h("a", { href: hrefFor(repo, m.path, m.heading || null), class: "suggest-name" }, m.taskId ? h("span", { class: "muted" }, `${m.taskId} `) : null,
+      shownName(m.path), m.heading ? h("span", { class: "muted" }, ` › ${m.heading}`) : null),
     m.date ? h("span", { class: "chip", title: m.date.toLocaleString() }, m.date.toLocaleDateString()) : null,
     !seen && canMark ? h("button", { class: "btn small ghost attention-seen-btn", type: "button", title: "Mark it as seen: it folds under Seen, and the Inbox dot stops counting it", onclick: () => markSeen([m]) }, icon("check"), "Seen") : null,
     h("span", { class: "attention-text" }, m.text));
   Promise.all([
     askR ? loadReviews(repo, owner, login, reviewStatuses, true) : [],
     askQ && hasTasks ? loadQuestions(repo, owner, login) : [],
-    askM ? loadMentions(repo, login) : { found: [], read: 0 },
+    askM ? loadMentionsWithIds(repo, login) : { found: [], read: 0 },
     askA ? loadAssignments(repo, owner, login) : [],
   ]).then(([reviews, tasks, { found, read }, assignments]) => {
     if (app.trees.get(repo.id) !== tree) return;
@@ -3200,6 +3624,7 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
   const tree = app.trees.get(repo.id);
   if (!tree || ![...tree.files.keys()].some(isTaskPath)) return null;
   const list = h("ol", { class: "suggest-list" }, h("li", { class: "muted" }, "Looking for free tasks…"));
+  list.style.setProperty("--suggest-columns", `minmax(10rem, 1fr) ${fields.map(() => "minmax(0, max-content)").join(" ")} minmax(0, 12rem)`);
   const fieldsSaid = fields.length ? `Shows ${fields.join(", ")}` : "Shows the names only";
   const said = [areas.length ? `Areas: ${shown.join(", ")}` : "All areas", countSet ? `Top ${count}` : `Top ${count} (the block sets no range)`,
     orderSet ? ORDER_SAID[order] : `${ORDER_SAID[order]} (the block sets no order)`, SPRINT_SAID[sprintMode],
@@ -3238,8 +3663,8 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
     const target = linkTarget(t[fieldProp(setup, "part_of")]);
     if (!target) return null;
     const to = tree.index.resolve(target, path);
-    return to ? h("a", { class: "chip parent-chip", href: hrefFor(repo, to), title: `Part of ${shownName(to)}` }, icon("up"), shownName(to))
-      : h("span", { class: "chip parent-chip", title: `Part of ${target}: no such page` }, target);
+    return to ? h("a", { class: "chip parent-chip", href: hrefFor(repo, to), title: `Part of ${shownName(to)}` }, icon("up"), h("span", { class: "suggest-parent-name" }, shownName(to)))
+      : h("span", { class: "chip parent-chip", title: `Part of ${target}: no such page` }, h("span", { class: "suggest-parent-name" }, target));
   };
   /** Any other property, as a chip with its value (links by their page's name); nothing when it's empty. */
   const valueChip = (t, name) => {
@@ -3255,28 +3680,28 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
     : valueChip(t, name);
   const row = (note, extra) => {
     const { path, props: t } = note;
-    return h("li", {},
+    return h("li", { class: "suggest-row" },
       h("a", { href: hrefFor(repo, path), class: "suggest-name" }, t.id ? h("span", { class: "muted" }, `${t.id} `) : null, shownName(path)),
-      h("span", { class: "suggest-tags" }, fields.map((name) => fieldChip(note, name))),
-      extra);
+      h("span", { class: "suggest-tags" }, fields.map((name) =>
+        h("span", { class: "suggest-field", "data-field": name }, fieldChip(note, name)))),
+      h("span", { class: "suggest-actions" }, extra));
   };
   const canDefer = (path, props) => suggestTasks([returnFromWaiting({ path, props }, waitDays)]).length > 0;
-  const defer = (path, button) => changeTask(repo, path, "status", WAITING, button, {
-    allow: (props) => canDefer(path, props),
-    also: () => [["waiting_since", isoDate()]],
+  // Not now pauses a free task; with no assignee, it comes back by itself after the waiting days.
+  const defer = (path, button) => changeTask(repo, path, "status", PAUSED, button, {
+    said: "paused", allow: (props) => canDefer(path, props),
   });
-  const bringBack = (path, button) => changeTask(repo, path, "status", "To Do", button, {
-    allow: (props) => String(props.status ?? "").trim().toLowerCase() === WAITING.toLowerCase(),
-    also: clearWaitingDate,
+  const bringBack = (path, button) => changeTask(repo, path, "status", RESUME, button, {
+    said: "resumed", allow: (props) => isPaused(props),
   });
-  const WAIT_TITLE = `Put it on the waiting list for ${waitDays} ${waitDays === 1 ? "day" : "days"}`;
+  const WAIT_TITLE = `Pause it: it comes back by itself in ${waitDays} ${waitDays === 1 ? "day" : "days"}`;
   loadSuggestions(repo, areas, who, count, sprintMode, order, waitDays).then(({ mine, whoLogin, free, waiting, allAreas: found, states: told, sprint, noSprintNow, setup: s }) => {
     allAreas = found;
     states = told;
     setup = s;
     /**
      * Putting a task off. With sprints, it's pushed to the next sprint (one commit of its sprint line); when
-     * there's no sprint after the one it's in, the button says so and offers the waiting list instead.
+     * there's no sprint after the one it's in, the button says so and offers to pause it instead.
      */
     const notNow = (n) => {
       if (!editable) return null;
@@ -3287,14 +3712,14 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
       const latest = sprint.next ?? sprint.now;
       return h("button", { class: "btn small ghost", type: "button",
         title: next ? `Move it into ${next.name}: it leaves ${sprint.now.name}'s top tasks`
-          : `There's no sprint after ${latest.name} yet: put it on the waiting list instead`,
+          : `There's no sprint after ${latest.name} yet: pause it instead`,
         onclick: async (e) => {
           const button = e.currentTarget;
           if (next) return changeTask(repo, n.path, sprint.prop, `[[${next.name}]]`, button, {
             said: `pushed to ${next.name}`, allow: (props) => canDefer(n.path, props), also: restore,
           });
           if (await confirmDialog(`No sprint after ${latest.name} yet`,
-            `Put ${shownName(n.path)} on the waiting list instead? It comes back after the waiting period. `
+            `Pause ${shownName(n.path)} instead? It comes back after the waiting period. `
             + `To push tasks to a new sprint, open ${latest.name} and press Start the next sprint.`, "Not now")) {
             defer(n.path, button);
           }
@@ -3323,15 +3748,15 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
         title: n.agent ? `${n.props.assignee}: an agent is working on it` : `Claimed by ${who}: your agent starts with it`,
       }, n.agent ? `${n.agent} is on it` : "Claimed")));
     const waitingList = waiting.length ? h("details", { class: "suggest-waiting" },
-      h("summary", {}, icon("chevron"), `Waiting (${waiting.length})`),
+      h("summary", {}, icon("chevron"), `Paused (${waiting.length})`),
       h("ol", { class: "suggest-list" }, waiting.map((n) => row(n,
         editable ? h("button", { class: "btn small ghost", type: "button",
-          title: "Return this task to To Do", onclick: (e) => bringBack(n.path, e.currentTarget),
-        }, "Bring back") : null)))) : null;
+          title: "Resume it: it goes back to the status it had before the pause", onclick: (e) => bringBack(n.path, e.currentTarget),
+        }, "Resume") : null)))) : null;
     if (!claimed.length && !free.length) return fill(list, h("li", { class: "muted" }, none), waitingList);
     fill(list, claimed, free.map((n) => row(n, [
       nextChip(n),
-      n.backFromWaiting ? h("span", { class: "chip" }, "Back from waiting") : null,
+      n.backFromWaiting ? h("span", { class: "chip" }, "Back from pause") : null,
       editable && who
         ? h("button", { class: "btn small", type: "button", title: `Set its status to In Progress and its assignee to ${who}${
           moveTo(n) ? `, and move it into ${moveTo(n).name}` : ""}`,
@@ -3414,19 +3839,36 @@ function refreshInboxBox(repo) {
   return true;
 }
 
+/** Asks changeTask for the status a paused task had before its pause. */
+const RESUME = Symbol("resume");
+
 /**
  * Updates a task from a top tasks box in one commit. `said` (e.g.
  * "pushed to Sprint 2") is what the commit and the message say instead of "<key> set to <value>".
  */
-async function changeTask(repo, path, key, value, picker, { said = "", also = () => [], allow = null } = {}) {
+async function changeTask(repo, path, key, wanted, picker, { said = "", also = () => [], allow = null, fresh = false } = {}) {
   picker.disabled = true;
   let saved = false;
   try {
-    const { text, sha } = await gh.readText(repo, fullPath(repo, path));
+    let data;
+    try { data = await gh.readText(repo, fullPath(repo, path), { fresh, readOnly: true }); }
+    catch (e) {
+      if (!fresh || isLocal(repo) || !unreachable(e)) throw e;
+      data = await gh.readText(repo, fullPath(repo, path)); // cached offline edits still queue normally
+    }
+    const { text, sha } = data;
     const now = noteProps(text);
     const known = baseCache("baseProps", repo);
     const changed = allow && !allow(now);
-    const next = !changed && await withWorkSprint(repo, path, setProps(text, [[key, value], ...also(now)]));
+    const setup = taskSetupOf(repo), statusKey = fieldProp(setup, "status"), done = (v) => isDoneStatus(v, setup);
+    // RESUME means the status the pause left.
+    const value = wanted !== RESUME ? wanted : isPaused(now, statusKey) ? pauseEdits(now, { statusKey, action: "resume", done })[0][1] : String(now[statusKey] ?? "");
+    let pause = [];
+    if (!changed && key === statusKey && !(isPausedStatus(value) && isPaused(now, statusKey)) && String(value).trim().toLowerCase() !== String(now[key] ?? "").trim().toLowerCase()) {
+      if (isPausedStatus(value)) pause = pauseEdits(now, { statusKey, action: "pause", done }).slice(1);
+      else if (isPaused(now, statusKey)) pause = pauseEdits(now, { statusKey, action: "resume", done }).slice(1);
+    }
+    const next = !changed && await withWorkSprint(repo, path, setProps(text, [[key, value], ...also(now), ...pause]));
     if (!next || next === toLf(text)) {
       known[sha] = now;
       treeChanged(repo, path, sha);
@@ -3439,7 +3881,7 @@ async function changeTask(repo, path, key, value, picker, { said = "", also = ()
       known[res.sha] = noteProps(next);
       treeChanged(repo, path, res.sha);
       checkInboxDot(repo);
-      toast(said ? `${shownName(path)}: ${said}` : key === "status" && value === WAITING ? `${shownName(path)}: not now, it's on the waiting list`
+      toast(said ? `${shownName(path)}: ${said}` : key === "status" && isPausedStatus(value) ? `${shownName(path)}: paused`
         : `${shownName(path)}: ${key} is now ${value}`, "ok");
     }
     saved = !!next;
@@ -3459,6 +3901,7 @@ function decorate(root, repo, fromPath) {
   fillMedia(root, repo);
   fillDiagrams(root);
   fillMentions(root, repo);
+  fillTaskRefs(root, repo);
 }
 
 /**
@@ -3494,6 +3937,17 @@ function listItemKey(li, fromPath) {
 }
 
 /**
+ * A block with nothing in it but buttons and fold arrows: no text, picture, table or control to fold away. A block
+ * still loading (a base's grey bars) isn't empty: it fills in after the arrows are made, and keeps its own.
+ */
+function emptyBlock(block) {
+  if (block.matches(".base-view") || block.querySelector(".sk, [aria-busy='true']")) return false;
+  const copy = block.cloneNode(true);
+  for (const el of copy.querySelectorAll("button")) el.remove();
+  return !copy.textContent.trim() && !copy.querySelector("img, svg, table, canvas, iframe, video, audio, input, select, textarea");
+}
+
+/**
  * Each list item with subpoints gets an arrow that folds them all away, or shows them again. It only changes
  * the view: the note's text stays as it is. A bullet's arrow takes the bullet's place; a numbered or task
  * item's sits at the start of its line.
@@ -3512,8 +3966,19 @@ function fillFolds(root, repo, fromPath) {
     for (let node = heading.nextElementSibling; node && !( /^H[1-6]$/.test(node.tagName) && Number(node.tagName.slice(1)) <= level); node = node.nextElementSibling) hidden.push(node);
     return { heading, level, text, key: `heading:${name}:${occurrence}`, hidden };
   });
-  const blockSelector = ".note-section, .board-block, .task-board, .top-tasks-block, .newtasks, .attention-block, .attention, .inbox-overview-block, .ai-time-block, .ai-time-chart, .occupied-block, .occupied, .assets, .local-only-block, .page-list-block, .page-list, .base-block, .app-block, .subtasks, .sprint-box, .note-rating, .mermaid-diagram, .callout, pre, .base-view";
+  // The blocks in src/blocks/ and the note's own parts each fold as one piece.
+  const blockSelector = [...BLOCK_CLASSES.map((c) => `.${c}`), ".note-section", ".mermaid-diagram", ".callout", "pre", ".base-view"].join(", ");
   const blocks = [...root.querySelectorAll(blockSelector)].filter((el) => !el.parentElement.closest(blockSelector));
+  // One arrow a section: a block that opens with its own heading (a task's Description, its Comments), or that is all
+  // there is under a heading, folds with that heading's arrow, so it gets none of its own. A block with nothing in it
+  // but buttons (an empty Subtasks) gets none either. A <details> block keeps its arrow: it opens on its own.
+  const quiet = new Set(blocks.filter((block) => block.tagName !== "DETAILS" && emptyBlock(block)));
+  for (const row of headingRows) {
+    const parent = row.heading.parentElement;
+    const own = parent !== root && blocks.includes(parent) && parent.firstElementChild === row.heading ? parent : null;
+    const only = row.hidden.length === 1 && blocks.includes(row.hidden[0]) ? row.hidden[0] : null;
+    for (const block of [own, only]) if (block && block.tagName !== "DETAILS") quiet.add(block);
+  }
   const blockCounts = new Map();
   const blockRows = blocks.map((block) => {
     const type = [...block.classList].sort().join(".") || block.tagName.toLowerCase();
@@ -3548,15 +4013,23 @@ function fillFolds(root, repo, fromPath) {
     row.heading.prepend(buttonFor(row.key, `section ${row.text}`, row.hidden.length, (folded) => row.heading.classList.toggle("folded", folded)));
   }
   for (const row of blockRows) {
+    if (quiet.has(row.block)) continue;
     if (row.block.tagName === "DETAILS" && !folds.has(row.key) && !folds.has(`open:${row.key}`) && !row.block.open) folds.add(row.key);
-    const count = [...row.block.children].length;
-    row.block.classList.add("has-fold");
-    const button = buttonFor(row.key, "block", count, (folded) => {
+    const callout = row.block.matches(".callout");
+    // A folded callout keeps its title, so what it hides is what's in its body.
+    const count = [...((callout && row.block.querySelector(":scope > .callout-body")) || row.block).children].length;
+    // A callout with a title alone has nothing to fold.
+    if (callout && !count) continue;
+    row.block.classList.add("has-fold", "fold-block");
+    const button = buttonFor(row.key, callout ? "callout" : "block", count, (folded) => {
       row.block.classList.toggle("folded", folded);
       if (row.block.tagName === "DETAILS") row.block.open = !folded;
     });
-    if (row.block.tagName === "DETAILS" && row.block.querySelector(":scope > summary")) row.block.querySelector(":scope > summary").after(button);
-    else row.block.prepend(button);
+    // A callout's arrow starts its title line, so the callout doesn't open with an empty line. A folding callout
+    // (`[!tip]-`) has its own arrow on its title, the summary, so it gets no second one.
+    const summary = row.block.tagName === "DETAILS" && row.block.querySelector(":scope > summary");
+    if (summary) { if (!callout) summary.after(button); }
+    else ((callout && row.block.querySelector(":scope > .callout-title")) || row.block).prepend(button);
     if (row.block.tagName === "DETAILS") {
       button.showFoldState(folds.has(row.key));
       row.block.addEventListener("toggle", () => {
@@ -3625,7 +4098,8 @@ function diagramSvg(src, theme = matchMedia("(prefers-color-scheme: dark)").matc
   if (!diagramSvgs.has(key)) {
     diagramSvgs.set(key, loadMermaid().then(async (mermaid) => {
       if (mermaidTheme !== theme) {
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme });
+        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: theme === "pdf" ? "default" : theme,
+          htmlLabels: theme !== "pdf", flowchart: { htmlLabels: theme !== "pdf" } });
         mermaidTheme = theme;
       }
       // suppressErrorRendering: on bad syntax render() just throws, leaving no error graphic in the page.
@@ -3653,7 +4127,8 @@ function fillDiagrams(root) {
 }
 
 /** The front matter as a Properties box; `skip` (lower-case keys) leaves out what a task's form already shows. */
-function propertiesBox(raw, env, skip = null, repo = null) {
+/** The note's properties, folded open or closed: as last left on notes, or `open` when given (a task's start closed). */
+function propertiesBox(raw, env, skip = null, repo = null, open = undefined) {
   let data;
   try { data = yamlLoad(raw); } catch { return h("pre", { class: "props-raw" }, raw); }
   if (!data || typeof data !== "object" || Array.isArray(data)) return h("pre", { class: "props-raw" }, raw);
@@ -3671,9 +4146,9 @@ function propertiesBox(raw, env, skip = null, repo = null) {
       .map((v) => `<span class="prop-val">${md.renderInline(show(v), env)}</span>`).join(""));
     return [h("div", { class: "prop-key" }, key), vals];
   });
-  const box = h("details", { class: "props", open: store.get("propsOpen", true) },
+  const box = h("details", { class: "props", open: open ?? store.get("propsOpen", true) },
     h("summary", {}, icon("chevron"), "Properties"), h("div", { class: "prop-list" }, cells));
-  box.addEventListener("toggle", () => store.set("propsOpen", box.open));
+  if (open === undefined) box.addEventListener("toggle", () => store.set("propsOpen", box.open));
   return box;
 }
 
@@ -3951,7 +4426,7 @@ async function taskStates(repo, tree, paths) {
 
 /** The answer written on each task (`taskAnswer`), from its whole text: cached by blob sha, like `taskStates`. */
 async function taskAnswers(repo, tree, paths, identity) {
-  const cacheName = `taskAnswer2:${identity.login}:${identity.agent}`;
+  const cacheName = `taskAnswer3:${identity.login}:${identity.agent}`;
   const cache = baseCache(cacheName, repo);
   const missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
   if (missing.length) {
@@ -4011,11 +4486,6 @@ function loadBase(repo, path, source = null) {
 }
 
 function fillBases(root, repo, fromPath = "") {
-  // A ```base block: the view written in the page itself, drawn like a .base file's (not inside an embedded page).
-  [...root.querySelectorAll(".base-block")].forEach((el, n) => {
-    if (el.parentElement.closest(".embed-page")) return;
-    el.replaceWith(baseView(repo, fromPath, { source: el.querySelector("code")?.textContent ?? "", n }));
-  });
   for (const el of root.querySelectorAll(".embed-base")) {
     const view = baseView(repo, el.dataset.path);
     // The embed is alone in its paragraph; the table takes the paragraph's place.
@@ -4025,98 +4495,103 @@ function fillBases(root, repo, fromPath = "") {
   }
 }
 
-/** A board shares the task and sprint property caches with the rest of the note. */
-function fillBoards(root, f) {
-  const blocks = root.querySelectorAll(".board-block");
-  const setup = taskSetupOf(f.repo);
-  const tree = app.trees.get(f.repo.id);
-  if (!blocks.length || !setup || !tree) return;
-  const tasks = taskNotes(f.repo, setup);
-  const resolve = (target, from) => tree.index.resolve(target, from);
-  for (const [index, el] of [...blocks].entries()) {
-    const options = boardOptions(el.querySelector("code").textContent);
-    const sprintList = options.sprint ? sprintNotes(f.repo, setup).notes : [];
-    if (!tasks.notes || !sprintList) {
-      fill(el, h("p", { class: "board-muted", role: "status" }, "Loading board…"));
-      continue;
-    }
-    const sprint = options.sprint ? pickSprint(sprints(sprintList, isoDate()), options.sprint, (target) => resolve(target, f.path)) : null;
-    const identity = f.myBoards?.get(index) ?? null;
-    const columns = boardColumns(tasks.notes, options, setup, { sprint, resolve, identity });
-    el.replaceWith(taskBoard(f, columns, setup, options, index, identity));
-  }
-}
-
 function taskBoard(f, columns, setup, options, index, identity) {
-  const writable = canWrite(f.repo);
-  const editableFields = setup.fields.filter((field) => field.on && ["priority", "assignee"].includes(field.key));
-  const login = loginFor(f.repo);
-  const mine = login ? h("input", { type: "checkbox", checked: !!identity }) : null;
+  const writable = canWrite(f.repo), mode = options.swimlanes || "";
+  const editableFields = setup.fields.filter(field => field.on && ["priority", "assignee"].includes(field.key));
+  const login = loginFor(f.repo), mine = login ? h("input", { type: "checkbox", checked: !!identity }) : null;
   mine?.addEventListener("change", async () => {
     if (!f.myBoards) f.myBoards = new Map();
     if (mine.checked) {
       const people = await loadPeople(f.repo).catch(() => []);
       if (!mine.isConnected || !mine.checked) return;
-      const name = people.find((person) => person.login.toLowerCase() === login.toLowerCase())?.name ?? login;
+      const name = people.find(person => person.login.toLowerCase() === login.toLowerCase())?.name ?? login;
       f.myBoards.set(index, { name, login });
     } else f.myBoards.delete(index);
     redrawNote();
     f.dom.preview.querySelectorAll(".task-board")[index]?.querySelector(".board-mine input")?.focus({ preventScroll: true });
   });
-  const key = fieldProp(setup, "status");
+  const key = fieldProp(setup, "status"), notes = taskNotes(f.repo, setup).notes ?? [];
+  const resolve = (target, from) => app.trees.get(f.repo.id).index.resolve(target, from);
+  const lanes = boardLanes(columns, notes, mode, setup, resolve);
   let dragged = null;
-  const move = async (card, status, picker) => {
-    if (picker.disabled || status.toLowerCase() === card.status.toLowerCase()) return;
-    await changeTask(f.repo, card.path, key, status, picker,
-      { allow: (current) => String(current[key] ?? "").trim() === card.status });
+  const move = async (card, status, picker, from, to = from) => {
+    if (picker.disabled || status === card.status && from.key === to.key) return;
+    let edits;
+    try { edits = boardLaneEdits(card, mode, from, to, setup, notes, resolve); }
+    catch (e) { toast(e.message, "error"); redrawNote(); return; }
+    const laneProp = fieldProp(setup, mode === "epic" ? "part_of" : mode);
+    await changeTask(f.repo, card.path, key, status, picker, {
+      fresh: true,
+      said: edits.length ? "board status and lane updated" : "",
+      also: () => [...edits, ...(mode === "assignee" && edits.length ? assignmentEdits(to.value) : [])],
+      allow: current => String(current[key] ?? "").trim() === card.status && (!mode || JSON.stringify(current[laneProp] ?? "") === JSON.stringify(card.laneRaw ?? "")),
+    });
     if (picker.isConnected) redrawNote();
   };
-  const scroller = h("div", { class: "board-columns", tabindex: "0", "aria-label": "Status columns" });
-  for (const { status, cards } of columns) {
-    const column = h("section", { class: "board-column", "aria-label": status },
-      h("h3", {}, status, h("span", { class: "board-muted" }, String(cards.length))));
-    if (writable) {
-      column.addEventListener("dragover", (event) => {
-        if (!dragged || dragged.card.status.toLowerCase() === status.toLowerCase()) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-      });
-      column.addEventListener("drop", (event) => {
-        if (!dragged) return;
-        event.preventDefault();
-        const { card, picker } = dragged;
-        dragged = null;
-        move(card, status, picker);
-      });
-    }
-    for (const card of cards) {
-      const title = shownName(card.path);
-      const picker = writable ? h("select", { "aria-label": "Status of " + (card.id || title) },
-        columns.map((target) => h("option", { value: target.status, selected: target.status === status }, target.status))) : null;
-      picker?.addEventListener("change", () => move(card, picker.value, picker));
-      const tile = h("article", { class: "board-card" },
-        h("a", { href: hrefFor(f.repo, card.path) }, card.id && h("span", { class: "board-muted" }, card.id), title),
-        h("div", { class: "board-card-meta" }, [card.priority, card.assignee, ...card.area].filter(Boolean).join(" · ")),
-        writable && editableFields.length ? h("div", { class: "board-card-actions" }, picker,
-          h("button", { class: "icon-btn board-edit", type: "button", title: "Edit card",
-            "aria-label": "Edit card " + (card.id || title), onclick: () => editBoardCard(f, card, editableFields) }, icon("edit"))) : picker);
+  const limitFor = status => Object.hasOwn(options.limits ?? {}, status.toLowerCase()) ? options.limits[status.toLowerCase()] : undefined;
+  const over = status => limitFor(status) !== undefined && columns.find(c=>c.status===status).cards.length > limitFor(status);
+  const rows = [];
+  for (const lane of lanes) {
+    const scroller = h("div", { class: "board-columns", tabindex: "0", "aria-label": mode ? lane.label + " status columns" : "Status columns" });
+    for (const { status, cards } of lane.columns) {
+      const limit = limitFor(status), total = columns.find(c=>c.status===status).cards.length;
+      const column = h("section", { class: "board-column" + (over(status) ? " board-over-limit" : ""), "aria-label": mode ? lane.label + " · " + status : status, "data-status": status },
+        h("h3", {}, status, h("span", { class: "board-muted" }, String(cards.length))),
+        limit !== undefined ? h("p", { class: over(status) ? "bad board-wip" : "board-muted board-wip", role: over(status) ? "status" : null }, `${total} / ${limit} across all lanes${over(status) ? " · Over limit" : ""}`) : null);
       if (writable) {
-        tile.draggable = true;
-        tile.addEventListener("dragstart", (event) => {
-          if (picker.disabled) { event.preventDefault(); return; }
-          dragged = { card, picker };
-          event.dataTransfer.effectAllowed = "move";
-          event.dataTransfer.setData("text/plain", card.path);
+        column.addEventListener("dragover", event => {
+          if (!dragged || dragged.card.status === status && dragged.lane.key === lane.key) return;
+          event.preventDefault(); event.dataTransfer.dropEffect = "move";
         });
-        tile.addEventListener("dragend", () => { dragged = null; });
+        column.addEventListener("drop", event => {
+          if (!dragged) return;
+          event.preventDefault(); const { card, picker, lane: from } = dragged; dragged = null;
+          move(card, status, picker, from, lane);
+        });
       }
-      column.append(tile);
+      for (const card of cards) {
+        const title = shownName(card.path), label = card.id || title;
+        const picker = writable ? h("select", { "aria-label": "Status of " + label }, columns.map(target=>h("option", { value: target.status, selected: target.status === status }, target.status))) : null;
+        picker?.addEventListener("change", () => move(card, picker.value, picker, lane));
+        const lanePicker = writable && mode ? h("select", { "aria-label": "Lane of " + label }, lanes.map(target=>h("option", { value: target.key, selected: target.key === lane.key }, target.label))) : null;
+        lanePicker?.addEventListener("change", () => move(card, card.status, lanePicker, lane, lanes.find(target=>target.key === lanePicker.value)));
+        const tile = h("article", { class: "board-card", "data-path": card.path },
+          h("a", { href: hrefFor(f.repo, card.path) }, card.id && h("span", { class: "board-muted" }, card.id), title),
+          h("div", { class: "board-card-meta" }, [card.priority, card.assignee, ...card.area].filter(Boolean).join(" · ")),
+          writable && editableFields.length ? h("div", { class: "board-card-actions" }, picker,
+            h("button", { class: "icon-btn board-edit", type: "button", title: "Edit card", "aria-label": "Edit card " + label, onclick: () => editBoardCard(f, card, editableFields) }, icon("edit"))) : picker, lanePicker);
+        if (writable) {
+          tile.draggable = true;
+          tile.addEventListener("dragstart", event => {
+            if (picker.disabled) { event.preventDefault(); return; }
+            dragged = { card, picker, lane }; event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", card.path);
+          });
+          tile.addEventListener("dragend", () => { dragged = null; });
+        }
+        column.append(tile);
+      }
+      scroller.append(column);
     }
-    scroller.append(column);
+    rows.push(mode ? h("section", { class: "board-lane", "aria-label": lane.label, "data-lane": lane.key }, h("h3", {}, lane.label), scroller) : scroller);
   }
   return h("section", { class: "task-board", "aria-label": "Task board" },
     !options.columns.length && h("p", { class: "board-muted" }, "Columns use the statuses from Task fields."),
-    mine && h("label", { class: "board-mine" }, mine, "Assigned to me"), scroller);
+    options.limits && h("p", { class: "board-muted" }, "Limits count visible tasks once across all lanes. Over-limit moves are allowed."),
+    mine && h("label", { class: "board-mine" }, mine, "Assigned to me"), rows);
+}
+
+/**
+ * Saves one task's sprint from a block (the delivery plan), in one commit, only if its sprint and status are still
+ * what the block drew (`card.sprintRaw`, `card.status`). `edits` come from deliveryMoveEdits in src/vault.js.
+ */
+async function moveTaskSprint(repo, card, edits, control, said) {
+  const setup = taskSetupOf(repo), field = sprintField(setup), status = fieldProp(setup, "status");
+  const [[prop, value] = []] = edits;
+  if (!field || prop !== field.prop) { toast("Sprints are off in this repo's Task fields.", "error"); return false; }
+  const saved = await changeTask(repo, card.path, prop, value, control, { fresh: true, said,
+    allow: (now) => linkName(String(now[prop] ?? "")) === linkName(String(card.sprintRaw ?? "")) && String(now[status] ?? "").trim() === card.status });
+  if (control.isConnected) redrawNote();
+  return saved;
 }
 
 /** Keep both fields in one card action; each field saves independently. */
@@ -4307,7 +4782,7 @@ function onPreviewClick(e) {
 function scrollToHeading(heading) {
   if (!heading || !app.file?.dom) return;
   const want = norm(heading);
-  const el = [...app.file.dom.preview.querySelectorAll(".note-body > [data-heading]")].find((x) => norm(x.dataset.heading) === want);
+  const el = [...app.file.dom.preview.querySelectorAll(":scope > [data-heading], .note-body > [data-heading]")].find((x) => norm(x.dataset.heading) === want);
   el?.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
@@ -4465,6 +4940,87 @@ function showFind(repo, params, nav) {
   (entry.load ?? Promise.resolve()).then(() => draw(entry.notes));
 }
 
+/**
+ * The Backlog page: every task of a vault in one list, with no task board on a page. The open ones by
+ * default, by status, then priority, then the newest first (`backlogTasks`). Pick statuses, or show the finished
+ * tasks too: that filter is in the address (`backlogHref`), so it can be linked and Back undoes a click. The text
+ * box narrows the list as you type, by name, ID, assignee, area or type.
+ */
+async function showBacklog(repo, params, nav) {
+  const filter = backlogParams(params);
+  app.pageTitle = "Backlog";
+  renderHeader();
+  showMain(skeleton());
+  const setup = await loadTaskSetup(repo);
+  if (nav !== app.nav) return;
+  const entry = taskNotes(repo, setup);
+  let q = "";
+  const draw = (notes) => {
+    if (nav !== app.nav) return;
+    if (!notes) return showProblem("Couldn't read the tasks", "Their properties couldn't be read. Reload, and try again.");
+    const go = (next) => { location.hash = backlogHref(repo.id, { ...filter, ...next }); };
+    const all = backlogTasks(notes, setup, { done: filter.done });
+    // The setup's statuses in their order, then any other a task has, then a picked one no task has (so it can be taken off).
+    const order = [];
+    for (const s of [...(setup?.fields.find((f) => f.key === "status")?.values ?? []), ...all.map((t) => t.status), ...filter.statuses]) {
+      if (s && !order.some((x) => x.toLowerCase() === s.toLowerCase())) order.push(s);
+    }
+    const picked = new Set(filter.statuses.map((s) => s.toLowerCase()));
+    const count = (s) => all.filter((t) => t.status.toLowerCase() === s.toLowerCase()).length;
+    const statusButtons = order.filter((s) => count(s) || picked.has(s.toLowerCase())).map((s) => {
+      const on = picked.has(s.toLowerCase());
+      return h("button", {
+        type: "button", class: `tag-chip${on ? " on" : ""}`, "aria-pressed": String(on),
+        onclick: () => go({ statuses: on ? filter.statuses.filter((x) => x.toLowerCase() !== s.toLowerCase()) : [...filter.statuses, s] }),
+      }, s, h("span", { class: "count" }, String(count(s))));
+    });
+    const shows = [[false, "Open"], [true, "All, with finished"]].map(([done, label]) => h("button", {
+      type: "button", class: filter.done === done ? "on" : "", "aria-pressed": String(filter.done === done),
+      onclick: () => go({ done }),
+    }, label));
+    const status = h("p", { class: "find-count", role: "status" });
+    const list = h("div");
+    const row = (t) => h("li", {},
+      t.id ? h("span", { class: "backlog-id muted" }, t.id) : null,
+      h("a", { class: "find-name", href: hrefFor(repo, t.path) }, icon("file"), t.name),
+      h("span", { class: "backlog-fields" },
+        t.status ? h("span", { class: `chip${t.done ? " done" : ""}` }, t.status) : null,
+        t.priority ? h("span", { class: "chip" }, t.priority) : null,
+        t.type ? h("span", { class: "muted" }, t.type) : null,
+        t.area ? h("span", { class: "muted" }, t.area) : null,
+        t.assignee ? h("span", { class: "backlog-assignee" }, t.assignee) : null));
+    const drawList = () => {
+      const shown = backlogTasks(notes, setup, { ...filter, q });
+      const filtered = filter.statuses.length || filter.done || q;
+      fill(status, `${shown.length} ${shown.length === 1 ? "task" : "tasks"}`,
+        filter.statuses.length || filter.done ? [" · ", h("a", { href: backlogHref(repo.id) }, "Show the open tasks")] : null);
+      fill(list, shown.length
+        ? h("ul", { class: "find-results backlog-results" }, shown.map(row))
+        : h("p", { class: "muted" }, notes.length
+          ? (filtered ? "No task matches. Take a status off, or change the text." : "No open tasks: everything is finished.")
+          : `No tasks yet. A task is a note in the ${setup?.folder || "Tasks"} folder.`));
+    };
+    const search = h("input", {
+      type: "search", class: "backlog-search", placeholder: "Filter by name, ID, person or area", value: q,
+      "aria-label": "Filter the tasks by name, ID, person, area or type", autocomplete: "off", spellcheck: "false",
+    });
+    search.addEventListener("input", () => { q = search.value; drawList(); });
+    drawList();
+    showMain(h("div", { class: "page find backlog" },
+      h("div", { class: "page-head" }, h("h1", {}, icon("todo"), "Backlog"), h("span", { class: "muted" }, repo.label)),
+      h("section", { class: "find-filter" },
+        h("h2", {}, "Show"),
+        h("div", { class: "seg", role: "group", "aria-label": "Show" }, shows),
+        statusButtons.length ? [h("h2", {}, "Status"),
+          h("div", { class: "find-tags", role: "group", "aria-label": "Status: pick one or more" }, statusButtons)] : null,
+        h("label", { class: "search backlog-filter", "data-icon": "search" }, search)),
+      status, list));
+    fillIcons($("#main"));
+  };
+  if (entry.notes) return draw(entry.notes);
+  (entry.load ?? Promise.resolve()).then(() => draw(entry.notes));
+}
+
 // ================================================================
 // CSV as a table
 // ================================================================
@@ -4561,28 +5117,87 @@ function renderTable() {
 // Saving
 // ================================================================
 
+/** Recover only a verified original, including the original SHA of a restored or offline draft. */
+async function mergeBaseText(client, f, sha, saved) {
+  if (!sha) return null;
+  if (await blobSha(saved) === sha) return saved;
+  if (!isLocal(f.repo)) {
+    try {
+      const original = await client.blobTextAt(f.repo, sha);
+      if (await blobSha(original) === sha) return original;
+    } catch { /* Missing originals go to the comparison view instead of an automatic merge. */ }
+  }
+  return null;
+}
+
+/** Retry at most twice against freshly read revisions, and never write again after the open draft changes. */
+async function writeWithMerge(client, f, text, current) {
+  let sha = f.sha, saved = f.saved, merged = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (!current()) return null;
+    try {
+      const res = await client.writeText(f.repo, fullPath(f.repo, f.path), text, sha, `Edit ${f.path} from ${APP_NAME}`);
+      return { res, text, merged };
+    } catch (e) {
+      if (!e.isConflict || attempt === 2) throw e;
+      const latest = await client.readText(f.repo, fullPath(f.repo, f.path), { fresh: true });
+      const base = await mergeBaseText(client, f, sha, saved);
+      if (!current()) return null;
+      const result = mergeNotes(base, text, latest.text, { frontMatter: f.kind === "md" });
+      if (result.conflicts || result.limited) throw e;
+      text = result.parts.map(p => p.text).join("");
+      sha = latest.sha; saved = latest.text; merged = true;
+      if (text === latest.text) return { res: { sha, commit: null, parent: null }, text, merged };
+    }
+  }
+}
+
 async function save() {
   const f = app.file;
   if (!(f?.dirty || uploadable(f)) || app.saving || viewOnly(f.kind)) return;
   if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
-  const before = f.text;
+  const before = f.text, originalSha = f.sha, client = gh;
+  const current = () => app.file === f && gh === client && f.text === before && f.sha === originalSha;
   app.saving = true;
   renderHeader();
   try {
-    const text = f.kind === "md" ? await withWorkSprint(f.repo, f.path, toLf(before)) : toLf(before);
-    const res = await gh.writeText(f.repo, fullPath(f.repo, f.path), text, f.sha, `Edit ${f.path} from ${APP_NAME}`);
+    const prepared = f.kind === "md" ? await withWorkSprint(f.repo, f.path, toLf(before)) : toLf(before);
+    const outcome = await writeWithMerge(client, f, prepared, current);
+    if (!outcome) {
+      if (app.file === f && gh === client) toast("The note changed while saving. Your edits are still here; save again.", "info");
+      return;
+    }
+    const { res, text, merged } = outcome;
     wroteCommit(f.repo, res);
-    if (app.file !== f) return;
+    if (app.file !== f || gh !== client) return;
+    let next = f.text === before ? text : f.text;
+    if (merged && f.text !== before) {
+      const carried = mergeNotes(before, f.text, text, { frontMatter: f.kind === "md" });
+      if (carried.conflicts || carried.limited) {
+        // The accepted save is safe, but rebasing an ambiguous newer draft would let its next save overwrite it.
+        treeChanged(f.repo, f.path, res.sha);
+        flushDraft();
+        toast("Combined version saved. Your newer edits still need comparison.", "info");
+        resolveConflict(f);
+        return;
+      }
+      next = carried.parts.map(p => p.text).join("");
+    }
     f.sha = res.sha;
     f.saved = text;
-    if (f.text === before) f.text = text;
+    f.text = next;
+    if (merged) afterOutsideChange(f);
     updateDirty();
     flushDraft();
     treeChanged(f.repo, f.path, res.sha);
     updateLinkWarning();
-    if (res.waiting) toast("Saved on this device. It goes to GitHub when the connection is back.", "ok", 5000);
+    if (res.waiting) toast(merged ? "Combined changes and saved on this device. They go to GitHub when the connection is back."
+      : "Saved on this device. It goes to GitHub when the connection is back.", "ok", 5000);
+    else if (merged) toast(f.dirty ? "Combined changes saved. Your newer edits are still unsaved."
+      : `Combined changes from ${savedOn(f.repo)} and saved.`, "ok", 6000);
     else toast(`Saved to ${savedOn(f.repo)}`, "ok");
   } catch (e) {
+    if (app.file !== f || gh !== client) return;
     if (e.isConflict) resolveConflict(f);
     else toast(`Not saved: ${e.message}`, "error");
   } finally {
@@ -4591,44 +5206,114 @@ async function save() {
   }
 }
 
-/** Someone else saved the file first: show both versions and let the person choose. */
-async function resolveConflict(f) {
-  let latest;
-  try {
-    latest = await gh.readText(f.repo, fullPath(f.repo, f.path), { fresh: true });
-  } catch (e) {
-    return toast(`Not saved, and the newer version couldn't be read: ${e.message}`, "error");
-  }
-  const host = h("div", { class: "merge-host" });
-  let mv;
-  const choice = await modal({
-    wide: true,
-    title: `This file changed on ${savedOn(f.repo)} since you opened it`,
-    text: "Nothing is lost until you choose. You can still edit your side before saving it.",
-    body: [h("div", { class: "merge-labels" }, h("span", {}, isLocal(f.repo) ? "On this device now" : "On GitHub now"), h("span", {}, "Yours")), host],
-    buttons: [
-      { label: "Decide later", kind: "ghost", value: null },
-      { spacer: true },
-      { label: isLocal(f.repo) ? "Use the saved version" : "Use the GitHub version", value: "theirs" },
-      { label: "Save my version", kind: "primary", icon: "upload", onclick: () => ({ mine: mv.b.state.doc.toString() }) },
-    ],
-    onOpen: () => { mv = createMergeView(host, latest.text, f.text, { vault: f.repo.vault && f.kind === "md" }); },
+/** Review a combined result; every overlapping region needs an explicit choice before Save is enabled. */
+async function combineConflict(base, mine, theirs, f) {
+  const local = isLocal(f.repo);
+  const merged = mergeLines(base, mine, theirs), chosen = new Map();
+  const preview = h("div", { class: "combined-text", role: "group", "aria-label": "Combined version" });
+  const status = h("p", { role: "status" });
+  let saveButton, resultEditor, opened = false;
+  const update = () => {
+    const left = merged.conflicts - chosen.size;
+    status.textContent = left ? `Choose a version for ${left} overlapping ${left === 1 ? "section" : "sections"}.`
+      : "Both versions are combined. Review or edit the result, then save.";
+    if (left) preview.textContent = "Resolve the overlapping sections to see the combined version.";
+    else if (opened) {
+      const text = merged.parts.map((p, i) => p.text ?? chosen.get(i)).join("");
+      if (resultEditor) setEditorText(resultEditor, text);
+      else {
+        fill(preview);
+        resultEditor = createEditor(preview, text, {
+          isMarkdown: f.kind === "md", vault: f.repo.vault && f.kind === "md",
+          resolve: target => app.trees.get(f.repo.id)?.index.resolve(target, f.path),
+          // Once the result is edited, keep those edits; further changes are made in that editor.
+          onChange: () => { for (const card of cards) for (const button of card.querySelectorAll("button")) button.disabled = true; },
+        });
+      }
+    }
+    if (saveButton) saveButton.disabled = left > 0;
+  };
+  const cards = merged.parts.flatMap((part, i) => {
+    if (part.text !== undefined) return [];
+    const buttons = [];
+    const select = (value, button) => {
+      chosen.set(i, value);
+      for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+      update();
+    };
+    const mineButton = h("button", { class: "btn small", type: "button", "aria-pressed": "false", onclick: () => select(part.mine, mineButton) }, "Keep mine");
+    const savedButton = h("button", { class: "btn small", type: "button", "aria-pressed": "false", onclick: () => select(part.theirs, savedButton) }, "Keep saved");
+    buttons.push(mineButton, savedButton);
+    return [h("section", { class: "merge-overlap" }, h("h3", {}, "Overlapping section"),
+      h("div", { class: "merge-options" },
+        h("div", {}, h("b", {}, "Yours"), h("pre", {}, part.mine || "(deleted)"), mineButton),
+        h("div", {}, h("b", {}, local ? "Saved on this device" : "On GitHub"), h("pre", {}, part.theirs || "(deleted)"), savedButton)))];
   });
-  mv?.destroy();
-  if (!choice) return;
-  f.sha = latest.sha;
-  if (choice === "theirs") {
-    f.saved = f.text = latest.text;
-    store.remove(draftKey(f));
-    if (!isLocal(f.repo)) await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha);
-    afterOutsideChange(f);
-    toast(`Showing the version from ${savedOn(f.repo)}`, "ok");
-  } else {
-    f.saved = latest.text;
-    f.text = choice.mine;
-    afterOutsideChange(f);
-    save();
-  }
+  // Number the cards independently of the choices, which are still empty when the cards are built.
+  cards.forEach((card, i) => { card.querySelector("h3").textContent = `Overlapping section ${i + 1}`; });
+  update();
+  try { return await modal({ wide: true, cls: "combine-modal", title: "Combine both versions",
+    text: base == null ? "The original version isn't available. Compare both versions and choose before editing the result."
+      : merged.limited ? "This change is large. Some sections need your review rather than an automatic merge."
+        : "Edits on different lines are kept together. Nothing is saved until you choose Save combined version.",
+    body: [status, ...cards, h("section", { class: "field" }, h("b", {}, "Combined version"), preview)],
+    buttons: [{ label: "Decide later", kind: "ghost", value: null }, { spacer: true },
+      { label: "Save combined version", kind: "primary", onclick: () => resultEditor && merged.conflicts === chosen.size ? { mine: toLf(resultEditor.state.doc.toString()) } : false }],
+    onOpen: ({ buttons }) => { saveButton = buttons.at(-1); opened = true; update(); },
+  }); } finally { resultEditor?.destroy(); }
+}
+
+/** Someone else saved first: preserve the base, compare both versions, and check the revision again on save. */
+async function resolveConflict(f) {
+  if (f.resolving || app.file !== f) return;
+  f.resolving = true;
+  const client = gh, originalSha = f.sha, originalText = f.text, saved = f.saved;
+  const current = () => app.file === f && gh === client && f.sha === originalSha && f.text === originalText;
+  try {
+    const latest = await client.readText(f.repo, fullPath(f.repo, f.path), { fresh: true });
+    if (!current()) return;
+    const host = h("div", { class: "merge-host" });
+    let mv, choice;
+    try {
+      choice = await modal({
+        wide: true,
+        title: `This file changed on ${savedOn(f.repo)} since you opened it`,
+        text: "Nothing is lost until you choose. Edit your side, or Combine to keep edits from both versions.",
+        body: [h("div", { class: "merge-labels" }, h("span", {}, isLocal(f.repo) ? "On this device now" : "On GitHub now"), h("span", {}, "Yours")), host],
+        buttons: [
+          { label: "Decide later", kind: "ghost", value: null }, { spacer: true },
+          { label: isLocal(f.repo) ? "Use the saved version" : "Use the GitHub version", value: "theirs" },
+          { label: "Combine", onclick: () => ({ combine: mv.b.state.doc.toString() }) },
+          { label: "Save my version", kind: "primary", icon: "upload", onclick: () => ({ mine: mv.b.state.doc.toString() }) },
+        ],
+        onOpen: () => { mv = createMergeView(host, latest.text, originalText, { vault: f.repo.vault && f.kind === "md" }); },
+      });
+    } finally { mv?.destroy(); }
+    if (!choice || !current()) return;
+    if (typeof choice === "object" && "combine" in choice) {
+      const base = await mergeBaseText(client, f, originalSha, saved);
+      if (!current()) return;
+      choice = await combineConflict(base, choice.combine, latest.text, f);
+      if (!choice || !current()) return;
+    }
+    f.sha = latest.sha;
+    if (choice === "theirs") {
+      f.saved = f.text = latest.text;
+      store.remove(draftKey(f));
+      if (!isLocal(f.repo)) await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha);
+      afterOutsideChange(f);
+      toast(`Showing the version from ${savedOn(f.repo)}`, "ok");
+    } else {
+      f.saved = latest.text;
+      f.text = choice.mine;
+      afterOutsideChange(f);
+      flushDraft();
+      f.resolving = false;
+      await save();
+    }
+  } catch (e) {
+    toast(`Not saved, and the versions couldn't be compared: ${e.message}`, "error");
+  } finally { f.resolving = false; }
 }
 
 function afterOutsideChange(f) {
@@ -5246,7 +5931,67 @@ function showWelcome(joining = null) {
           h("li", {}, "Needs a free GitHub account and a repo for the notes."),
           h("li", {}, "You make a token once on each device: the steps are next.")),
         githubBtn)),
-    connectCard));
+    connectCard,
+    h("p", { class: "fine welcome-help" }, icon("question"), "Not sure yet? ", h("a", { href: helpHref() }, "Read the help and FAQ"), ".")));
+}
+
+// ================================================================
+// Help: the app's guides in docs/, read in the app (src/help.js)
+// ================================================================
+
+let helpReader = null;
+let helpRun = 0;
+
+/** The Help page: a guide from docs/ with the list of topics above it; `heading` scrolls to one of its headings. */
+async function showHelp(name, heading) {
+  const topic = helpTopic(name);
+  const run = ++helpRun;
+  closeFile();
+  app.pageTitle = "Help";
+  renderHeader();
+  // Before anything is set up, Help is shown like the first page (no top bar or file list), with its own Back.
+  const settingUp = !app.token && !app.repos.some(isLocal);
+  document.body.classList.toggle("no-token", settingUp);
+  if (!settingUp) ensureSidebar();
+  const text = h("article", { class: "preview help-text", "aria-busy": "true" }, h("p", { class: "fine" }, icon("spinner"), "Loading the help…"));
+  const topics = h("nav", { class: "help-topics", "aria-label": "Help topics" },
+    HELP_TOPICS.map((t) => h("a", { href: helpHref(t.name), class: t.name === topic ? "on" : "", "aria-current": t.name === topic ? "page" : null }, t.title)));
+  showMain(h("div", { class: "page help-page" },
+    h("div", { class: "page-head" },
+      h("button", { class: "icon-btn", title: "Back", "aria-label": "Back", onclick: goBack }, icon("back")),
+      h("h1", {}, "Help")),
+    topics, text,
+    h("p", { class: "fine help-source" }, "This page is ",
+      h("a", { href: SOURCE_URL + helpFile(topic), target: "_blank", rel: "noopener noreferrer" }, helpFile(topic)),
+      " from the app's guides: plain Markdown, the same text on GitHub and for AI agents.")));
+  let source;
+  try {
+    source = await loadHelp(topic, { packed: packedFiles() });
+  } catch (e) {
+    if (run !== helpRun) return;
+    text.removeAttribute("aria-busy");
+    fill(text, h("p", {}, icon("warning"), e.message),
+      h("button", { class: "btn", type: "button", onclick: () => showHelp(topic, heading) }, icon("reload"), "Try again"));
+    return;
+  }
+  if (run !== helpRun || !text.isConnected) return;
+  helpReader ||= helpMarkdown();
+  text.innerHTML = sanitize(helpReader.render(source));
+  text.removeAttribute("aria-busy");
+  // Headings get GitHub's ids (with a prefix, so they can't clash with the app's own), for the guides' #links.
+  const seen = new Map();
+  for (const el of text.querySelectorAll("h1, h2, h3, h4, h5, h6")) el.id = `help-${helpSlug(el.textContent, seen)}`;
+  for (const a of text.querySelectorAll("a[href]")) {
+    const link = helpLink(a.getAttribute("href"), topic);
+    a.setAttribute("href", link.href);
+    if (link.external) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+  }
+  for (const img of text.querySelectorAll("img[src]")) img.setAttribute("src", helpAsset(img.getAttribute("src")));
+  fillIcons(text);
+  fillDiagrams(text);
+  const target = heading && text.querySelector(`#${CSS.escape(`help-${heading}`)}`);
+  if (target) target.scrollIntoView({ block: "start" });
+  else $("#main").scrollTop = 0;
 }
 
 // ================================================================
@@ -5322,15 +6067,20 @@ function renderLocalNote() {
     h("button", { class: "btn small", onclick: async () => { await upload(); reloadFromGitHub(); } }, icon("reload"), "Try again"));
   }
   const browser = r.local === "browser";
+  // On a phone the button is its icon alone (phone.css), so the words keep the room; its name stays for screen readers.
+  const download = h("button", { class: "btn small local-download", "aria-label": "Download a copy", title: "Download a copy", onclick: () => downloadCopy(r) },
+    icon("download"), h("span", { class: "label" }, "Download a copy"));
   if (DOWNLOAD) {
     return fill(el, h("span", {}, icon("device"), h("span", {}, h("b", {}, "Trying it out:"),
       " these are example notes. Your changes stay in this browser and never go to GitHub. To keep your own notes, ",
       h("a", { href: SETUP_URL, target: "_blank", rel: "noopener noreferrer" }, "set it up with GitHub"), ".")),
-    browser ? h("button", { class: "btn small", onclick: () => downloadCopy(r) }, icon("download"), "Download a copy") : null);
+    browser ? download : null);
   }
-  fill(el, h("span", {}, icon("device"), h("span", {}, h("b", {}, "Only on this device:"), " not on GitHub, not on your other devices.",
-    browser ? " Kept in this browser, so it's lost if the browser's data is cleared." : "")),
-  browser ? h("button", { class: "btn small", onclick: () => downloadCopy(r) }, icon("download"), "Download a copy") : null);
+  // One short line on a computer: where the notes are, and (kept in the browser) the risk and the way to keep a copy.
+  fill(el, h("span", {}, icon("device"), browser
+    ? h("span", {}, h("b", {}, "Only in this browser:"), " not on GitHub, and lost if the browser's data is cleared.")
+    : h("span", {}, h("b", {}, "Only on this device:"), " not on GitHub, not on your other devices.")),
+  browser ? download : null);
 }
 
 const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
@@ -5508,6 +6258,11 @@ async function addLocalVault({ startWith = "empty" } = {}) {
   const examplePicker = h("select", { class: "input", "aria-label": "Example vault" },
     EXAMPLE_VAULTS.map((example) => h("option", { value: example.key }, example.label)));
   const selectedExample = () => EXAMPLE_VAULTS.find((example) => example.key === examplePicker.value);
+  // The starter's agent rules suggest the work loop; it's on unless unticked, and then its skill and rules are left out.
+  const workLoop = h("input", { type: "checkbox", name: "work-loop", checked: true });
+  const workLoopLine = h("label", { class: "check-line" }, workLoop,
+    h("span", {}, h("b", {}, "The work loop for AI agents"), h("br"),
+      h("small", { class: "muted" }, "Rules and a skill for your agent to take the tasks one after another, until you say stop. Untick to leave them out.")));
   const pickLocation = h("button", { class: "btn small", type: "button", onclick: async () => {
     const handle = await pickFolder();
     if (handle) { location = handle; sync(); }
@@ -5524,7 +6279,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
   const openedField = h("div", { class: "field" }, h("span", {}, "Folder"), h("div", { class: "pick-line" }, pickOpened, openedText),
     h("small", { class: "hint" }, "Nothing is added to it. An empty folder starts with no notes."));
   const keepField = h("div", { class: "field" }, h("span", {}, "Where it's kept"), keep);
-  const startField = h("div", { class: "field" }, h("span", {}, "Start with"), start, examplePicker, copyField);
+  const startField = h("div", { class: "field" }, h("span", {}, "Start with"), start, examplePicker, workLoopLine, copyField);
   const fine = h("p", { class: "fine" }, folderOk
     ? "The browser shows the app only the folder's name, not its whole path on the disk."
     : noFolderText("a new vault is kept in the browser. It's lost if the browser's data is cleared, so download a copy now and then (Settings, Download a copy)."));
@@ -5537,6 +6292,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
     openedField.hidden = !opening;
     startField.hidden = opening;
     examplePicker.hidden = value(start) !== "example";
+    workLoopLine.hidden = examplePicker.hidden || !hasWorkLoop(selectedExample());
     copyField.hidden = value(start) !== "copy";
     if (!opening && !named) name.value = !examplePicker.hidden ? selectedExample().name : !copyField.hidden && copy ? nameFromZip(copy.fileName) : "My notes";
     if (showCopy) {
@@ -5585,6 +6341,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
           problem.textContent = "Getting the example notes…";
           try { starter = await fetchExample(example); }
           catch (e) { problem.textContent = e.message; return false; }
+          if (hasWorkLoop(example) && !workLoop.checked) starter = { ...starter, files: withoutWorkLoop(starter.files) };
         }
         const restoring = !opening && value(start) === "copy";
         let handle = null;
@@ -5681,7 +6438,11 @@ async function ensureSidebar() {
   } catch { /* Settings shows what's wrong when access is checked */ }
 }
 
-function showSettings(adding = false, tokenOwner = "") {
+/** The Settings tab shown last, so redrawing the page after a change stays on it. */
+let settingsTabNow = "";
+
+function showSettings(adding = false, tokenOwner = "", { tab = "", fields = false } = {}) {
+  settingsTabNow = settingsTab({ asked: tab, adding, fields, tokenOwner, last: settingsTabNow });
   closeFile();
   app.pageTitle = "Settings";
   renderHeader();
@@ -5689,7 +6450,7 @@ function showSettings(adding = false, tokenOwner = "") {
   const user = store.get("user");
 
   // ---- GitHub ----
-  const tokenInput = h("input", { class: "input", type: "password", autocomplete: "off", spellcheck: "false", placeholder: "github_pat_…", value: app.token });
+  const tokenInput = h("input", { class: "input", type: "password", autocomplete: "off", spellcheck: "false", placeholder: "github_pat_…", "aria-label": "Main token", value: app.token });
   const reveal = h("button", { class: "icon-btn", title: "Show the token", "aria-label": "Show the token", onclick: () => {
     tokenInput.type = tokenInput.type === "password" ? "text" : "password";
   } }, icon("eye"));
@@ -5697,30 +6458,37 @@ function showSettings(adding = false, tokenOwner = "") {
   const checkAccess = async () => {
     fill(out, h("li", {}, icon("spinner"), "Checking…"));
     const items = [];
-    try {
+    if (!app.token) items.push(h("li", {}, "Main token: none saved"));
+    else try {
       const u = await gh.user();
-      items.push(h("li", { class: "ok" }, icon("success"), `The token works for ${u.login}`));
+      items.push(h("li", { class: "ok" }, icon("success"), `Main token: works for ${u.login}`));
     } catch (e) {
-      items.push(h("li", { class: "bad" }, icon("failure"), e.message));
+      items.push(h("li", { class: "bad" }, icon("failure"), `Main token: ${e.message}`));
     }
     for (const [owner, t] of Object.entries(ownerTokens())) {
       try {
         const u = await new GitHub(t.token).user();
-        items.push(h("li", { class: "ok" }, icon("success"), `The token for ${owner} works for ${u.login}`));
+        items.push(h("li", { class: "ok" }, icon("success"), `Saved token for ${owner}: works for ${u.login}`));
       } catch (e) {
-        items.push(h("li", { class: "bad" }, icon("failure"), `The token for ${owner}: ${e.message}`));
+        items.push(h("li", { class: "bad" }, icon("failure"), h("span", {}, `Saved token for ${owner}: ${e.message}`, h("br"),
+          h("button", { class: "btn", type: "button", "aria-label": `Update token for ${owner}`, onclick: () => showSettings(false, owner) }, "Update token"))));
       }
     }
     for (const r of app.repos) {
+      if (isLocal(r)) {
+        items.push(h("li", { class: "ok" }, icon("success"), `${r.label}: on this device; no GitHub token used`));
+        continue;
+      }
+      const source = ownerTokens()[String(r.owner).toLowerCase()]?.token ? `saved token for ${r.owner}` : "main token";
       try {
         const info = await gh.repo(r);
         await gh.branch(r);
         const canWrite = info.permissions ? info.permissions.push : true;
         items.push(h("li", { class: canWrite ? "ok" : "bad" }, icon(canWrite ? "success" : "failure"),
-          `${r.label} (${r.owner}/${r.repo}, ${r.branch}): ${canWrite ? "can read and save" : "read only, so saving will fail"}`));
+          `${r.label} (${r.owner}/${r.repo}, ${r.branch}; ${source}): ${canWrite ? "can read and save" : "read only, so saving will fail"}`));
       } catch (e) {
         items.push(h("li", { class: "bad" }, icon("failure"),
-          `${r.label} (${r.owner}/${r.repo}, ${r.branch}): ${e.status === 404 ? "not found, or the token can't see it" : e.message}`));
+          `${r.label} (${r.owner}/${r.repo}, ${r.branch}; ${source}): ${e.status === 404 ? "not found, or the token can't see it" : e.message}`));
       }
     }
     fill(out, ...items);
@@ -5734,6 +6502,9 @@ function showSettings(adding = false, tokenOwner = "") {
         if (!t) return tokenInput.focus();
         if (await connect(t, out)) { toast("Token saved on this device", "ok"); showSettings(); }
       } }, "Save token")),
+    h("p", { class: "fine" }, Object.keys(ownerTokens()).length
+      ? `Saved owner tokens remain in use for: ${Object.keys(ownerTokens()).join(", ")}. Saving the main token keeps them. Update an owner token below if its check fails.`
+      : "The main token opens repos without a saved owner token."),
     h("div", { class: "card-actions" },
       h("button", { class: "btn", onclick: checkAccess }, icon("success"), "Check access"),
       h("button", { class: "btn danger", onclick: async () => {
@@ -5993,16 +6764,64 @@ function showSettings(adding = false, tokenOwner = "") {
     h("p", {}, "This is the download to try it out: it works with no account, no token and no internet, and never talks to GitHub. Notes kept here stay in this browser."),
     h("p", {}, "To keep your notes on GitHub and use them on every device, ", h("a", { href: SETUP_URL, target: "_blank", rel: "noopener noreferrer" }, "set it up with GitHub"),
       ". For a team, an organization or a developer, we recommend that.")) : null;
-  showMain(h("div", { class: "page" },
+  const look = h("section", { class: "card" },
+    h("h2", {}, icon("read"), "Look"),
+    h("p", {}, "How notes look on this device. Kept on this device only; the notes don't change."),
+    noteWidthSettings(),
+    lineLengthSettings(),
+    alignSettings(),
+    fontSettings(),
+    codeColourSettings(),
+    artSettings());
+  const about = h("section", { class: "card" },
+    h("h2", {}, "Support Commonplace.md"),
+    h("a", { class: "btn", href: "https://ko-fi.com/jansnieg", target: "_blank", rel: "noopener noreferrer" }, "Support on Ko-fi"));
+  const panels = { vaults: [repos], look: [look], github: DOWNLOAD ? [downloadCard] : [github, ownersCard], device: [device], about: [about] };
+  showMain(h("div", { class: "page settings-page" },
     h("div", { class: "page-head" },
       h("button", { class: "icon-btn", title: "Back to the notes", "aria-label": "Back to the notes", onclick: goBack }, icon("back")),
       h("h1", {}, "Settings")),
-    DOWNLOAD ? downloadCard : [github, ownersCard], repos, device,
-    h("section", { class: "card" },
-      h("h2", {}, "Support Commonplace.md"),
-      h("a", { class: "btn", href: "https://ko-fi.com/jansnieg", target: "_blank", rel: "noopener noreferrer" }, "Support on Ko-fi"))));
+    settingsTabs(panels)));
   // #/settings?token=<owner> opens straight to adding a token for that owner.
   if (tokenOwner) { ownersCard.scrollIntoView({ block: "start" }); ownerTokenInput.focus(); }
+}
+
+/**
+ * Settings' tab row and its panels: one panel shows at a time. The tabs follow the usual pattern for tabs: Tab
+ * reaches the chosen one, Left and Right (Home, End) move between them and show the one moved to.
+ */
+function settingsTabs(panels) {
+  const tabs = new Map(), shown = new Map();
+  const choose = (id, focus = false) => {
+    settingsTabNow = id;
+    for (const [key, tab] of tabs) {
+      const on = key === id;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      tab.classList.toggle("on", on);
+      shown.get(key).hidden = !on;
+    }
+    if (focus) tabs.get(id).focus();
+    tabs.get(id).scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  };
+  const row = h("div", { class: "settings-tabs", role: "tablist", "aria-label": "Settings" });
+  for (const t of SETTINGS_TABS) {
+    const tab = h("button", {
+      type: "button", role: "tab", id: `settings-tab-${t.id}`, class: "settings-tab", "aria-controls": `settings-panel-${t.id}`,
+      onclick: () => choose(t.id),
+      onkeydown: (e) => {
+        const next = tabForKey(t.id, e.key);
+        if (!next) return;
+        e.preventDefault();
+        choose(next, true);
+      },
+    }, icon(t.icon), h("span", {}, t.label));
+    tabs.set(t.id, tab);
+    row.append(tab);
+    shown.set(t.id, h("div", { class: "settings-panel", role: "tabpanel", id: `settings-panel-${t.id}`, "aria-labelledby": tab.id, tabindex: "-1" }, panels[t.id]));
+  }
+  choose(settingsTabNow);
+  return [row, ...shown.values()];
 }
 
 // ================================================================
@@ -6177,6 +6996,10 @@ function sideLayout() {
 }
 
 function start() {
+  applyFonts();
+  applyNoteWidth();
+  applyLineLength();
+  applyCodeColours();
   fillIcons(document.body);
   renderWho();
   renderRepoPicker();
@@ -6193,6 +7016,7 @@ function start() {
     if (repo) location.hash = hrefFor(repo);
   });
   $("#back-btn").addEventListener("click", goBack);
+  $("#forward-btn").addEventListener("click", () => { if (navDepth < navTop) history.forward(); });
   $("#up-btn").addEventListener("click", () => {
     const up = parentPath(app.file);
     if (up) location.hash = hrefFor(app.file.repo, up);
@@ -6203,6 +7027,7 @@ function start() {
     if (i >= 0) setMode(i ? "edit" : "read");
   });
   $("#save-btn").addEventListener("click", save);
+  setupFormattingTools();
   $("#insert-btn").addEventListener("click", () => { if (app.file) openInsertMenu(app.file); });
   const imageInput = $("#image-input");
   imageInput.accept = `${IMAGE_ACCEPT},${MEDIA_ACCEPT}`;
@@ -6225,29 +7050,25 @@ function start() {
   versionBtn.title = DEV_BUILD ? "The released version: reviewed and steady" : "The newest work, before it's released: things may break";
   versionBtn.addEventListener("click", () => { closeMenu(); switchVersion(!DEV_BUILD); });
   versionBtn.hidden = DOWNLOAD;
-  $("#export-pdf-btn").addEventListener("click", async () => {
-    closeMenu();
-    const f = app.file;
-    if (f?.kind !== "md" || !f.dom?.preview) return;
-    const button = $("#export-pdf-btn");
-    button.disabled = true;
-    try {
-      // Flush the current editor into the preview; no save or remote write is needed.
-      renderPreview();
-      await printNote({ preview: f.dom.preview, title: shownName(f.path), isCurrent: () => app.file === f, drawDiagram: src => diagramSvg(src, "default") });
-    } catch (error) { toast(error.message, "error"); }
-    finally { button.disabled = false; }
-  });
+  $("#export-note-btn").addEventListener("click", () => { closeMenu(); exportNote(); });
   addEventListener("beforeprint", () => {
     const f = app.file;
-    if (!document.getElementById("print-note") && f?.kind === "md" && f.dom?.preview) createPrintView(f.dom.preview, shownName(f.path));
+    if (document.getElementById("print-note") || f?.kind !== "md" || !f.dom?.preview) return;
+    createPrintView(f.dom.preview, shownName(f.path));
+    // A print shows the note as it is, not slid or padded to follow the editor.
+    const copy = document.getElementById("print-note");
+    clearPads(copy);
+    delete copy.dataset.slide;
+    copy.style.removeProperty("--slide");
   });
   addEventListener("afterprint", clearPrintView);
   $("#side-new").addEventListener("click", () => { closeSideOnPhone(); newNote(); });
   $("#side-find").addEventListener("click", () => { closeSideOnPhone(); location.hash = findHref(app.repo?.id); });
+  $("#side-backlog").addEventListener("click", () => { closeSideOnPhone(); location.hash = backlogHref(app.repo?.id); });
   $("#reload-btn").addEventListener("click", reloadFromGitHub);
   $("#nudge-reload").addEventListener("click", reloadFromGitHub);
   $("#settings-btn").addEventListener("click", () => { closeMenu(); location.hash = "#/settings"; });
+  $("#help-btn").addEventListener("click", () => { location.hash = helpHref(); });
   $("#side-settings").addEventListener("click", () => { location.hash = "#/settings"; });
   $("#filter").addEventListener("input", debounce(renderTree, 120));
   // Wide tables are fitted again when the window changes size (a ResizeObserver on the page does it too, where it runs).
@@ -6309,4 +7130,4 @@ async function addPackedExample() {
   }
 }
 
-start();
+blockStylesLoaded.then(start);

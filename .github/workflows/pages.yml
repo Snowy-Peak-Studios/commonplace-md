@@ -36,6 +36,17 @@ jobs:
         with:
           ref: dev
           path: site/dev
+      # Each version's service worker gets its own commit as VERSION, so a deploy that changes a version gives it
+      # a new service worker and drops its old caches, and one that doesn't leaves it alone. The repo keeps
+      # "commonplace-local" (sw.js), so two changes never clash on a version number.
+      - name: Stamp the service workers' versions
+        run: |
+          for d in site site/dev; do
+            v="commonplace-$(git -C "$d" rev-parse --short=12 HEAD)"
+            sed -i -E "s/^const VERSION = \"[^\"]*\";$/const VERSION = \"$v\";/" "$d/sw.js"
+            grep -qx "const VERSION = \"$v\";" "$d/sw.js" || { echo "$d/sw.js has no VERSION line to stamp"; exit 1; }
+            echo "$d/sw.js: $v"
+          done
       # The code graph for agents and people: graphify reads the code alone (code-only, no AI model, no key) and
       # writes graph.json and the clickable graph.html into graphify-out/, served at dev/graphify-out/graph.html
       # (and at the site's own graphify-out/ once main has a .graphifyignore). A failure here never stops a deploy.

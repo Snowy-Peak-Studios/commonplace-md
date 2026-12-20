@@ -2,7 +2,19 @@
 
 [README](../README.md) · [Getting started](getting-started.md) · [Block reference](blocks.md)
 
-Each repo in **Settings › Notes repos** has these fields. Paths are inside the repo's **Folder** (or the whole repo when it's empty). The second column is the same setting's name in an invite link.
+Settings is in five tabs, one shown at a time:
+
+| Tab | What's in it |
+| --- | --- |
+| **Vaults** | The notes repos and the vaults on this device: add one, look for vaults, each repo's fields, Task fields, sharing |
+| **Look** | How notes look on this device: [note width](#note-width), [line length](#line-length), [Edit and Read side by side](#edit-and-read-side-by-side), [fonts](#fonts), [code colours](#code-colours), [art](#art) |
+| **GitHub** | This device's token, and tokens for other owners |
+| **This device** | The inbox overview, saves waiting to upload, the copies of the vaults, unsaved drafts, the app version |
+| **About** | Support Commonplace.md |
+
+Pick a tab with a click or a tap, or with the keyboard: **Tab** reaches the chosen one, **←** and **→** move between them, **Home** and **End** go to the first and last. On a phone the row of tabs scrolls sideways. An address can open a tab: `#/settings?tab=look` (or `vaults`, `github`, `device`, `about`). After a change that redraws the page, Settings stays on the same tab.
+
+Each repo in **Settings › Vaults › Notes repos** has these fields. Paths are inside the repo's **Folder** (or the whole repo when it's empty). The second column is the same setting's name in an invite link.
 
 | Field | In a link | What it does | Example |
 |---|---|---|---|
@@ -23,6 +35,71 @@ A local vault has only Name shown and the fields from Start page down: it has no
 
 Settings live in this browser's storage, so each device has its own. An invite link copies them to another device, and so does a repo's `.commonplace.json` (see [Sharing](collaboration.md#sharing)).
 
+### Note width
+
+**Settings › Look › Note width** sets how wide a note is on a computer:
+
+- **Whole width** (the default) uses all the room beside the file list, in Read and in Edit, for notes, text files and base files.
+- **Middle column** keeps a note in a column in the middle, with shorter lines (760 px; text files 900 px, base files 1400 px, Edit with the preview beside it 1500 px).
+- **Custom** keeps a note in a column in the middle as wide as you like: move the slider, from 480 px to all the room there is, and the note follows at once. Text files are 140 px wider than a note. In Edit mode with the preview beside the editor, the page holds two columns of that width (less 20 px). Base files stay at least 1400 px wide, as in the middle column, and wider if you set a wider column. **Back to whole width** returns to the default.
+
+On a computer you can also drag the right edge of a note or a text file: point at the edge and a thin line shows; drag it out or in, and the column grows or shrinks on both sides. That sets **Custom** to the new width. The edge also takes the keyboard: Tab to it, then the left and right arrows make it narrower or wider (hold Shift for bigger steps), and Home returns to the whole width. A double-click on the edge returns to the whole width too.
+
+CSV files and wide tables in a note keep the room they have today, whatever the width. On a phone a note always uses the whole width, and there's no edge to drag. The choice is kept in this browser's storage, so each device has its own.
+
+### Line length
+
+**Settings › Look › Line length** sets how many characters a line of a note's text may have in Read mode, so your eyes find the start of the next line easily. It's 68 to start with; about 60 to 75 is comfortable. Move the slider (45 to 120) and the note follows at once; **Usual (68)** puts it back, and **No limit** lets the text use the whole width. It limits a note's own text: paragraphs, lists, quotes, callouts and headings, also in a task's sections. Tables, boards and other blocks, bases, diagrams, pictures and code keep the whole width, and the text stays where it starts. Edit mode isn't changed. On a phone the screen is already narrower than the limit. It works with any **Note width**. The choice is kept in this browser's storage, so each device has its own.
+
+### Edit and Read side by side
+
+Switching between Read and Edit keeps the same part of the note at the top, on every screen, so you don't lose your place. In Edit mode on a wide screen, the reading view shows beside the editor; **Settings › Look › Edit and Read side by side** sets how it follows the editor:
+
+- **Scroll together** (the default): as you scroll, the reading view slides so the part beside the top line of the editor is level with it. Lower down the two can drift apart a little, where a block is taller in one view than in the other. At the top of the note both start together.
+- **Match lines**: each block of the reading view starts level with its line in the editor. Where the reading view is taller (a callout, a picture), the editor leaves space above the next line, so both stay in step all the way down.
+
+Headings line up by their own line, and a long line that wraps lines up by its first row. A code block lines up by its opening line. On a phone, or a narrow window, only one view shows at a time, so only the switch keeps your place. The space is only on the screen: the note doesn't change, and printing shows it as it is. The choice is kept in this browser's storage, so each device has its own.
+
+### Fonts
+
+**Settings › Look › Fonts** sets the font a note is read in (**Reading**) and the font it's edited in (**Editing**), each on its own. Both start as the app's default.
+
+| Choice | What it uses |
+|---|---|
+| App default | Inter, else the system's own font |
+| System | The system's own font (Segoe UI, San Francisco, Roboto, …) |
+| Serif | Charter, Iowan Old Style, Palatino, Georgia or another serif font |
+| Easy to read | Atkinson Hyperlegible if it's installed, else Verdana or Tahoma |
+| Monospace | Cascadia Code, SF Mono, Menlo, Consolas or another fixed-width font |
+| A font on this device… | Any font installed on the device, typed by its name (common ones are offered as you type). The app's default stays behind it, so a font that's missing, or missing letters, falls back safely. Settings says whether the font was found. |
+
+The choice is kept in this browser's storage, so each device has its own, and it's not in invite links or .commonplace.json. It changes only how notes look on this device: the note's text is never changed. The rest of the app (the file list, the bars, Settings) keeps its own font.
+
+### Code colours
+
+**Settings › Look › Code colours** sets the colours code is shown in: code blocks in a note's reading view, and code files (`.js`, `.py`, `.json` and other text files with colours) in the editor. Pick one from the list, by mouse, touch or keyboard; the page changes at once, and a sample under the list shows the colours.
+
+| Choice | What it looks like |
+|---|---|
+| The app's own (the default) | The app's own colours, light or dark with the page |
+| Monokai, Dracula, One Dark, GitHub Dark, Solarized Dark | A dark code box with that scheme's colours, on a light page too |
+| Solarized Light, GitHub Light | A light code box with that scheme's colours, on a dark page too |
+
+Each scheme brings its own background, so its colours always read well. A few of a scheme's colours are a little lighter or darker than in a code editor, so that all of them stand out from the background enough (at least 4.5:1). A note's reading view shows the code in the scheme's background and text colour; the editor colours each part of a code file (keywords, text in quotes, numbers, comments and names). A printed note or a PDF keeps the app's own light code colours. The choice is kept in this browser's storage, so each device has its own; the notes don't change.
+
+### Art
+
+**Settings › Look › Art** chooses which of the app's own pictures show:
+
+| Choice | Show (the default) | Other choice |
+|---|---|---|
+| **Night strip under the file list** | **Show**: the night sky at the foot of the file list | **Hide**: no picture there |
+| **While a note loads** | **The cabin**: the small cabin with smoke from its chimney | **Plain**: only the word *Loading…* |
+
+The page changes at once, in light and dark, on a computer and a phone. With nothing chosen, both show. If your device asks for less motion, the cabin's smoke stays still.
+
+Each person keeps their own: the choice is kept in this browser's storage for the GitHub account this device is signed in with, so two people who sign in with their own tokens in one browser each see their own art. With no token (only vaults on this device), it's kept for this device. The notes don't change.
+
 
 ### Task fields
 
@@ -41,7 +118,7 @@ A task is a note in the tasks folder (`Tasks/` unless you change it), and its fi
     "tasks": {
       "folder": "Tasks",
       "fields": {
-        "status": { "on": true, "values": ["To Do", "In Progress", "Waiting", "Done"] },
+        "status": { "on": true, "values": ["To Do", "In Progress", "Paused", "Done"] },
         "part_of": { "on": true },
         "sprint": { "on": true, "folder": "Sprints", "length_days": 14 },
         "estimate": { "on": true, "unit": "points" },
@@ -52,9 +129,9 @@ A task is a note in the tasks folder (`Tasks/` unless you change it), and its fi
   }
   ```
 
-**On a task's page**, the fields that are on show as pickers and boxes above its other properties (a list for choices, a date picker, a number, a page name for parent task, sprint and links). A change is saved at once: one line in one commit. If the note has unsaved edits, the field changes with them and **Save** keeps both. A new note in the tasks folder starts with every field that's on, once a setup is saved.
+**On a task's page**, the title comes first, then the fields that are on, as pickers and boxes (a list for choices, a date picker, a number, a page name for parent task, sprint and links), then the AI time estimate as one small line, then its other properties, folded until you open them. A change is saved at once: one line in one commit. If the note has unsaved edits, the field changes with them and **Save** keeps both. A new note in the tasks folder starts with every field that's on, once a setup is saved.
 
-**AI work history:** reserve `work_time` for AI-only whole minutes. An `ai-work-time` fenced block with `group: area-type` draws average minutes by area and type (`area` or `type` also work), sample counts and observed ranges. Only completed tasks in the current vault count; cancelled tasks, epics and invalid values are excluded. On unfinished tasks a read-only **AI time estimate** beside the fields uses the same area and type, labels one sample provisional and leaves the manual estimate unchanged. No AI call, no measurement of people. See [Set up tasks](../example-vault/Set%20up%20tasks.md#ai-work-history).
+**AI work history:** reserve `work_time` for AI-only whole minutes. An `ai-work-time` fenced block with `group: area-type` draws average minutes by area and type (`area` or `type` also work), sample counts and observed ranges. Only completed tasks in the current vault count; cancelled tasks, epics and invalid values are excluded. On unfinished tasks a read-only **AI time estimate** under the fields uses the same area and type, labels one sample provisional and leaves the manual estimate unchanged. No AI call, no measurement of people. See [Set up tasks](../example-vault/Set%20up%20tasks.md#ai-work-history).
 
 **A link to the setup:** any note can link to `#/settings?fields`, which opens Task fields for the repo you're in, e.g. `[Set up task fields](#/settings?fields)`. The example vault's [Set up tasks](../example-vault/Set%20up%20tasks.md) page does, and its Task Board links to it.
 
@@ -93,6 +170,7 @@ A GitHub Action fills them in by itself. After each push, it adds every commit w
 2. To fill in the tasks you already have, run `python .github/task_commits.py --all` once at the repo's root, then commit.
 
 - It adds its own commit after each push that has a task's ID, so pull before your next push.
+- Pushes close together are fine: when a newer push changed the same task, it starts again from the newest commit, so every commit is recorded once. An older copy of the file can fail then; copy it again to get this.
 - Commits made from the app (a save, a claim, a field change) are left out, and so is a push made only of them: those cost no Actions minutes.
 - It sees the repo it runs in. Commits in other repos can still go in by hand, as a line like the ones above or a bare commit address.
 

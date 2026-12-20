@@ -1,9 +1,9 @@
 """Adds commits to the tasks they were made for.
 
 A commit is for a task when its message starts with the task's ID: `T-12: ...`, or `T-11, T-12: ...` for
-several tasks. Each such commit is added to the task's `commits` property as one line,
-`"[abc1234](https://github.com/owner/repo/commit/<sha>) T-12: the first line of the message"`, oldest
-first. Commonplace.md shows them on the task's page. Commits made from the app itself (their message ends
+several tasks. A note with a `task-history` block gets a dated Markdown commit link there, using
+the commit timestamp. Older notes keep their `commits` property list. Existing records are preserved,
+and the same commit link is never added twice. Commonplace.md shows them on the task's page. Commits made from the app itself (their message ends
 with "from Commonplace.md": claims, field changes) are left out.
 
     python task_commits.py --event "$GITHUB_EVENT_PATH"   # the commits of one push (the GitHub Action)
@@ -15,6 +15,7 @@ an `id` property. Files are written UTF-8 with LF line endings. No packages need
 """
 
 import argparse
+from datetime import datetime
 import json
 import os
 import re
@@ -36,12 +37,12 @@ def task_ids(message):
 
 
 def entry(repo, sha, message):
-    """A commit as one line of the `commits` list (a quoted YAML string)."""
+    """A commit link, quoted for a legacy YAML list; also decoded for the history block."""
     title = (message or "").split("\n", 1)[0].strip()
     if len(title) > TITLE_MAX:
         title = title[: TITLE_MAX - 1].rstrip() + "…"
     text = f"[{sha[:7]}](https://github.com/{repo}/commit/{sha}) {title}"
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return json.dumps(text, ensure_ascii=False)
 
 
 def front_matter(lines):
@@ -49,26 +50,75 @@ def front_matter(lines):
     if not lines or lines[0].strip() != "---":
         return None
     for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
+        if lines[i].rstrip(" \t\r") == "---":
             return i
     return None
 
 
+def history_block(lines, start):
+    """The first standalone task-history fence; fenced examples do not count."""
+    fence = None
+    opening = None
+    lang = ""
+    for i in range(start, len(lines)):
+        match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", lines[i])
+        if not match:
+            continue
+        marker, tail = match.groups()
+        if fence is None:
+            if marker[0] == "`" and "`" in tail:
+                continue
+            fence, opening = marker, i
+            lang = tail.strip().split()[0].lower() if tail.strip() else ""
+        elif marker[0] == fence[0] and len(marker) >= len(fence) and not tail.strip():
+            if lang == "task-history":
+                content = "\n".join(lines[opening + 1:i]).strip()
+                ref = re.fullmatch(r"task[ \t]*:[ \t]*([^\r\n]+)", content, re.I)
+                if not ref or not re.sub(r"""^["']|["']$""", "", ref[1].strip()).strip():
+                    return opening, i
+            fence = None
+    if fence is not None:
+        raise ValueError("An unclosed fence needs review before recording commits.")
+    return None
+
+
+COMMIT_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/commit/[0-9a-f]{7,40}(?![0-9a-f])", re.I)
+
+
 def add_commits(text, entries):
-    """The note's text with `entries` added to its `commits` list (those already there are skipped)."""
-    entries = [e for e in entries if e.split(")", 1)[0].rsplit("/", 1)[-1] not in text]
-    if not entries:
+    """Append dated links to task-history, or keep the legacy YAML list on old notes.
+
+    Entries are quoted Markdown strings, optionally paired with their ISO commit timestamp.
+    Only an existing commit URL counts as recorded; a SHA mentioned in prose does not.
+    """
+    known = {url.lower() for url in COMMIT_URL.findall(text)}
+    pending = []
+    for item in entries:
+        encoded, stamp = item if isinstance(item, tuple) else (item, "")
+        plain = json.loads(encoded)
+        link = COMMIT_URL.search(plain)
+        if link is None:
+            raise ValueError("A commit entry must contain a GitHub commit link.")
+        identity = link.group(0).lower()
+        if identity not in known:
+            known.add(identity)
+            pending.append((encoded, plain, stamp))
+    if not pending:
         return text
     lines = text.split("\n")
     end = front_matter(lines)
     if end is None:
         return text
-    items = [f"  - {e}" for e in entries]
+    history = history_block(lines, end + 1)
+    if history:
+        items = [f"- {stamp}: {plain}" if stamp else f"- {plain}" for _, plain, stamp in pending]
+        lines[history[1]:history[1]] = items
+        return "\n".join(lines)
+    items = [f"  - {encoded}" for encoded, _, _ in pending]
     key = next((i for i in range(1, end) if re.match(r"^commits\s*:", lines[i])), None)
     if key is not None:
         rest = lines[key].split(":", 1)[1].strip()
         if rest and rest not in ('""', "''", "[]"):
-            # A value on the key's own line: keep it as the list's first item.
             items.insert(0, f"  - {rest}")
             lines[key] = "commits:"
             lines[key + 1:key + 1] = items
@@ -79,8 +129,6 @@ def add_commits(text, entries):
             last += 1
         lines[last + 1:last + 1] = items
         return "\n".join(lines)
-    # A new list goes after `type` (else before `work_time`, else at the end): lines that rarely change, so a
-    # person's or an agent's own edit of the task (status, assignee, work time) doesn't clash with it in git.
     after = next((i for i in range(1, end) if re.match(r"^type\s*:", lines[i])), None)
     at = after + 1 if after is not None else next((i for i in range(1, end) if re.match(r"^work_time\s*:", lines[i])), end)
     lines[at:at] = ["commits:"] + items
@@ -111,18 +159,31 @@ def find_tasks(folder):
     return found
 
 
+def commit_timestamp(sha, supplied=""):
+    """Use the push's commit date, falling back to the checked-out Git object, never wall time."""
+    stamp = supplied
+    if not stamp:
+        stamp = subprocess.run(["git", "show", "-s", "--format=%cI", sha], capture_output=True,
+                               text=True, check=True).stdout.strip()
+    parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise ValueError("A commit timestamp must include its time zone.")
+    return parsed.isoformat().replace("+00:00", "Z")
+
+
 def push_commits(event_path):
     event = json.loads(Path(event_path).read_text(encoding="utf-8"))
-    return [(c["id"], c.get("message", "")) for c in event.get("commits", [])]
+    return [(c["id"], c.get("message", ""), commit_timestamp(c["id"], c.get("timestamp", "")))
+            for c in event.get("commits", [])]
 
 
 def all_commits():
-    out = subprocess.run(["git", "log", "--reverse", "--format=%H%x00%B%x01"], capture_output=True, check=True).stdout
+    out = subprocess.run(["git", "log", "--reverse", "--format=%H%x00%cI%x00%B%x01"], capture_output=True, check=True).stdout
     commits = []
     for chunk in out.decode("utf-8", "replace").split("\x01"):
         if "\x00" in chunk:
-            sha, message = chunk.strip("\n").split("\x00", 1)
-            commits.append((sha.strip(), message.strip()))
+            sha, stamp, message = chunk.strip("\n").split("\x00", 2)
+            commits.append((sha.strip(), message.strip(), commit_timestamp(sha.strip(), stamp.strip())))
     return commits
 
 
@@ -150,12 +211,12 @@ def main():
     commits = push_commits(args.event) if args.event else all_commits()
 
     wanted = {}
-    for sha, message in commits:
+    for sha, message, stamp in commits:
         if message.split("\n", 1)[0].rstrip().endswith(APP_SUFFIX):
             continue
         for task_id in task_ids(message):
             if task_id in tasks:
-                wanted.setdefault(tasks[task_id], []).append(entry(repo, sha, message))
+                wanted.setdefault(tasks[task_id], []).append((entry(repo, sha, message), stamp))
 
     changed = []
     for path, entries in wanted.items():

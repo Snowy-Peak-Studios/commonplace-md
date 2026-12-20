@@ -1,18 +1,21 @@
 // Builds the download: the app as a folder that runs from the disk, with no server, no token and no internet,
 // and that folder as a zip. Chrome and Edge refuse module scripts and fetches from a file:// page, so the app
-// becomes one plain script (esbuild, from tools/vendor) and the example notes another (vault-data.js).
+// becomes one plain script (esbuild, from tools/vendor) and the example notes and the help's guides another
+// (vault-data.js).
 //
 //   cd tools/vendor && npm ci && cd ../..
 //   node tools/download/build.mjs [version] [out folder]
 //
 // Writes <out>/commonplace-md/ and <out>/commonplace-md-<version>.zip (default: dist/ in the repo's root).
 
-import { readFile, writeFile, mkdir, rm, readdir, copyFile } from "node:fs/promises";
+import { readFile, writeFile, mkdir, rm, readdir, copyFile, cp } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { downloadIndex, packedScript, readMe } from "./pack.mjs";
 import { EXAMPLE_VAULTS, zipFiles } from "../../src/local.js";
+import { BLOCK_STYLESHEETS } from "../../src/blocks/index.js";
+import { HELP_TOPICS, helpFile, helpImages } from "../../src/help.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const version = process.argv[2] || "dev";
@@ -43,16 +46,21 @@ for (const example of EXAMPLE_VAULTS) {
     files.push({ path: at, bytes: await readFile(join(root, at)) });
   }
 }
+// The help: its guides go in the same packed script, and their pictures beside it.
+for (const { name } of HELP_TOPICS) files.push({ path: helpFile(name), bytes: await readFile(join(root, helpFile(name))) });
 await writeFile(join(out, "vault-data.js"), packedScript(files));
 
 // The page and what it loads as it is.
 await writeFile(join(out, "index.html"), downloadIndex(await readFile(join(root, "index.html"), "utf8")));
-for (const file of ["src/styles.css", "src/print.css", "vendor/mermaid.min.js", "LICENSE"]) {
+const sharedStyles = (await readdir(join(root, "src/styles"))).map((f) => `src/styles/${f}`);
+const fonts = (await readdir(join(root, "vendor/fonts"))).map((f) => `vendor/fonts/${f}`);
+const helpPictures = [];
+for (const { name } of HELP_TOPICS) helpPictures.push(...helpImages(await readFile(join(root, helpFile(name)), "utf8")));
+for (const file of [...sharedStyles, ...BLOCK_STYLESHEETS, "src/print.css", "vendor/mermaid.min.js", ...fonts, ...new Set(helpPictures), "LICENSE"]) {
   await mkdir(dirname(join(out, file)), { recursive: true });
   await copyFile(join(root, file), join(out, file));
 }
-await mkdir(join(out, "icons"), { recursive: true });
-for (const icon of await readdir(join(root, "icons"))) await copyFile(join(root, "icons", icon), join(out, "icons", icon));
+await cp(join(root, "icons"), join(out, "icons"), { recursive: true });
 await writeFile(join(out, "READ ME.txt"), readMe(version));
 
 // The zip: one folder, commonplace-md/, so unzipping doesn't scatter files.

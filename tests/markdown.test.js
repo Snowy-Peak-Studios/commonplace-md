@@ -301,3 +301,12 @@ test("a ```rating block is an app block the app fills with the note's stars; a n
 test("a ```local-only-links block is a box the app fills", () => {
   assert.match(render("```local-only-links\n```\n"), /<div class="local-only-block"><pre><code>local-only-links<\/code><\/pre><\/div>/);
 });
+
+test("task IDs in a task's sections are marked for links; elsewhere, in code and in links they stay text", () => {
+  const note = "Plain C-7 here.\n\n```description\nSee C-12, T-3 and (C-1234). Not UTF-8x, C-12a, a-C-4, #C-5 or `C-6`; [C-8](https://x.test).\n```\n\n```comments\n- **alice** · 2026-12-09 10:00 UTC\n\n    Done after C-9.\n```\n";
+  const html = render(note);
+  const ids = [...html.matchAll(/<span class="task-ref" data-task-id="([^"]+)">([^<]+)<\/span>/g)].map((m) => (assert.equal(m[1], m[2]), m[1]));
+  assert.deepEqual(ids, ["C-12", "T-3", "C-1234", "C-9"]);
+  assert.match(html, /<p>Plain C-7 here\.<\/p>/);
+  assert.match(html, /<code>C-6<\/code>/);
+});

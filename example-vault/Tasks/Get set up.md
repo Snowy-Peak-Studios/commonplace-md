@@ -20,6 +20,14 @@ priority: Medium
 ```relations
 ```
 
+```task-history
+```
+
+Optional future issue link: leave this empty until you have an issue to link. No issue details load automatically.
+
+```github-issue
+```
+
 ```commits
 ```
 

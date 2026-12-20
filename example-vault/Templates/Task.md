@@ -27,8 +27,5 @@ priority: Medium
 ```comments
 ```
 
-```commits
-```
-
-```work-history
+```task-history
 ```

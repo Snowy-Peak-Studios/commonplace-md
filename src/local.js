@@ -661,17 +661,19 @@ export const nameFromZip = (fileName) => String(fileName || "").replace(/\.zip$/
 
 /** The example vault's files (as in the app's example-vault/ folder), fetched from the app's own site. */
 export const EXAMPLE_FILES = [
-  ".agents/skills/public-check/SKILL.md", ".agents/skills/sort-inbox/SKILL.md", ".agents/skills/start-task/SKILL.md",
-  ".agents/skills/wrap-up-task/SKILL.md", ".claude/skills/public-check/SKILL.md", ".claude/skills/sort-inbox/SKILL.md",
-  ".claude/skills/start-task/SKILL.md", ".claude/skills/wrap-up-task/SKILL.md", "AGENTS.md", "Attachments/A short chime.mp3",
+  ".agents/skills/move-in/SKILL.md", ".agents/skills/public-check/SKILL.md", ".agents/skills/sort-inbox/SKILL.md", ".agents/skills/start-task/SKILL.md",
+  ".agents/skills/work-loop/SKILL.md", ".agents/skills/wrap-up-task/SKILL.md", ".claude/skills/move-in/SKILL.md", ".claude/skills/public-check/SKILL.md",
+  ".claude/skills/sort-inbox/SKILL.md", ".claude/skills/start-task/SKILL.md", ".claude/skills/work-loop/SKILL.md",
+  ".claude/skills/wrap-up-task/SKILL.md", "Automation/task-chat.mjs", "Automation/task-chat.yml", "AGENTS.md", "Attachments/A short chime.mp3",
   "Attachments/A test pattern.mp4", "Attachments/An example PDF.pdf",
-  "Attachments/commonplace.svg", "Bases/Sprints.base", "Bases/Tasks.base", "CLAUDE.md", "Data/Pantry.tsv",
+  "Attachments/commonplace.svg", "Bases/Sprints.base", "Bases/Tasks.base", "Boards/Backlog.md", "Boards/Delivery plan.md", "Boards/Due soon.md",
+  "Boards/Sprint burndown.md", "Boards/Sprint velocity.md", "Boards/Task Board.md", "CLAUDE.md", "Data/Pantry.tsv",
   "Data/Reading list.csv", "Data/settings.json", "Data/word_count.py", "Guide.md", "Home.md", "How To/Add a vault.md",
   "How To/Connect to GitHub.md", "How To/How To.md", "How To/Invite someone.md", "How To/Markdown and blocks.md",
-  "How To/Run sprints.md",
+  "How To/Move in from another tool.md", "How To/Run a work loop.md", "How To/Run sprints.md",
   "How To/Save, drafts and conflicts.md", "How To/Switch AI agents.md", "How To/Use it on a phone.md", "How To/Use your inbox.md",
   "How To/Work with tasks.md", "How To/Write and link notes.md", "Notes/Inbox.md", "Notes/Inboxes/Your name.md",
-  "Other kinds of files.md", "Set up tasks.md", "Sprints/Sprint 1.md", "Sprints/Sprint 2.md", "Task Board.md",
+  "Other kinds of files.md", "Set up tasks.md", "Sprints/Sprint 1.md", "Sprints/Sprint 2.md",
   "Tasks/Add a reading list.md", "Tasks/Get set up.md", "Tasks/Invite a friend.md", "Tasks/Make a note template.md",
   "Tasks/Review the example vault.md", "Tasks/Try the app on a phone.md", "Tasks/Write the welcome note.md", "Templates/Note.md", "Templates/Task.md",
 ];
@@ -689,10 +691,11 @@ export const EXAMPLE_VAULTS = [
     files: [
       ".commonplace.json",
       "AGENTS.md",
+      "Boards/Backlog.md",
+      "Boards/Task Board.md",
       "Home.md",
       "Notes/Inbox.md",
       "Notes/Run screen.md",
-      "Task Board.md",
       "Tasks/Check silent mode.md",
       "Tasks/Save an interval preset.md",
       "Tasks/Sketch the run screen.md",
@@ -704,13 +707,14 @@ export const EXAMPLE_VAULTS = [
     files: [
       ".commonplace.json",
       ".gitignore",
+      "Boards/Backlog.md",
+      "Boards/Task Board.md",
       "Home.md",
       "Notes/Inboxes/Miro Finch.md",
       "Notes/Inboxes/Neri Holt.md",
       "Notes/Inboxes/Tavi Vale.md",
       "Notes/Reminder rules.md",
       "Notes/Team Inbox.md",
-      "Task Board.md",
       "Tasks/Check the first reminder.md",
       "Tasks/Design the garden list.md",
       "Tasks/Save a care note.md",
@@ -721,6 +725,11 @@ export const EXAMPLE_VAULTS = [
     key: "large-team", label: "Large team · Signal Station", name: "Signal Station", directory: "examples/large-team",
     files: [
       ".commonplace.json",
+      "Boards/Backlog.md",
+      "Boards/Delivery plan.md",
+      "Boards/Sprint burndown.md",
+      "Boards/Sprint velocity.md",
+      "Boards/Task Board.md",
       "Home.md",
       "Notes/Demo brief.md",
       "Notes/Inboxes/Aven Moss.md",
@@ -736,7 +745,6 @@ export const EXAMPLE_VAULTS = [
       "Notes/Team Inbox.md",
       "Sprints/Demo sprint.md",
       "Sprints/Route sprint.md",
-      "Task Board.md",
       "Tasks/Connect the station route.md",
       "Tasks/Light the main route.md",
       "Tasks/Make the station playable.md",
@@ -760,6 +768,28 @@ export const EXAMPLE_VAULTS = [
     ],
   },
 ];
+
+/** The work loop's own files in a starter: its agent skill, the skill's Claude Code pointer and its how-to page. */
+export const WORK_LOOP_FILES = [".agents/skills/work-loop/SKILL.md", ".claude/skills/work-loop/SKILL.md", "How To/Run a work loop.md"];
+
+/** Whether a starter comes with the work loop, which a new vault can leave out. */
+export const hasWorkLoop = (example) => !!example?.files?.includes(WORK_LOOP_FILES[0]);
+
+/**
+ * A starter's files without the work loop, for a new vault whose person unticked it: its files are left out,
+ * AGENTS.md loses its "The work loop" part, and the list lines and table rows that name the skill or link the
+ * how-to go too. Every other file stays as it is.
+ */
+export function withoutWorkLoop(files) {
+  const names = (line) => /^\s*[-*|]/.test(line) && (line.includes("`work-loop`") || line.includes("Run%20a%20work%20loop.md"));
+  return files.filter((f) => !WORK_LOOP_FILES.includes(f.path)).map((f) => {
+    if (!f.path.endsWith(".md")) return f;
+    const text = decode(f.bytes);
+    let out = f.path === "AGENTS.md" ? text.replace(/^## The work loop\n[\s\S]*?(?=^## |(?![\s\S]))/m, "") : text;
+    out = out.split("\n").filter((line) => !names(line)).join("\n");
+    return out === text ? f : { path: f.path, bytes: encode(out) };
+  });
+}
 
 /** An empty vault's one note. */
 export function emptyVault(name, kept) {

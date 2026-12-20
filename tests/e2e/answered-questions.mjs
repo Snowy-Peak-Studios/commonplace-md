@@ -23,20 +23,27 @@ question: "${question}"
 **As** someone, **I want** something, **so that** it helps.
 \`\`\`
 
-## ❓ Question
+${answer ? `## ❓ Question
 
 *(Agent, 2026-11-20)* ${question}
 
 - **(a) One way** (my pick)
 - **(b) Another way**
 
-**Answer:**${answer ? ` ${answer}` : ''}
+**Answer:** ${answer}` : ''}
 
 \`\`\`acceptance-criteria
 - [ ] Decided with Ann
 \`\`\`
 
 \`\`\`comments
+${answer ? '' : `- **anns-agent** · 2026-11-20 09:00 UTC
+
+    **Question:** ${question}
+
+    - **(a) One way** (my pick): simpler to start.
+    - **(b) Another way**: more choices.
+`}
 \`\`\`
 `;
 const inbox = '---\nowner: Ann Example\ngithub: ann-example\nagent_mention: anns-agent\n---\n\n# Inbox\n\n```needs-attention\nshow: questions, mentions\nowner: Ann Example\nlogin: ann-example\n```\n';
@@ -71,6 +78,9 @@ try {
     const enc = (t) => new TextEncoder().encode(t);
     await new LocalSource().create(repo, { seed: [{ path: 'Inbox.md', bytes: enc(inbox) }, { path: 'Tasks/Open one.md', bytes: enc(open) }, { path: 'Tasks/Answered one.md', bytes: enc(done) }] });
     localStorage.setItem('commonplace:repos', JSON.stringify([repo]));
+    // An older app cached an inline answer for this unchanged blob. The new parser must read it afresh.
+    const { sha } = await new LocalSource().readText(repo, 'Tasks/Open one.md');
+    localStorage.setItem('commonplace:taskAnswer2:ann-example:anns-agent:answers', JSON.stringify({ [sha]: 'An old inline answer.' }));
   }, { inbox, open: task('X-001', 'Open one', 'Which way first?'), done: task('X-002', 'Answered one', 'Which colour?', 'Blue, please.') });
   await page.evaluate(() => { history.replaceState(null, '', '#/answers/Inbox.md'); });
   await page.reload({ waitUntil: 'networkidle0' });
@@ -90,8 +100,8 @@ try {
     const { addComment } = await import('./src/vault.js');
     const src = new LocalSource(), repo = JSON.parse(localStorage.getItem('commonplace:repos'))[0];
     const { text, sha } = await src.readText(repo, 'Tasks/Open one.md');
-    const lines = text.split('\n'), start = lines.indexOf('```comments');
-    await src.writeText(repo, 'Tasks/Open one.md', addComment(text, start, start + 1, '@anns-agent The first way.', 'ann-example'), sha);
+    const lines = text.split('\n'), start = lines.indexOf('```comments'), close = lines.indexOf('```', start + 1);
+    await src.writeText(repo, 'Tasks/Open one.md', addComment(text, start, close, '@anns-agent The first way.', 'ann-example'), sha);
   });
   await page.reload({ waitUntil: 'networkidle0' });
   await ready();
@@ -122,7 +132,7 @@ try {
     const { LocalSource } = await import('./src/local.js');
     const src = new LocalSource(), repo = JSON.parse(localStorage.getItem('commonplace:repos'))[0];
     const { text, sha } = await src.readText(repo, 'Tasks/Open one.md');
-    await src.writeText(repo, 'Tasks/Open one.md', text.replace(/^<!-- question-id: .* -->\n/m, ''), sha);
+    await src.writeText(repo, 'Tasks/Open one.md', text.replace(/^    <!-- question-id: .* -->\n/m, ''), sha);
   });
   await page.reload({ waitUntil: 'networkidle0' });
   await ready();
@@ -145,12 +155,19 @@ try {
   console.log('PASS a fresh comment answers the later question');
 
   await page.evaluate(() => { location.hash = '#/answers/Tasks/Open%20one.md'; });
-  await page.waitForFunction(() => document.querySelector('.note-body h1')?.textContent.includes('Open one'));
+  await page.waitForFunction(() => document.querySelector('#title .name')?.textContent === 'Open one');
   const visible = await page.$eval('.note-body', (e) => e.innerText);
   assert.match(visible, /ann-example/);
   assert.match(visible, /The second way this time/);
   assert.doesNotMatch(visible, /answer-to:|question-id:/);
+  await page.setViewport({ width: 1280, height: 900 });
+  await page.$eval('section.note-section[data-section="comments"]', el => el.scrollIntoView({ block: "start" }));
   await page.screenshot({ path: `${OUT}/task-replies.png` });
+  await page.setViewport({ width: 390, height: 844 });
+  await page.evaluate(() => document.getElementById("side-close")?.click());
+  await page.waitForFunction(() => document.querySelector("#side").getBoundingClientRect().right <= 1);
+  await page.$eval('section.note-section[data-section="comments"]', el => el.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: `${OUT}/task-replies-phone.png` });
   await page.evaluate(() => { location.hash = '#/answers/Inbox.md'; });
   await ready();
   console.log('PASS the task preserves the attributed replies without showing association metadata');

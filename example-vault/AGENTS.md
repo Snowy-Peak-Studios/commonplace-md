@@ -58,8 +58,8 @@ Your person may switch agents, or start a new session, at any time. What isn't s
 
 ## Every session starts the same way
 
-1. `git pull --rebase --autostash`. People write from their phones and other devices all day. If the rebase stops on a conflict, sort it out first, keeping both sides' edits.
-2. Read the **current goals** at the top of `Task Board.md`. Weigh every task you pick and everything you propose against them, say which goal a task serves, and flag work that serves none.
+1. `git pull --rebase --autostash`, in your own folder ([Several agents at once](#several-agents-at-once)). People write from their phones and other devices all day. If the rebase stops on a conflict, sort it out first, keeping both sides' edits.
+2. Read the **current goals** at the top of `Boards/Task Board.md`. Weigh every task you pick and everything you propose against them, say which goal a task serves, and flag work that serves none.
 3. Read **your own person's inbox**, and no one else's: the note in `Notes/Inboxes/` whose `owner` is your `git config user.name` (`grep -rl "^owner: <name>$" Notes`); if there's none, the shared `Notes/Inbox.md`.
    - **New tasks:** every ` ```new-tasks ` block in the vault whose `owner:` is your person, on any page (`grep -rln '^```new-tasks' --include=*.md .`), and the items written under **New tasks** in their inbox: turn each item into a task note (or add it to a task that already covers it), with `requested_by` your person. Then take the item out after its task is saved. For another vault, follow Sibling vaults and routing below before removing it. Blocks with someone else's `owner:`, or none, are not yours.
    - **Notes:** leave them as they are.
@@ -86,7 +86,7 @@ Tasks that belong here can still be committed with their source cleanup in one s
 ## Tasks
 
 - One note per task in `Tasks/`, made from `Templates/Task.md`. Each task is a user story with acceptance criteria.
-- Properties: `id`, `status` (To Do / In Progress / Testing / Waiting / Done; *Waiting* is a task your person put off with **Not now**), `assignee`, `requested_by`, `area`, `priority` (High / Medium / Low).
+- Properties: `id`, `status` (To Do / In Progress / Testing / Paused / Done; *Paused* is a task your person put aside with **Pause** or **Not now**; older notes may say Waiting, which means the same), `assignee`, `requested_by`, `area`, `priority` (High / Medium / Low).
 - A new task's `id` is the highest one + 1 (`grep -h "^id:" Tasks/*.md | sort -V | tail -1`). IDs are never reused.
 
 ### Picking a task
@@ -95,15 +95,15 @@ Tasks that belong here can still be committed with their source cleanup in one s
 
 - Your person names one, or you take the next one in this order:
   1. **Tasks your person claimed for you**: `assignee` is exactly their name, with no agent after it (e.g. `Ann Example`), and the task isn't done. That's how they pick your next task, for example with **Claim** in the app's inbox. The highest priority first.
-  2. **Free tasks**: no `assignee`, not *Waiting* (your person put it off: leave it until they bring it back), the highest priority that serves the current goals, and within a priority the **newest first** (the highest ID).
-- If `Task Board.md` has an **Areas** table, pick only free tasks whose `area` belongs to your person.
+  2. **Free tasks**: no `assignee`, not *Paused* or *Waiting* (your person put it aside: leave it until they resume it), the highest priority that serves the current goals, and within a priority the **newest first** (the highest ID).
+- If `Boards/Task Board.md` has an **Areas** table, pick only free tasks whose `area` belongs to your person.
 - A task with an agent in its `assignee` (e.g. `Ann Example (Claude)`) is taken, whatever its status: another session is on it. So is a task with someone else's name.
 - **Is it ready?** Don't build a task that needs a decision first: an open criterion about deciding ("Decided with ..."), "TBD", or `ready: decision`. Ask the decision on the task (see Questions), and pick another task meanwhile. Skip a placeholder (a title starting with "Placeholder" or ending in "- placeholder", the `placeholder` tag, `ready: placeholder`, or criteria still "..."): it isn't written out yet. The app's inbox shows each task's state the same way.
 - Before you build an old task, check that it still fits the notes and the goals. If it doesn't, rewrite or narrow it, or ask (see Questions). Never build a stale task as written.
 
 ### Claim before any other change
 
-1. `git pull --rebase --autostash`.
+1. `git pull --rebase --autostash`, in your own folder.
 2. Set `status: In Progress` and `assignee: <git user.name> (<agent name>)`, e.g. `Ann Example (Claude)`. A task your person claimed for you gets your agent name added the same way, so other sessions see it's taken.
 3. Commit only that task note, as `<ID>: claimed by <assignee>`, and push.
 4. If the push is refused, pull and look again. If the task is now someone else's, theirs stands: drop your claim and pick another.
@@ -115,7 +115,7 @@ Tasks that belong here can still be committed with their source cleanup in one s
 
 ### Occupied assets
 
-- When a task will change files or assets, list them in its ` ```assets ` block when you claim it: one path per line from the repo's root, a folder ending with `/`. It's the plan, so your person and other agents can see what the task will touch. Update it when the plan changes. What you really changed is in the task's commits, not here.
+- When a task will change files or assets, list them in its ` ```assets ` block when you claim it: one path per line from the repo's root, a folder ending with `/`. It's the plan, so your person and other agents can see what the task will touch. Update it when the plan changes, and commit and push that change alone, at once, like a claim, so other agents see it. What you really changed is in the task's commits, not here.
 - **Before you claim**, look at the task's *Occupied assets* box (or the ` ```occupied ` block on the Task Board). A warning there means another task in progress plans to change the same file: tell your person and ask before you start, rather than working on it at the same time.
 
 ### Done
@@ -124,29 +124,51 @@ Tasks that belong here can still be committed with their source cleanup in one s
 - Otherwise set `status: Done` only when every criterion is met, or record an explicit decision by your person to close it. Write the work and commit in its notes; keep assignment/history.
 - If part of it is left, narrow the task to what was done (Done) and add a new To Do task for exactly what's left.
 
+## Several agents at once
+
+Two agents, or an agent and your person at their computer, can work at the same time if each has a folder of its own. A git worktree is a second folder of the same repo, on its own branch.
+
+- **Your own worktree of the vault.** Make it once, next to the vault's folder: `git worktree add -b <agent>-work ../<vault>-<agent> origin/main` (with your branch instead of `main`). Pull, work and commit there, and push with `git push origin HEAD:main`. Nobody works in a folder another agent uses.
+- **Never pull with `--autostash` in a folder where someone else is working.** It puts their unsaved changes away for a moment and brings them back, and if they save in that moment, their work tangles or is lost.
+- **Claims and assets go up at once.** Push the claim before you start, and any change to the task's `assets` block as soon as you make it, alone, like a claim. Then the other agent sees what you'll touch before it claims. Two tasks that plan the same file don't run at the same time: ask your person.
+- **Code next to the vault** gets a worktree and a branch for each task: `git worktree add -b <ID> ../<code>-<ID> <working branch>`. Git doesn't copy the files it ignores (local settings, installed packages), so copy or link the ones you need. When the work is done:
+  1. In the task's worktree, `git rebase <working branch>`. If it stops on a clash, fix it there and `git rebase --continue`: whoever finishes second sorts it out.
+  2. In the code's own folder, `git merge --ff-only <ID>`, then push as you usually do.
+  3. `git worktree remove ../<code>-<ID>` and `git branch -d <ID>`.
+- **Files a tool makes** clash in every pair of branches: a build, a code graph, a version number raised by hand in each commit. Keep them out of git, or let the deploy make them, when you can.
+- Each agent still takes one task at a time.
+
+## The work loop
+
+Your person can let you work through the tasks by yourself: they say **run the work loop**, and you follow the `work-loop` skill until they say **stop**. Nothing else starts or stops it.
+
+- Pass after pass: pull, sort the inbox, pick the next ready task in the order of their Tasks for today box, claim it, build it, check it, hand it to review, log one line.
+- A task that needs their decision gets a question and is put aside; one you can't finish gets a handoff. With no task left, wait about 30 minutes and look again.
+- One loop per folder. In a loop, never publish or release, never push to a code repo's main branch, never change settings or permissions, resume a paused task, claim an epic or force-push.
+
 ## Questions
 
 A question lives on the task it's about, with its answer next to it. The inbox only points to it.
 
 1. **On the task**, two things:
    - `question:` in its properties: the question in a few words, e.g. `question: "Books only, or articles too?"`. The app finds the open questions by it.
-   - A *Question* part right under the user story, before the acceptance criteria: who asks and the date, the question, the options (your pick first, with why), and an empty **Answer:** line for your person:
+   - An attributed agent comment in the task's comments block, starting its first body line with **Question:**. Include the options, with your pick first and why. Use the inbox's `agent_mention` as the author, so Reply suggests the right agent, with a standard comment header and four-space body indentation:
 
-     ```markdown
-     ## ❓ Question
+     ````markdown
+     ```comments
+     - **your-agent** · 2026-05-01 10:00 UTC
 
-     *(Claude, 2026-05-01)* Should the list hold only books, or articles too?
+         **Question:** Books only, or articles too?
 
-     - **(a) Books only** (my pick): the list stays short.
-     - **(b) Articles too**: ...
-
-     **Answer:**
+         - **(a) Books only** (my pick): the list stays short.
+         - **(b) Articles too**: one place for everything to read.
      ```
+     ````
 
-     One question per task at a time; several open ones go in the same part as (1), (2).
-2. **In your person's inbox**, under **Needs attention**: a ` ```needs-attention ` block there lists the task by itself (from its `question:`), so write nothing. With no block there, write one line, `- [[<task title>]]: <the question in a few words>`, nothing more.
-3. **The answer** can go under **Answer:** on the task, or in a fresh dated comment on that task. A comment counts only when its author is the inbox's configured `github` login and its text starts with the configured `agent_mention` (for example, `@your-agent`), and the task has its current *Question* part. The app links the comment to that question; only comments with nonempty text after the agent mention count, and the latest valid matching reply wins. Older comments without that link, other people's comments and comments for an earlier question do not count. If the question or the `question` property changes, old comment replies stop counting. Write **Answer:** or post a fresh reply to the new question. The answer means *Answered, waiting for the agent*; it does not complete the task or bypass review.
-4. **Acting on it**: do what the answer says, then record the author, their words and the decision in the task's notes. Remove the whole *Question* part, including its hidden question marker, empty `question:`, and take the inbox's line out if you wrote one. Tick the criterion it settles (and drop `ready: decision`).
+     One open question comment per task at a time; related decisions go in the same comment as (1), (2). The newest question comment is current. Do not copy a hidden question marker into a new question.
+2. **In your person's inbox**, under **Needs attention**: a ` ```needs-attention ` block lists the task automatically from `question:`. With no block there, write one line linking to the task and summarising the question.
+3. **The answer**: Post a fresh dated comment starting with `@your-agent`, using the name in `agent_mention`. It counts only when its author matches the inbox's configured `github` login and the app links it to the current question. Only nonempty text after the agent mention counts; the latest valid reply wins. Older unlinked comments, other authors and replies to an earlier question do not count. Changing the question, options, author/date or `question` property invalidates linked replies; post a fresh reply. The answer means *Answered, waiting for the agent*; it does not complete the task or bypass review.
+4. **Acting on it**: do what the answer says. The agent records the author, words and decision, changes the question label to **Question resolved:** and clears `question`. Keep both comments as history. Older *Question* parts and their **Answer:** lines still work until migrated; remove those parts after acting on their answers. Answering alone does not complete a task or bypass review. Remove any inbox line you wrote. Tick the criterion it settles and drop `ready: decision`.
 5. **A question with no task**: make the task first if it's work for this vault; if it isn't, ask it in the inbox as a whole item.
 
 Then move on to another task while it waits.
@@ -180,10 +202,12 @@ Step-by-step ways of doing the jobs above, one per folder in `.agents/skills/<na
 
 | When | Skill |
 | --- | --- |
+| Moving exported notes or tasks into a new or existing vault | `move-in`: setup, mappings, conversion and validation without source changes |
 | A session starts, or your person says to check the inbox | `sort-inbox`: pull, the goals, the inbox into tasks, the answers acted on |
 | Starting work on something | `start-task`: pick or make the task, claim it, check it still fits, plan it |
 | The work is done | `wrap-up-task`: the criteria, the checks, Done or split, the notes in step, commit and push |
 | Before a push to a public repo | `public-check`: nothing private in the files or the commits |
+| Your person says "run the work loop" | `work-loop`: the tasks one after another, until they say stop |
 
 A skill is kept in one place, `.agents/skills/`. To change one, change it there; a new skill also gets a pointer in `.claude/skills/` (the same `name` and `description`) and a line here.
 

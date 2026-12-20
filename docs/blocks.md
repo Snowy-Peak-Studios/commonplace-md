@@ -4,7 +4,7 @@
 
 Blocks turn a part of a Markdown note into a view, a capture box or a named section. Write three backticks, the block name, its contents, and a closing line of three backticks. In Commonplace.md, switch to **Read** to use it. On GitHub and in other Markdown readers, app-specific blocks show their source.
 
-In **Edit**, **Insert** in the top bar, next to the page title, lists every block here, with a preview of how it looks, and adds it at the cursor. Block names are case insensitive. In **Read**, each block has a fold button; its folded state is saved on this device for this note. Headings fold their section too. PDF export includes folded content. Put app blocks directly in the note; views inside an embedded page may keep their source instead of becoming interactive. Task and sprint views need the project's task settings and matching notes. Being able to see a view does not grant permission to change its files.
+In **Edit**, **Insert** in the editing row beside the formatting controls, lists every block here, with a preview of how it looks, and adds it at the cursor. Block names are case insensitive. In **Read**, each block has a fold button; its folded state is saved on this device for this note. Headings fold their section too. PDF export includes folded content. Put app blocks directly in the note; views inside an embedded page may keep their source instead of becoming interactive. Task and sprint views need the project's task settings and matching notes. Being able to see a view does not grant permission to change its files.
 
 | Block | What it shows |
 | --- | --- |
@@ -14,12 +14,17 @@ In **Edit**, **Insert** in the top bar, next to the page title, lists every bloc
 | [inbox-overview](#inbox-overview) | A private overview of selected inboxes |
 | [subtasks](#subtasks) | A task's children and progress |
 | [relations](#relations) | Links between tasks |
+| [github-issue](#github-issue) | Read-only details for one issue, loaded when you ask |
+| [task-history](#task-history) | Work notes, commit links and saved field changes in one timeline |
 | [commits](#commits) | A task's saved commit links |
 | [assets](#assets) | The files and assets a task expects to occupy |
 | [occupied](#occupied) | The assets tasks in progress occupy now, and overlaps |
 | [local-only-links](#local-only-links) | Links from shared notes into a `_local_only` folder |
+| [sprint-chart](#sprint-chart) | Historical burndown or velocity, with a data table |
 | [sprint](#sprint) | A sprint's progress and tasks |
 | [board](#board) | Task cards in status columns |
+| [delivery-plan](#delivery-plan) | Tasks on a timeline of sprints, one row per epic or area |
+| [date-reminders](#date-reminders) | Open tasks due today or overdue, from their due dates |
 | [ai-work-time](#ai-work-time) | Recorded AI work time grouped as a chart |
 | [base](#base) | Tables with filters, formulas and views |
 | [rating](#rating) | The note's 0 to 5 stars, to press |
@@ -52,6 +57,8 @@ fields: parent, state, priority, area
 | `fields` | Comma-separated detail names, in display order. Default: `state, priority, area`. `parent` shows the parent task and `state` shows readiness; other names select task fields or properties. An empty `fields:` line shows no extra details. Name and Claim always remain. |
 
 The box indicates when range, order or fields use defaults. Options belong in the block, rather than in the page's front matter. See [Use your inbox](../example-vault/How%20To/Use%20your%20inbox.md#tasks-for-today) for queue actions.
+
+Unassigned tasks form a shared backlog: give each person a `top-tasks` block with their own `owner`, the shared `areas`, and `sprint: off` to include unplanned tasks too. Claim saves In Progress and the block owner together. Starting an unassigned task through its status, a board or the editor assigns the signed-in person (their inbox name, or GitHub handle). Existing assignees and epics stay unchanged. Local vaults use the explicitly configured own inbox owner; without an identity the assignee stays empty. This also works with Sprint disabled.
 
 ## needs-attention
 
@@ -156,7 +163,69 @@ Shows the entries saved in a task's `commits` property, as links. It does not se
 task: Get set up
 ```
 
-The only applicable option is `task`: a name, ID or wikilink. Default: the current task. Leave the block empty on its own task page. A task with this block shows commits here instead of repeating them in its properties box.
+The only applicable option is `task`: a name, ID or wikilink. Default: the current task. Leave the block empty on its own task page. A task with this block shows commits here instead of repeating them in its properties box. On a task with its own [task-history](#task-history) block, those links join that timeline and this separate box is hidden.
+
+## task-history
+
+Shows one timeline of saved work notes, commit links and a task note's committed property changes, newest dated entry first. Unknown dates remain visible at the end in their saved order. Field rows show author, old and new values and a commit link; body edits appear as **Text changed**. Custom properties are included; YAML formatting alone does not count as a change.
+
+```task-history
+task: Get set up
+```
+
+Use the block on its own task for saved work notes and commit links:
+
+~~~markdown
+```task-history
+- 2026-01-03: Checked the new layout.
+- 2026-01-02T10:00:00Z · [abcdef0](https://github.com/example/notes/commit/abcdef0123456789) Update the guide
+```
+~~~
+
+Work entries contain Markdown, including indented continuation paragraphs. A top-level bullet or dated line starts an entry. Use ISO dates (`YYYY-MM-DD`, or a timestamp with a time zone) for sorting. An optional `task:` line instead shows another task by name, ID or wikilink; do not combine this option with a work log. **Insert > Task history** adds it. New blank tasks use this one block after Comments. The optional Task commits Action writes links into it. No block means no history requests.
+
+Older tasks keep working: this block also reads the old `work-history` text, `commits` property and `commits` block and replaces those separate visible boxes with this timeline. Duplicate commit links appear once; source text is unchanged. Notes without task-history keep their old sections.
+
+GitHub vaults read ten path commits at a time; **Load older** gets the next page. Each commit is compared with its first parent, including field additions and removals. Pages stay pinned to the loaded branch revision; reload the note from GitHub to see newer saves. Only changes committed on that branch are included: drafts, queued offline edits and another branch's work are absent. History follows this exact path, so commits before a rename are not followed. Merge changes are relative to the first parent, rather than a separate timeline of every merged branch. This is Git history, not a tamper-proof audit log; author names and dates come from commits.
+
+A local vault shows its stored work notes and commit links, explains that GitHub field history is unavailable, and makes no GitHub call. No path history shows an empty message. Connection, read-access, rate-limit and historical parsing errors show **History unavailable** with **Retry history**. Reads use the vault owner's token and never replace the note's device copy. Loading another task stays in the same vault.
+
+## sprint-chart
+
+Draws saved sprint history as a chart with an expandable **Chart data** table. Add it with **Insert → Sprint chart**. No block means no chart or history requests.
+
+```sprint-chart
+show: burndown
+sprint: current
+```
+
+Use `show: velocity` and `range: 6` for the six most recent ended sprints. Burndown defaults to the sprint whose page contains the block, otherwise the current sprint. The `sprint:` option accepts a name or wikilink as well as `current` or `next`. The latter reports when the sprint has not started yet. Velocity ignores `sprint:`. `range` is 1–12, default 6; it applies only to velocity. An invalid option shows a message.
+
+**Burndown** starts with open work immediately before the first day (UTC), then shows open work at each UTC day's end. Today includes only committed work reachable from the loaded branch revision; future days have no actual values. The dashed ideal runs from the starting open work to zero at the end of the last day. A sprint lasts 1–90 days. New, removed, reassigned or re-estimated tasks change the actual line. If the starting scope is zero, the ideal is zero too.
+
+**Velocity** is successful completion at each past sprint's end, oldest to newest. A later reopening or deletion does not change that earlier saved snapshot. Epics are excluded from both charts. Cancelled work leaves the burndown but is not completed velocity. Successful completion uses the last configured task status. Velocity flags completed notes with no sprint in its historical snapshots. Bars reflect sprint links saved then, so later backfills do not rewrite them; check unlinked completions before treating velocity as total throughput.
+
+Estimates are summed only when all relevant historical tasks have finite, nonnegative estimates. Otherwise the entire chart uses task counts and says why. Zero is a valid estimate. The current task folder, field names, status list and sprint definitions apply to historical notes; older schemas are not migrated automatically.
+
+GitHub vaults read branch commits, historical trees and task blobs through the vault owner's token. Snapshots stay inside the vault folder, never overwrite the editable device copy, and include tasks that no longer exist today. Reload from GitHub for newer history. Drafts and queued offline saves are absent. Git commit timestamps are the source, not a tamper-proof activity log.
+
+Local browser and local folder vaults say history is unavailable: the browser has no local Git reader. Remote vaults with a folder copy still use the GitHub API. Missing access, offline/API failures, malformed historical YAML, incomplete trees and oversized snapshots show a message and **Retry chart**, never a partial chart. The reader allows up to 2000 task notes per snapshot and 5000 distinct task revisions per chart. Repeated trees and blobs are reused within the chart.
+
+## github-issue
+
+Prepares a task to link to an existing GitHub issue. Add it with **Insert → GitHub issue**. Nothing loads until you press **Load issue**. There is no issue creation, import, editing or automatic status synchronization.
+
+```github-issue
+issue: example-owner/example-project#123
+```
+
+The one option, `issue:`, accepts `owner/repo#number` or an HTTPS `github.com/owner/repo/issues/number` address. An empty block uses the note's `issue` front matter property instead. An explicit empty `issue:` overrides that property with no link. No reference gives **No issue linked**, with no request. No block gives no card or requests. A block in an embedded note stays as source.
+
+The canonical link opens on GitHub. **Load issue** reads its title, open/closed state, assignee logins and label names, using your token for that repository owner (or your main token). **Refresh issue** checks again. The card keeps only those details in memory for the open note; it does not save them to the task, send task text to GitHub, or change either task or issue. A resize keeps the loaded card; changing connected credentials resets it. GitHub Issues read access may be needed on the token: [GitHub's endpoint and permissions](https://docs.github.com/en/rest/issues/issues#get-an-issue). Contents access alone is not always enough.
+
+Invalid references, pull request numbers returned by the Issues API, missing permissions, missing issues and connection failures show a message. **Retry issue** retries an explicit read; it never creates an issue. A token is required even for public issue details. Local vaults keep the link but do not load issue details or make API calls. Only github.com issues are supported, not other hosts or enterprise installations.
+
+To prepare without any real issues, leave the block and the note's issue property empty. The example task uses this state. Tests use fictional issues with all requests intercepted; no tracker setup or real issue is needed.
 
 ## assets
 
@@ -182,7 +251,7 @@ show: conflicts
 | --- | --- |
 | `show` | `conflicts` lists only the assets more than one task occupies. Default: every occupied asset. |
 
-A task occupies its assets while it's in progress (its status is In Progress, or in a project without that status its second one, like Doing), or while it's claimed (it has an assignee) and not in review (Testing), put off (Waiting) or finished. So a task claimed for an agent that hasn't started yet counts. Handing it to Testing, unclaiming it, putting it off with **Not now** or finishing it frees them, and editing its block changes them: the list is worked out from the saved tasks each time. Paths in different repos (a `repo:` line) never overlap. The same warning shows on a task's *Occupied assets* box and in the **Claim** dialog. It's a warning, not a lock: nothing stops a save.
+A task occupies its assets while it's in progress (its status is In Progress, or in a project without that status its second one, like Doing), or while it's claimed (it has an assignee) and not in review (Testing), paused (Paused, or the older Waiting) or finished. So a task claimed for an agent that hasn't started yet counts. Handing it to Testing, unclaiming it, pausing it or finishing it frees them, and editing its block changes them: the list is worked out from the saved tasks each time. Paths in different repos (a `repo:` line) never overlap. The same warning shows on a task's *Occupied assets* box and in the **Claim** dialog. It's a warning, not a lock: nothing stops a save.
 
 ## local-only-links
 
@@ -243,8 +312,40 @@ sprint: current
 | `type` | Comma-separated task types. Empty or omitted: any type. |
 | `assignee` | One assignee to filter by. Empty or omitted: anyone. |
 | `sprint` | `current`, `next`, a sprint name or wikilink. Empty or omitted: any sprint. |
+| `swimlanes` | `assignee`, `area`, `type` or `epic`. Omitted: no lanes. An empty-value lane is always present. |
+| `limits` | Column names and nonnegative whole limits, comma-separated: `In Progress 5, Testing 3`. Omitted: no limits. Names match columns without case differences. |
 
 All supplied filters apply together. Put this block directly in a note, outside embeds. Column and filter lists are comma-separated text, not YAML bracket lists. Leave out filters you do not need.
+
+Swimlanes use the configured property names. Assignee lanes keep the saved assignee value, including any agent suffix. Area cards with multiple values appear in each matching lane. Type lanes include configured non-epic types; epics themselves are not board cards. Epic lanes follow parent links to an ancestor epic, and include empty epics as drop targets. A card with no matching epic appears in No epic.
+
+A red column border and **Over limit** mean the visible column total exceeds its limit. Counts cover all lanes and count each task once, even when it appears in several area lanes. Filters and Assigned to me reduce the visible total; this is not a repository-wide limit. Nothing blocks moving a card over the limit.
+
+Drag to another lane and/or status column to save both changes in one note commit. On a phone, or with a keyboard, use the card’s lane and status selectors. A move to an area replaces its source area while preserving other areas; moving to No area clears all areas. No assignee, No type and No epic clear that field. Moving to an epic writes the parent link directly to that epic. Cycles, stale fields and save conflicts are refused without applying half a move. Other properties and body text are preserved. Read-only boards show the same lanes and limits without change controls.
+
+## delivery-plan
+
+A delivery plan, like Azure DevOps' Delivery Plans: the sprints are columns on a timeline, oldest first, and each epic (or area) is a row. Each card shows the task's ID, title, status and assignee, and opens the task. The running sprint is marked, with a **Today** line where today falls in it, and each sprint's end is marked as its release.
+
+```delivery-plan
+rows: epic
+sprints: 4
+past: 1
+```
+
+| Option | Values and default |
+| --- | --- |
+| `rows` | `epic` (a row per epic, found by following parent links up; tasks under none go to No epic) or `area` (a task with two areas shows in both rows). Default: `epic`. |
+| `sprints` | How many sprints to show, 1 to 12. Default: 4. |
+| `past` | How many sprints before the running one (or the next one, when none runs) to show, 0 to 12. Default: 1. With no sprint running or planned, the latest sprints show. |
+| `areas` | Comma-separated areas, to show only their tasks. Empty or omitted: any area. |
+| `unplanned` | `yes` adds an Unplanned column of open tasks with no sprint, to plan from. Default: `no`. |
+
+Sprints are the notes in the sprints folder, with `start` and `end` dates ([sprint](#sprint)). A task sits in the sprint its sprint property links to. A task with no sprint but a due date sits in the sprint that holds that day, and its card says so. Epics are rows, not cards. A sprint without a start date isn't on the timeline, and the block says how many tasks are planned in sprints outside the view.
+
+A card is flagged when a task in its `blocked_by` is still open and lands in a later sprint, or isn't planned at all.
+
+To change the plan, drag a card to another sprint in the same row, or pick a sprint in the card's menu (on a phone, or with a keyboard). The new sprint saves in one commit; **No sprint** (or Unplanned) clears it. A task in progress stays in the running sprint: change its status first to plan it elsewhere. A task that changed since the plan was drawn isn't moved. Read-only plans show the same timeline without the menus. Put this block directly in a note, outside embeds, with sprints turned on in the task fields.
 
 ## ai-work-time
 
@@ -255,6 +356,22 @@ group: area-type
 ```
 
 The only supported setting is `group`: `area-type` (default), `area` or `type`. Tasks need the corresponding grouping properties and valid AI time records. The block uses the project's task settings and stays inert in embedded pages.
+
+## date-reminders
+
+Lists the open tasks that are overdue or due today, from each task's due date. Overdue tasks come first, oldest first, then the tasks due today. Each row links to the task, with its ID, name, due date and status.
+
+```date-reminders
+days: 3
+```
+
+| Option | Values and default |
+| --- | --- |
+| `days` | Also lists the tasks due in the next N days, soonest first. A whole number from 0 to 30. Default: 0 (only overdue and due today). |
+
+Tasks that are finished (Done, Cancelled, or the last status in Task fields) and epics are left out, and so are tasks with no due date or due later. The block follows the project's Task fields, so a renamed due date property, another tasks folder and your own statuses all work. Turning on the due date in **Set up task fields** makes the task form offer a due date; the block reads the due property either way. "Today" is the device's own day.
+
+The block only reads: it changes no task. It works inside the app only and sends no notifications to your device, so it reminds you when you open the note. Put it directly in a note, outside embeds.
 
 ## rating
 
@@ -397,4 +514,4 @@ A named **Work History** section for Markdown log entries. It starts folded and 
 - Checked the guide's links and examples.
 ```
 
-No option lines or automatic entries. Put the fence directly in the note. For the named sections, keep one of each, with `work-history` last, to make notes easy to edit in other tools too. [Task section examples](../example-vault/How%20To/Work%20with%20tasks.md#task-sections).
+This older section remains supported. New task templates put work notes and commit links together in [task-history](#task-history), after Comments. With that block present, the old work-history text joins the single timeline; without it, this section remains folded as before. [Task section examples](../example-vault/How%20To/Work%20with%20tasks.md#task-sections).

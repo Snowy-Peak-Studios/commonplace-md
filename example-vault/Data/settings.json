@@ -3,6 +3,6 @@
   "startPage": "Home.md",
   "fontSize": 16,
   "spellcheck": true,
-  "pinned": ["Task Board.md", "Notes/Inbox.md"],
+  "pinned": ["Boards/Task Board.md", "Notes/Inbox.md"],
   "lastOpened": null
 }

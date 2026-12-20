@@ -7,12 +7,15 @@ reviewer: Your name
 requested_by: Your name
 area: Setup
 priority: Medium
+due: 2026-11-20
 ---
 
 # Review the example vault
 
 ```description
 As the person using these notes, I want to review the example, so that I decide what to keep or change.
+
+Start after T-1 and T-3: a task ID written here shows as a link to that task.
 ```
 
 ```acceptance-criteria

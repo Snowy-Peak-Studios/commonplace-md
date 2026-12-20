@@ -39,9 +39,12 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 
 | Path | What it holds |
 |---|---|
-| `index.html`, `src/styles.css` | The page and its look (light and dark) |
+| `index.html` | The page; it links the shared stylesheets in order |
+| `src/styles/` | The shared look (light and dark), one file per area: `tokens.css`, `page.css`, `sidebar.css`, `toolbar.css`, `document.css`, `editor.css`, `preview.css`, `csv.css`, `dialogs.css`, `settings.css`, `toast.css`, `base-files.css`, and `phone.css` (the phone layout) last |
 | `src/app.js` | Routing, the file tree, the views, saving, drafts, new notes, settings, invite links |
+| `src/help.js` | The Help page's guides: which `docs/` files it shows, their links and headings, and loading them (fetched, or packed in the download) |
 | `src/print.js`, `src/print.css` | A light print/PDF copy of the rendered note, with expanded folds and no app controls |
+| `src/pdf-export.js`, `src/pdf-pages.js` | Export as PDF: the copy drawn locally and cut into A4 pages, with every page cut moved between lines first (a line by its highest text), pictures taller than a page made smaller, and each wrapped code chip split into one box per line (the renderer paints a wrapped inline box as one rectangle over the text) |
 | `src/inbox-overview.js`, `src/inbox-overview-view.js` | Optional selected-source overview: strict bindings, source-scoped rows, lazy view and private setup |
 | `src/github.js` | The GitHub REST and GraphQL calls |
 | `src/local.js` | Local vaults: the same calls for a folder on the disk or the browser's storage, and a zip of a vault |
@@ -49,7 +52,9 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 | `src/vault.js` | Vault rules: link resolution, front matter, the navigation box, note templates, inboxes, the `.commonplace.json` file and the task setup in it, a task's commits |
 | `src/ai-time.js` | Local arithmetic over recorded AI work minutes: grouped chart statistics and exact area/type task estimates |
 | `src/markdown.js` | The Markdown preview (markdown-it with wikilinks, embeds, callouts, checkboxes, Mermaid placeholders) |
+| `src/blocks/` | The app's blocks (board, top tasks, sprint charts, …), one module each: placeholder, Insert entries and drawing, and its own stylesheet beside it (`board.css` beside `board.js`). `index.js` lists them |
 | `src/bases.js` | Bases: the `.base` file, its filter and formula expressions, a table view's rows, sort and groups |
+| `src/formatting.js` | Pure selection-aware Markdown replacements for the formatting toolbar, with property/navigation guards |
 | `src/inserts.js` | The editor's Insert menu: its Markdown and block entries, their preview samples, and where each goes in the note |
 | `src/editor.js` | CodeMirror setup: the protected navigation box, link marks, the merge view, colours for code and other text files |
 | `src/csv.js` | CSV and TSV parsing and writing |
@@ -60,6 +65,7 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 | `vendor/mermaid.min.js` | Mermaid, copied by `tools/vendor`; loaded only when a page has a diagram |
 | `example-vault/` | The example vault to copy into a notes repo |
 | `examples/` | Four starter vaults for solo projects, teams and personal notes |
+| `connector/` | The AI app connector: a local MCP server (`server.mjs`, the only file using the MCP library), its tools (`tools.mjs`, on the app's `src/vault.js`), the folder and GitHub stores (`storage.mjs`), and `pack.mjs`, which builds the Claude desktop extension. Its own `package.json`; tests in `tests/connector.test.js` |
 | `tools/task-commits/` | The GitHub Action (and its script) that adds commits to their tasks, to copy into a notes repo |
 | `ROADMAP.md`, `roadmap/` | What we're working on and what's next: a list, and the same as a task board (one note per task, and `Roadmap.base`) |
 | `tools/download/` | The download to try it out: `build.mjs` makes `dist/commonplace-md/` (the app as one plain script, the example notes packed into `vault-data.js`, a page with no network) and its zip; `.github/workflows/download.yml` adds it to every release |

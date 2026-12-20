@@ -7,7 +7,7 @@ export {
 export { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 export { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 export { autocompletion } from "@codemirror/autocomplete";
-export { syntaxHighlighting, defaultHighlightStyle, HighlightStyle, indentUnit, StreamLanguage } from "@codemirror/language";
+export { syntaxHighlighting, syntaxTree, defaultHighlightStyle, HighlightStyle, indentUnit, StreamLanguage } from "@codemirror/language";
 export { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 export { tags } from "@lezer/highlight";
 export { yamlFrontmatter, yamlLanguage } from "@codemirror/lang-yaml";

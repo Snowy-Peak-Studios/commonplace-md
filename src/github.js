@@ -106,6 +106,11 @@ export class GitHub {
     return res.status === 204 ? null : res.json();
   }
 
+  /** Only reads issue metadata; the owning account selects the token through request(). */
+  issue({ owner, repo, number }) {
+    return this.request("GET", `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${number}`);
+  }
+
   user() {
     return this.request("GET", "/user");
   }
@@ -176,6 +181,30 @@ export class GitHub {
     // Files over 1 MB come without their content; the blob API serves them.
     const b64 = data.content || (data.size ? (await this.request("GET", `/repos/${r.owner}/${r.repo}/git/blobs/${data.sha}`)).content : "");
     return { text: decodeBase64(b64), sha: data.sha };
+  }
+
+  /** Commits touching this exact path, newest first, pinned to a branch or commit. */
+  fileCommits(r, path, { ref = r.branch, page = 1, perPage = 10 } = {}) {
+    const query = new URLSearchParams({ sha: ref, path, per_page: String(perPage), page: String(page) });
+    return this.request("GET", `/repos/${r.owner}/${r.repo}/commits?${query}`);
+  }
+
+  /** Latest reachable commit before a UTC boundary, pinned to the loaded branch revision. */
+  async commitBefore(r, until, ref = r.branch) {
+    const query = new URLSearchParams({ sha: ref, until, per_page: "1" });
+    const commits = await this.request("GET", "/repos/" + r.owner + "/" + r.repo + "/commits?" + query);
+    return commits[0]?.sha ?? null;
+  }
+
+  /** Historical chart blobs bypass the mirror and use the JSON text decoder. */
+  blobTextAt(r, sha) { return this.readBlobText(r, sha); }
+
+  /** Historical trees bypass the editable mirror, like historical text reads. */
+  treeAt(r, ref) { return this.tree(r, ref); }
+
+  /** Historical reads bypass the device mirror: they must never replace today's editable note. */
+  readTextAt(r, path, ref) {
+    return this.readText({ ...r, branch: ref }, path);
   }
 
   /** A file's bytes by its blob sha (images in a private repo need the token, so no raw URL). */

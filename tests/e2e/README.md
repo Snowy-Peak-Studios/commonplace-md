@@ -63,7 +63,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## PDF export check
 
-`node export-pdf.mjs <output-folder>` uses local fixtures without a token or remote requests. It intercepts the print dialog, exports real A4 PDFs in desktop/phone light/dark modes, and checks expanded folds, callouts, embedded content, lazy images, Mermaid diagrams, a multi-page table, task field values and history, control removal, cleanup and unsaved drafts. Render the PDFs for visual review. The final native print/share sheet on mobile still depends on the browser and operating system.
+`node export-pdf.mjs <output-folder>` uses local fixtures without a token or remote requests. It intercepts the print dialog, exports real A4 PDFs in desktop/phone light/dark modes, and checks expanded folds, callouts, embedded content, lazy images, Mermaid diagrams, a multi-page table, task field values and history, a long note (paragraphs, a list, a table, and a code block, a paragraph, a callout and a diagram taller than a page) at desktop and phone width, and a long task shaped like a real one (its fields box, its blocks, history lines full of code chips and task IDs, and notes where dozens of path, hash, link and highlight chips wrap) at desktop and phone width and in the middle column with no line length limit, with no line, row or code line crossing a page cut, no heading left at a page's end, no wrapped code chip painted over the text beside it, every picture and diagram on one page and no bigger than its own size, and the task fields box in its two columns across the paper, a table longer than a page at desktop and phone width (the same layout at both, its header row at the top of every page it continues on, no short word broken inside a cell, long links and hashes inside the paper), control removal, cleanup and unsaved drafts. Render the PDFs for visual review. The final native print/share sheet on mobile still depends on the browser and operating system.
 
 ## Local folder load check
 
@@ -71,11 +71,15 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Answered questions check
 
-`node answered-questions.mjs <screenshots-folder>` makes a local browser vault with fictional people, an inbox and two tasks with questions. An answered question must fold under *Answered, waiting for the agent*, apart from what waits, and stay so after a reload; once both are answered nothing waits and the Inbox dot is off; a question the agent cleared leaves the list. Desktop/phone light/dark screenshots. No token or remote calls.
+`node answered-questions.mjs <screenshots-folder>` makes a local browser vault with fictional people, an inbox, a question in an attributed agent comment and an older answered Question section. Posting a linked reply to the comment question must fold it under *Answered, waiting for the agent*, apart from what waits, and stay so after a reload; once both are answered nothing waits and the Inbox dot is off; a question the agent cleared leaves the list. Re-asking with identical wording must require a fresh linked reply. Desktop/phone light/dark screenshots. No token or remote calls.
 
 ## Comment reply check
 
 `node comment-reply.mjs <screenshots-folder>` makes a local browser vault with fictional people: a mention in a task's Comments and an unrelated one in another note. It replies with **Post** in the Comments box and checks the saved dated comment, that the answered mention leaves Needs attention while the other stays, and that the Inbox dot agrees, before and after a reload. No token or remote calls.
+
+## Task IDs in the file list
+
+`node sidebar-task-ids.mjs <screenshots-folder>` uses fictional notes with every GitHub request intercepted and writes refused; no token. It checks that a task's ID shows before its name in the tree and in Recent, that a note outside the tasks folder (even with an `id` property) and a task without an ID show none, that the search finds a task by its whole ID or its start in any case (the whole ID first) and still by name, Ctrl+K, Tab and Enter to open it, and at phone width in light and dark that a long name is cut while its ID stays. `BASE` defaults to port 8785.
 
 ## Stuck folder check
 
@@ -100,3 +104,31 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Complete an inbox review
 
 `node review-done.mjs <screenshot directory>` intercepts every GitHub request with fictional fixtures and needs no token. It checks confirmation/cancel, keyboard completion, exact one-save status changes, preserved task fields, custom status properties, stale revisions/reviewers/states, write conflicts and read-only rows. Desktop/phone light/dark screenshots are saved. `BASE` defaults to port 8781.
+
+## Task field history
+
+`node task-history.mjs <screenshots-folder>` uses fictional GitHub fixtures with all remote calls intercepted and writes refused. It checks custom field and body rows, author/date/commit links, paging pinned to the loaded branch, per-owner tokens and vault folders, safe value display, failed reads/retry, another task, no-block behavior and local/no-token isolation. Desktop/phone light/dark screenshots verify that loaded pages survive viewport changes. No real token is needed.
+
+## Sprint charts
+
+`node sprint-charts.mjs <screenshots-folder>` uses fictional GitHub snapshots with every remote request intercepted and writes refused. It checks burndown, ideal values, velocity at sprint end, custom field names, deleted historical tasks, estimate fallback, owner tokens and folders, unavailable history/retry, local/no-token isolation, explicit blocks and preview resize. Review desktop/phone light/dark screenshots.
+
+## Board lanes and work limits
+
+`node board-lanes.mjs <screenshots-folder>` uses fictional GitHub notes with every request intercepted and saves answered locally. It checks all four lane modes, empty targets, multi-area cards without double-counting WIP totals, atomic status/lane moves, permitted overflow, mobile selectors, stale fields, save conflicts and read-only views. Review desktop/phone light/dark screenshots.
+
+## Read-only issue foundation
+
+`node issues.mjs <screenshots-folder>` uses fictional GitHub issues with every remote request intercepted and writes refused. It checks empty/absent blocks with no issue reads, explicit Load/Refresh, property/block references, target-owner tokens, metadata escaping, failed reads/retry, PR rejection, stale results and local/no-token isolation. Desktop/phone light/dark screenshots. No real issue is created or read.
+
+## Combining save conflicts
+
+`node save-conflicts.mjs <screenshots-folder>` uses fictional notes and intercepts every GitHub request. `BASE` defaults to port 8784. It checks automatic saves of disjoint lines and front-matter fields, real-clash preview/save and cancellation, immutable originals for restored drafts, missing-original fallback, bounded repeated remote saves, typing during an accepted retry and offline queue fallback. Desktop/phone light/dark screenshots show the overlap review. No real repository is changed.
+
+## Markdown formatting toolbar
+
+`node formatting.mjs <screenshots-folder>` uses fictional local notes and refuses external requests. It checks selection/caret formatting, line transforms, independent undo/redo, keyboard shortcuts and toolbar focus, property/navigation protection, read-only editors, Read-mode hiding and desktop/phone/narrow light/dark layouts. `BASE` defaults to port 8833.
+
+## Token access and repair
+
+`node token-access.mjs <screenshot directory>` intercepts every GitHub request with fictional credentials and refuses writes. It checks main and owner source labels, retained owner tokens after a main-token save, direct recovery by keyboard and touch, exact owner replacement, repo source labels, local use without network requests and desktop/375 px phone screenshots in light and dark. No real token is needed. `BASE` defaults to port 8795.

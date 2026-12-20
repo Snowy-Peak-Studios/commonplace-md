@@ -1,5 +1,6 @@
 // Vault rules: wikilinks, link resolution, front matter, the generated navigation box and note templates.
 // No DOM and no network here, so tests can run it in Node.
+import { isPaused, isPausedStatus, epicPaused } from "./task-pause.js";
 
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/;
 const NAV_START = /^%% nav:.*%%[ \t]*$/m;
@@ -166,6 +167,7 @@ export const NOTE_SECTIONS = Object.freeze({
   review: "Review",
   comments: "Comments",
   "work-history": "Work History",
+  "task-history": "Task history",
 });
 
 export const fenceLanguage = (info) => info.trim().split(/\s+/, 1)[0].toLowerCase();
@@ -488,13 +490,13 @@ export function taskAssets(text) {
 /**
  * Whether a task occupies its assets now: it's in progress, or it's claimed (it has an assignee) and not handed to
  * review, put off or finished. So a task claimed for an agent that hasn't started yet counts, and handing a task to
- * Testing, putting it off (Waiting), finishing it or unclaiming it releases its assets. "In progress" is the status
+ * Testing, pausing it (Paused, or the older Waiting), finishing it or unclaiming it releases its assets. "In progress" is the status
  * called In Progress (any case); a setup without one uses its second status (the one after the first, like Doing).
  * Review is Testing, Review or In Review. Epics never occupy.
  */
 export function occupies(props, setup = null) {
   const status = String(props?.[fieldProp(setup, "status")] ?? "").trim().toLowerCase();
-  if (isEpic({ props })) return false;
+  if (isEpic({ props }) || isPausedStatus(status)) return false;
   const values = (setup?.fields.find((f) => f.key === "status")?.values ?? []).map((v) => String(v).trim().toLowerCase());
   const working = !values.length || values.includes("in progress") ? "in progress" : values[1] ?? "in progress";
   if (status === working) return true;
@@ -584,7 +586,7 @@ export function withTaskLayout(text) {
   const src = toLf(text);
   const body = src.slice(splitFrontMatter(src)?.length ?? 0).trim();
   if (body && !/^#[ \t]+[^\n]+$/.test(body)) return withBlocks(src, TASK_BLOCKS);
-  const order = ["subtasks", "relations", "description", "acceptance-criteria", "comments", "commits", "work-history"];
+  const order = ["subtasks", "relations", "description", "acceptance-criteria", "comments", "task-history"];
   const blocks = order.map((name) => `\`\`\`${name}\n\`\`\``).join("\n\n");
   return [src.trimEnd(), blocks].filter(Boolean).join("\n\n") + "\n";
 }
@@ -609,6 +611,9 @@ export function inboxCandidates(paths, inbox = "", inboxes = "") {
   return paths.filter((p) => p === inbox || (prefix && p.startsWith(prefix) && p.toLowerCase().endsWith(".md")
     && !p.slice(prefix.length).includes("/")));
 }
+
+/** Whether a note is someone's inbox: the repo's Inbox page, or a note directly in its inboxes folder. */
+export const isInboxPath = (path, inbox = "", inboxes = "") => inboxCandidates([path], inbox, inboxes).length > 0;
 
 /**
  * The signed-in person's own inbox: the note whose `github` property is their GitHub login (any case),
@@ -731,7 +736,7 @@ export function addComment(text, start, close, body, login, now = new Date()) {
     const id = pending.id || crypto.randomUUID();
     entry.splice(entry.length - content.length, 0, `${indent}    <!-- answer-to: ${id} ${encodeURIComponent(pending.context)} -->`, "");
     lines.splice(close, 0, ...entry);
-    if (!pending.id) lines.splice(pending.line + 1, 0, `<!-- question-id: ${id} -->`);
+    if (!pending.id) lines.splice(pending.line + 1, 0, `${pending.indent || ""}<!-- question-id: ${id} -->`);
     return lines.join("\n");
   }
   lines.splice(close, 0, ...entry);
@@ -792,6 +797,16 @@ export function withSeenMentions(seen, add, found) {
   const live = new Set(found.filter((m) => !m.answered).map((m) => mentionKey(m.path, m)));
   const keys = [...seenList(seen), ...add.map((m) => mentionKey(m.path, m))];
   return [...new Set(keys)].filter((k) => live.has(k));
+}
+
+/**
+ * Mentions (each with its `path`) with the ID of the task note they are on as `taskId`, so a mention row can
+ * show it as the For review rows do. `tasks` are the vault's task notes ([{ path, props }]): a mention on any
+ * other page, or on a task with no `id`, gets none. The mentions themselves aren't changed.
+ */
+export function mentionTaskIds(found, tasks) {
+  const ids = new Map(tasks.map(({ path, props }) => [path, String(props?.id ?? "").trim()]));
+  return found.map((m) => (ids.get(m.path) ? { ...m, taskId: ids.get(m.path) } : m));
 }
 
 /**
@@ -913,7 +928,7 @@ export const isTaskPath = (path) => /(^|\/)tasks\/[^/]+\.md$/i.test(path);
 const blank = (v) => v == null || (Array.isArray(v) ? v.every(blank) : String(v).trim() === "");
 const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
 /** Statuses that aren't free to start: started, put off, blocked or over. */
-const NOT_FREE = /^(done|in progress|testing|waiting|blocked|cancell?ed|won'?t do)$/i;
+const NOT_FREE = /^(done|in progress|paused|testing|waiting|blocked|cancell?ed|won'?t do)$/i;
 
 /** A list property as lower-case strings: `[A, B]` or `"A, B"`. */
 export function listProp(v) {
@@ -949,9 +964,8 @@ function byOrder(order = "priority-newest") {
 }
 /** Statuses of work that's over. */
 const FINISHED = /^(done|cancell?ed|won'?t do)$/i;
-/** The status of a task put off with "Not now": on the waiting list, out of the suggestions. */
-export const WAITING = "Waiting";
-const isWaiting = (n) => String(n.props.status ?? "").trim().toLowerCase() === WAITING.toLowerCase();
+/** A task put off with Pause or "Not now" (Paused, or the older Waiting): on the paused list, out of the suggestions. */
+const isWaiting = (n) => isPaused(n.props);
 
 export function suggestTasks(notes, { areas = [], count = 3, blocked = null, order = "priority-newest" } = {}) {
   const want = listProp(areas);
@@ -1017,10 +1031,10 @@ export function waitingDays(value) {
   return Number.isSafeInteger(days) && days > 0 ? days : 7;
 }
 
-/** Only an unassigned task with a deferral date comes back by itself. */
+/** Only an unassigned paused task comes back by itself, the waiting days after its pause (or older `waiting_since`). */
 export function waitingReady(props, days = 7, today = isoDate()) {
   if (!isWaiting({ props }) || !blank(props.assignee)) return false;
-  const since = isoDay(props.waiting_since);
+  const since = isoDay(props.paused_since || props.waiting_since);
   const start = new Date(`${since}T00:00:00Z`);
   return Number.isFinite(start.getTime()) && start.toISOString().slice(0, 10) === since
     && Date.parse(`${today}T00:00:00Z`) - start.getTime() >= waitingDays(days) * 86400000;
@@ -1048,8 +1062,10 @@ export function questionTasks(notes, owner = "", login = "") {
  * The answer written on a task: what follows its `**Answer:**` line (or an *Answer* heading), up to the next
  * heading, a `---` line or the acceptance criteria (a checkbox line, for a task with no heading over them),
  * trimmed. With a configured { login, agent }, a linked posted reply is the fallback; otherwise "".
+ * A current Question comment supersedes written legacy answers and requires its own linked reply.
  */
 export function taskAnswer(text, identity = {}) {
+  if (pendingQuestion(text)?.comment) return taskCommentAnswer(text, identity)?.text || "";
   return writtenTaskAnswer(text) || taskCommentAnswer(text, identity)?.text || "";
 }
 
@@ -1067,18 +1083,48 @@ function writtenTaskAnswer(text) {
   return [first, ...original.slice(lines[at].line + 1, end?.line)].join("\n").trim();
 }
 
-/** The current Question section, bound to both its prompt and its lifetime in the task. */
+/** The latest Question comment (or an older Question section), bound to its content and lifetime. */
 function pendingQuestion(text) {
   const src = toLf(text), fm = splitFrontMatter(src);
   const question = fm && /^question:[ \t]*(.+)$/m.exec(fm.raw)?.[1]?.trim();
   if (!question || /^(?:"\s*"|'\s*'|null|~)$/i.test(question)) return null;
   const lines = src.split("\n"), prose = [...proseLines(lines)];
+  const marker = /^\s*<!-- question-id: ([\w-]+) -->\s*$/;
+  let comment = null;
+  for (let i = 0; i < prose.length; i++) {
+    const p = prose[i];
+    if (p.section !== "comments" || !/^ {0,3}- /.test(p.text) || !commentHeader(p.text.trimStart().slice(2))) continue;
+    const body = [];
+    let end = lines.length;
+    for (let j = i + 1; j < prose.length; j++) {
+      if (prose[j].section !== "comments" || prose[j].boundary
+        || /^ {0,3}- /.test(prose[j].text) && commentHeader(prose[j].text.trimStart().slice(2))) {
+        end = prose[j].line;
+        break;
+      }
+      body.push(prose[j]);
+    }
+    const prompt = lines.slice(p.line + 1, end);
+    const first = body.find((l) => l.text.trim() && !marker.test(l.text));
+    const firstRaw = prompt.find((l) => l.trim() && !marker.test(l));
+    const indent = p.text.match(/^ */)[0] + "    ";
+    // Require the literal first body line: quotes, code examples and ordinary follow-ups aren't questions.
+    if (!first || firstRaw !== first.text || !first.text.startsWith(indent)
+      || !/^\*\*Question:\*\*(?:\s|$)/.test(first.text.slice(indent.length))) continue;
+    comment = {
+      comment: true,
+      line: first.line,
+      indent,
+      id: prompt.map((l) => marker.exec(l)?.[1]).find(Boolean) || "",
+      context: question + "\n" + p.text + "\n" + prompt.filter((l) => !marker.test(l)).join("\n").trim(),
+    };
+  }
+  if (comment) return comment;
   const at = prose.findIndex((p) => (!p.section || p.section === "description") && /^#{2,6}\s+(?:\S+\s+)?Question\s*$/i.test(p.text));
   if (at < 0) return null;
   const start = prose[at].line;
   const end = prose.slice(at + 1).find((p) => p.boundary || /^#{1,6}\s|^\s*\*\*Answer:?\*\*:?/i.test(p.text))?.line ?? lines.length;
   const prompt = lines.slice(start + 1, end);
-  const marker = /^<!-- question-id: ([\w-]+) -->$/;
   const id = prompt.map((l) => marker.exec(l)?.[1]).find(Boolean) || "";
   const context = question + "\n" + prompt.filter((l) => !marker.test(l)).join("\n").trim();
   return { line: start, id, context };
@@ -1126,10 +1172,10 @@ export function taskAreas(notes) {
 export const PRIORITIES = ["High", "Medium", "Low"];
 
 /**
- * The waiting list: tasks put off with "Not now" (`status: Waiting`), from [{ path, props }]. Those in
+ * The paused list: tasks put off with Pause or "Not now" (`status: Paused`, or the older Waiting), from [{ path, props }]. Those in
  * `areas` (any when empty) or claimed by `owner`; highest priority, then newest, first.
  */
-/** An epic isn't worked on itself (its parts are), so it's never suggested or put on the waiting list. */
+/** An epic isn't worked on itself (its parts are), so it's never suggested or put on the paused list. */
 const isEpic = (n) => String(n.props.type ?? "").trim().toLowerCase() === "epic";
 
 export function waitingTasks(notes, { areas = [], owner = "", login = "", order = "priority-newest" } = {}) {
@@ -1162,7 +1208,7 @@ export function taskState(text) {
   // An open question (a `question` property) waits for its answer first.
   const question = String((fm && /^question:[ \t]*(.*?)[ \t]*$/m.exec(fm.raw)?.[1]) ?? "").replace(/^(["'])(.*)\1$/, "$2").trim();
   if (question) return { state: "decision", reason: `Waiting for an answer: ${clip(question)}` };
-  const prose = [...proseLines(body.split("\n"))].filter(({ section }) => section !== "comments" && section !== "work-history");
+  const prose = [...proseLines(body.split("\n"))].filter(({ section }) => section !== "comments" && section !== "work-history" && section !== "task-history");
   const story = prose.map(({ text }) => text).join("\n");
   const plain = story.replace(/`[^`\n]*`/g, "").replace(/"[^"\n]*"|“[^”\n]*”/g, "");
   const title = /^#\s+(.*)$/m.exec(story)?.[1] ?? "";
@@ -1280,7 +1326,7 @@ export function reposToCheck(listing, { seen = {}, known = [], removed = [] } = 
  * with no setup has had all along; `optional` ones start off in a new setup, until a project turns them on.
  */
 export const TASK_FIELDS = [
-  { key: "status", label: "Status", kind: "choice", values: ["To Do", "In Progress", "Testing", "Blocked", "Waiting", "Done"], legacy: true },
+  { key: "status", label: "Status", kind: "choice", values: ["To Do", "In Progress", "Testing", "Blocked", "Paused", "Done"], legacy: true },
   { key: "priority", label: "Priority", kind: "choice", values: ["High", "Medium", "Low"], legacy: true },
   { key: "assignee", label: "Assignee", kind: "person", legacy: true },
   { key: "area", label: "Area", kind: "text", legacy: true },
@@ -1566,7 +1612,7 @@ export function subtasksOf(notes, path, { prop = "part_of", resolve, setup = nul
   const status = fieldProp(setup, "status");
   const tasks = notes
     .filter((n) => n.path !== path && linkTarget(n.props[prop]) && resolve(linkTarget(n.props[prop]), n.path) === path)
-    .map((n) => ({ path: n.path, id: String(n.props.id ?? "").trim(), status: String(n.props[status] ?? "").trim(), done: isDoneStatus(n.props[status], setup) }))
+    .map((n) => ({ path: n.path, id: String(n.props.id ?? "").trim(), status: epicPaused(notes, n.path, { statusKey: status, typeKey: fieldProp(setup, "type"), parentKey: prop, resolve, done: value => isDoneStatus(value, setup), target: linkTarget }) ? "Paused" : String(n.props[status] ?? "").trim(), done: isDoneStatus(n.props[status], setup) }))
     .sort((a, b) => a.done - b.done || a.id.localeCompare(b.id, undefined, { numeric: true }) || a.path.localeCompare(b.path));
   return { tasks, done: tasks.filter((t) => t.done).length, total: tasks.length };
 }
@@ -1684,6 +1730,55 @@ export function findTask(notes, input) {
     || null;
 }
 
+// ---- task IDs in text: links and the picker ----
+
+/**
+ * A task ID in text, like `C-42` or `T-45`: a capital letter (then up to nine capitals or digits), a hyphen and a
+ * number; not right after a letter, a digit or one of `-_/#.@`, and not followed by more of a word. Group 1 is what
+ * comes before the ID, group 2 the ID.
+ */
+export const TASK_REF = /(^|[^\p{L}\p{N}\-_/#.@`])([A-Z][A-Z0-9]{0,9}-\d+)(?![\p{L}\p{N}_]|-[\p{L}\p{N}])/gu;
+
+/** Every task that has an ID, as [{ id, path, name }] (`name` is the note's file name, what `[[...]]` links to), newest ID first. */
+export function taskIds(notes) {
+  return (notes || [])
+    .map((n) => ({ id: String(n.props?.id ?? "").trim(), path: n.path, name: n.path.slice(n.path.lastIndexOf("/") + 1).replace(/\.md$/i, "") }))
+    .filter((t) => /^[A-Z][A-Z0-9]{0,9}-\d+$/.test(t.id))
+    .sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
+}
+
+/**
+ * The tasks a picker offers for `typed`, an ID's prefix and what follows it: `C-` offers every `C-` task, `C-12` those
+ * whose ID starts with `C-12`, `C-link` (or `C-link-task`) those whose name has each word. At most `limit`, newest
+ * first. Null when no task's ID has that prefix, so `UTF-8` or `e-mail` opens nothing.
+ */
+export function matchTaskRefs(tasks, typed, limit = 30) {
+  const m = /^([A-Z][A-Z0-9]*-)(.*)$/s.exec(typed);
+  if (!m) return null;
+  const [, prefix, rest] = m;
+  const own = tasks.filter((t) => t.id.startsWith(prefix) && /^\d+$/.test(t.id.slice(prefix.length)));
+  if (!own.length) return null;
+  const q = rest.toLowerCase();
+  const words = q.split("-").filter(Boolean);
+  const found = /^\d+$/.test(q) ? own.filter((t) => t.id.slice(prefix.length).startsWith(q))
+    : own.filter((t) => words.every((w) => t.name.toLowerCase().includes(w)));
+  return found.slice(0, limit);
+}
+
+/** Each task's ID by its path (a Map), from `taskIds`' list: what the file list shows before a task's name. */
+export const taskIdsByPath = (tasks) => new Map((tasks || []).map((t) => [t.path, t.id]));
+
+/**
+ * How well a task's ID answers a search in the file list, ignoring case: 2 when it's the whole ID (`t-3`), 1 when the
+ * ID starts with it (`t-`, `T-1` for T-12), 0 when not, or when there's no ID.
+ */
+export function taskIdMatch(id, query) {
+  const q = String(query ?? "").trim().toLowerCase();
+  const own = String(id ?? "").toLowerCase();
+  if (!q || !own) return 0;
+  return own === q ? 2 : own.startsWith(q) ? 1 : 0;
+}
+
 // ---- sprints ----
 
 /** A date property as `YYYY-MM-DD`: YAML gives a Date, JSON a string; "" when it isn't one. */
@@ -1791,6 +1886,15 @@ export function sprintCapacity(sprintNotes, tasks, { today, sprintProp = "sprint
   return samples.length ? { unit, samples, average: samples.reduce((sum, x) => sum + x.value, 0) / samples.length } : null;
 }
 
+/** Starting unassigned work assigns the current person; existing ownership and epics stay intact. */
+export function workAssigneeProps(props, { setup = null, person = "" } = {}) {
+  const field = setup?.fields.find((f) => f.key === "assignee"), prop = fieldProp(setup, "assignee");
+  if (!String(person).trim() || (setup?.configured && !field?.on) || !blank(props[prop])
+    || String(props[fieldProp(setup, "status")] ?? "").trim().toLowerCase() !== "in progress"
+    || String(props[fieldProp(setup, "type")] ?? "").trim().toLowerCase() === "epic") return [];
+  return [[prop, String(person).trim()]];
+}
+
 /** Property edits for work happening now. Completed work and epics keep their history. */
 export function workSprintProps(props, { setup = null, current = null } = {}) {
   const field = setup?.fields.find((f) => f.key === "sprint");
@@ -1869,15 +1973,17 @@ export function sprintTasks(notes, path, { setup = null, resolve, owner = null }
   }
   const at = (s) => { const i = order.indexOf(s.toLowerCase()); return i < 0 ? order.length + (s ? 0 : 1) : i; };
   groups.sort((a, b) => at(a.status) - at(b.status));
+  const paused = tasks.filter(t => isPausedStatus(t.status));
+  const active = tasks.filter(t => !isPausedStatus(t.status));
   const sum = (list) => list.reduce((n, t) => n + (t.points ?? 0), 0);
-  const hasPoints = tasks.some((t) => t.points != null);
+  const hasPoints = active.some((t) => t.points != null);
   const unit = estimate?.unit ?? "points";
   const ownerSet = !!owner && (!!foldName(owner.name) || !!String(owner.login ?? "").trim());
-  const own = ownerSet ? tasks.filter((t) => assigneeMatches(t.assignee, owner)) : [];
+  const own = ownerSet ? active.filter((t) => assigneeMatches(t.assignee, owner)) : [];
   return {
-    groups, total: tasks.length, done: tasks.filter((t) => t.done).length,
-    points: hasPoints ? { done: sum(tasks.filter((t) => t.done)), total: sum(tasks), unit } : null,
-    open: tasks.filter((t) => !t.done),
+    groups, paused: paused.length, total: active.length, done: active.filter((t) => t.done).length,
+    points: hasPoints ? { done: sum(active.filter((t) => t.done)), total: sum(active), unit } : null,
+    open: active.filter((t) => !t.done),
     mine: ownerSet ? {
       total: own.length, done: own.filter((t) => t.done).length,
       points: own.some((t) => t.points != null) ? { done: sum(own.filter((t) => t.done)), total: sum(own), unit } : null,
@@ -1938,6 +2044,196 @@ export function boardColumns(notes, options, setup, { sprint = null, resolve, id
   return columns;
 }
 
+
+/** Visible lanes, including an explicit empty lane; area cards may occur in more than one row. */
+export function boardLanes(columns, notes, mode, setup, resolve) {
+  if (!mode) return [{ key: "", label: "", value: "", columns }];
+  const field = mode === "epic" ? "part_of" : mode;
+  const prop = fieldProp(setup, field), type = fieldProp(setup, "type");
+  const byPath = new Map(notes.map(n => [n.path, n]));
+  const lanes = new Map();
+  const add = (value, label = value) => {
+    const key = String(value).toLowerCase();
+    if (!lanes.has(key)) lanes.set(key, { key, label, value, columns: columns.map(c => ({ status: c.status, cards: [] })) });
+    return lanes.get(key);
+  };
+  if (mode === "epic") {
+    for (const n of notes) if (String(n.props[type] ?? "").trim().toLowerCase() === "epic") add(n.path, [n.props.id, n.path.split("/").at(-1).replace(/\.md$/i, "")].filter(Boolean).join(" "));
+  } else if (mode === "area" || mode === "type") {
+    for (const value of setup.fields.find(f => f.key === mode)?.values ?? []) if (mode !== "type" || value.toLowerCase() !== "epic") add(value);
+  }
+  const none = add("", "No " + mode);
+  for (const [i, column] of columns.entries()) for (const card of column.cards) {
+    const props = byPath.get(card.path)?.props ?? {};
+    const laneCard = { ...card, laneRaw: props[prop] };
+    let values;
+    if (mode === "epic") {
+      const seen = new Set([card.path]); let from = card.path, target = linkTarget(props[prop]), epic = "";
+      while (target) {
+        const path = resolve?.(target, from), parent = byPath.get(path);
+        if (!parent || seen.has(path)) break;
+        seen.add(path);
+        if (String(parent.props[type] ?? "").trim().toLowerCase() === "epic") { epic = path; break; }
+        from = path; target = linkTarget(parent.props[prop]);
+      }
+      values = epic ? [epic] : [];
+    } else values = mode === "area" ? card.area : [String(props[prop] ?? "").trim()].filter(Boolean);
+    for (const value of new Map(values.map(v => String(v).trim()).filter(Boolean).map(v=>[v.toLowerCase(),v])).values()) add(value).columns[i].cards.push(laneCard);
+    if (!values.length) none.columns[i].cards.push(laneCard);
+  }
+  return [...lanes.values()].sort((a,b) => !a.key ? 1 : !b.key ? -1 : a.label.localeCompare(b.label));
+}
+
+/** Moving an area replaces its source value; the empty lane clears the field. */
+export function boardLaneEdits(card, mode, from, to, setup, notes, resolve) {
+  if (!mode || from.key === to.key) return [];
+  const prop = fieldProp(setup, mode === "epic" ? "part_of" : mode);
+  let value = to.value;
+  if (mode === "area") {
+    const kept = card.area.filter(a => a.toLowerCase() !== from.value.toLowerCase());
+    value = to.value ? [...new Map([...kept, to.value].map(v=>[v.toLowerCase(),v])).values()] : [];
+  } else if (mode === "epic" && value) {
+    const target = notes.find(n => n.path === value);
+    if (!target || String(target.props[fieldProp(setup,"type")] ?? "").trim().toLowerCase() !== "epic") throw Error("The target epic is no longer available.");
+    const problem = parentProblem(notes, card.path, value, { prop, resolve });
+    if (problem) throw Error(problem);
+    value = `[[${value.replace(/\.md$/i, "")}]]`;
+  }
+  return [[prop, value]];
+}
+
+/** A ```delivery-plan block's options, one per line: rows, sprints, past, areas, unplanned. */
+export function deliveryPlanOptions(src) {
+  const options = { rows: "epic", sprints: 4, past: 1, areas: [], unplanned: false };
+  const seen = new Set();
+  for (const line of String(src ?? "").split(/\r?\n/)) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const m = /^\s*([a-z]+)\s*:\s*(.*?)\s*$/i.exec(line);
+    const key = m?.[1].toLowerCase();
+    if (!m || !["rows", "sprints", "past", "areas", "unplanned"].includes(key)) throw Error("Use rows, sprints, past, areas or unplanned in a delivery-plan block.");
+    if (seen.has(key)) throw Error(`The delivery-plan option ${key} is repeated.`);
+    seen.add(key);
+    const value = m[2];
+    if (key === "rows") {
+      if (!["epic", "area"].includes(value.toLowerCase())) throw Error("Rows must be epic or area.");
+      options.rows = value.toLowerCase();
+    } else if (key === "sprints" || key === "past") {
+      const n = Number(value), [low, high] = key === "sprints" ? [1, 12] : [0, 12];
+      if (!/^\d+$/.test(value) || n < low || n > high) throw Error(key === "sprints" ? "Sprints must be a whole number from 1 to 12." : "Past must be a whole number from 0 to 12.");
+      options[key] = n;
+    } else if (key === "areas") {
+      const areas = new Map();
+      for (const v of value.split(",").map((x) => x.trim()).filter(Boolean)) if (!areas.has(foldName(v))) areas.set(foldName(v), v);
+      options.areas = [...areas.values()];
+    } else {
+      if (!/^(yes|no|show|hide)$/i.test(value)) throw Error("Unplanned must be yes or no.");
+      options.unplanned = /^(yes|show)$/i.test(value);
+    }
+  }
+  return options;
+}
+
+/**
+ * A delivery plan: the sprints in view as columns, oldest first, and one row per epic (or area) with the tasks each
+ * sprint holds. `sprintList` is from `sprints()`. A task is in the sprint its sprint property links to; one with no
+ * sprint but a due date is in the dated sprint that holds that day. A card is flagged when a task in its `blocked_by`
+ * is open and lands in a later sprint (or in none). Epics are rows, not cards. Sprints without a start date are left
+ * out of the timeline; `undated` counts them. `hidden` counts the planned tasks outside the sprints in view.
+ */
+export function deliveryPlan(notes, sprintList, options, setup, { resolve, today }) {
+  const key = Object.fromEntries(["status", "assignee", "area", "type", "part_of", "sprint", "due", "blocked_by"]
+    .map((k) => [k, fieldProp(setup, k)]));
+  const term = (v) => String(v ?? "").trim();
+  const dated = sprintList.filter((s) => s.start)
+    .sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const order = new Map(dated.map((s, i) => [s.path, i]));
+  const byPath = new Map(notes.map((n) => [n.path, n]));
+  const isEpic = (n) => foldName(n?.props[key.type]) === "epic";
+  // Where a task lands: its sprint link, else the dated sprint holding its due day.
+  const lands = (n) => {
+    const target = linkTarget(n.props[key.sprint]);
+    if (target) {
+      const path = resolve?.(target, n.path);
+      const linked = dated.find((s) => s.path === path) ?? dated.find((s) => s.name.toLowerCase() === linkName(target).toLowerCase());
+      if (linked) return { sprint: linked, via: "sprint" };
+      if (sprintList.some((s) => s.path === path)) return { sprint: null, via: "undated" };
+    }
+    const due = isoDay(n.props[key.due]);
+    const holder = due ? dated.find((s) => s.start <= due && (s.end || s.start) >= due) : null;
+    return holder ? { sprint: holder, via: "due", due } : { sprint: null, via: "" };
+  };
+  const anchor = Math.max(0, [dated.findIndex((s) => s.when === "now"), dated.findIndex((s) => s.when === "next")].find((i) => i >= 0) ?? dated.length - 1);
+  const first = Math.max(0, Math.min(anchor - options.past, dated.length - options.sprints));
+  const columns = dated.slice(first, first + options.sprints).map((s) => ({ ...s, release: s.end || "" }));
+  const shown = new Set(columns.map((s) => s.path));
+  if (options.unplanned) columns.push({ path: "", name: "Unplanned", start: "", end: "", goal: "", when: "", release: "" });
+  const areaOf = (n) => {
+    const raw = n.props[key.area];
+    return (Array.isArray(raw) ? raw : term(raw).split(",")).map(linkName).filter(Boolean);
+  };
+  const wanted = options.areas.map(foldName);
+  const epicOf = (n) => {
+    const seen = new Set([n.path]);
+    let from = n.path, target = linkTarget(n.props[key.part_of]);
+    while (target) {
+      const path = resolve?.(target, from), parent = byPath.get(path);
+      if (!parent || seen.has(path)) return "";
+      if (isEpic(parent)) return path;
+      seen.add(path); from = path; target = linkTarget(parent.props[key.part_of]);
+    }
+    return "";
+  };
+  const rows = new Map();
+  const row = (value, label) => {
+    const k = value.toLowerCase();
+    if (!rows.has(k)) rows.set(k, { key: k, label, value, cells: columns.map(() => []) });
+    return rows.get(k);
+  };
+  let hidden = 0;
+  for (const n of notes) {
+    if (isEpic(n)) continue;
+    const area = areaOf(n);
+    if (wanted.length && !area.some((a) => wanted.includes(foldName(a)))) continue;
+    const status = term(n.props[key.status]), done = isDoneStatus(status, setup);
+    const where = lands(n);
+    const column = where.sprint ? (shown.has(where.sprint.path) ? columns.findIndex((c) => c.path === where.sprint.path) : -1)
+      : options.unplanned && !done && where.via !== "undated" ? columns.length - 1 : -1;
+    if (column < 0) { if (where.sprint) hidden++; continue; }
+    const at = where.sprint ? order.get(where.sprint.path) : Infinity;
+    const blockers = [];
+    for (const target of (Array.isArray(n.props[key.blocked_by]) ? n.props[key.blocked_by] : [n.props[key.blocked_by]]).map(linkTarget).filter(Boolean)) {
+      const blocker = byPath.get(resolve?.(target, n.path));
+      if (!blocker || isDoneStatus(blocker.props[key.status], setup)) continue;
+      const there = lands(blocker), when = there.sprint ? order.get(there.sprint.path) : Infinity;
+      if (when > at || (when === Infinity && at !== Infinity)) blockers.push({ path: blocker.path, id: term(blocker.props.id), sprint: there.sprint?.name ?? "" });
+    }
+    const card = { path: n.path, id: term(n.props.id), status, assignee: term(n.props[key.assignee]), done,
+      sprint: where.sprint?.path ?? "", sprintRaw: n.props[key.sprint] ?? "", via: where.via, due: where.due ?? "", blockers };
+    const values = options.rows === "epic" ? [epicOf(n)].filter(Boolean) : area;
+    for (const value of new Map(values.map((v) => [v.toLowerCase(), v])).values()) {
+      const epic = byPath.get(value);
+      row(value, options.rows === "epic" ? [term(epic?.props.id), noteName(value)].filter(Boolean).join(" ") : value).cells[column].push(card);
+    }
+    if (!values.length) row("", options.rows === "epic" ? "No epic" : "No area").cells[column].push(card);
+  }
+  const rank = (c) => (c.done ? 1 : 0);
+  for (const r of rows.values()) for (const cell of r.cells) cell.sort((a, b) => rank(a) - rank(b) || idNum({ props: { id: a.id } }) - idNum({ props: { id: b.id } }) || a.path.localeCompare(b.path));
+  return {
+    columns, hidden, undated: sprintList.length - dated.length, today,
+    rows: [...rows.values()].sort((a, b) => !a.key ? 1 : !b.key ? -1 : a.label.localeCompare(b.label, undefined, { numeric: true })),
+  };
+}
+
+/**
+ * The edit that moves a delivery-plan card to another sprint (`target` a sprint from the plan, or the Unplanned
+ * column, whose path is empty). Work in progress stays in the current sprint: saving it puts it back there anyway.
+ */
+export function deliveryMoveEdits(card, target, setup, current = null) {
+  if ((target?.path ?? "") === card.sprint) return [];
+  if (foldName(card.status) === "in progress" && current && target?.path !== current.path)
+    throw Error(`${card.id || "This task"} is in progress, so it stays in ${current.name}. Change its status first to plan it elsewhere.`);
+  return [[fieldProp(setup, "sprint"), target?.path ? `[[${target.name}]]` : ""]];
+}
 
 /** Tasks waiting for this person's review. A declared reviewer takes precedence over the assignee. */
 export function reviewTasks(notes, setup, identity, statuses = ["Testing"]) {
@@ -2112,4 +2408,61 @@ export function findHref(repoId, { tags = [], stars = null } = {}) {
   if (stars != null) q.set("stars", String(stars));
   const s = q.toString();
   return `#/find${s ? `?${s}` : ""}`;
+}
+
+/** The Backlog page's filter in its address: `status=` (each picked status) and `done=1` to list finished tasks too. */
+export function backlogParams(params) {
+  const statuses = [...new Set(params.getAll("status").map((s) => s.trim()).filter(Boolean))];
+  return { statuses, done: params.get("done") === "1" };
+}
+
+/** The address of the Backlog page for a vault, with a filter. */
+export function backlogHref(repoId, { statuses = [], done = false } = {}) {
+  const q = new URLSearchParams();
+  if (repoId) q.set("vault", repoId);
+  for (const s of statuses) q.append("status", s);
+  if (done) q.set("done", "1");
+  const s = q.toString();
+  return `#/backlog${s ? `?${s}` : ""}`;
+}
+
+/**
+ * Every task of a vault for the Backlog page, from [{ path, props }] (the tasks folder's notes):
+ * [{ path, name, id, status, priority, assignee, area, type, sprint, done }]. Finished tasks only with `done`;
+ * `statuses` keeps those statuses (any case); `q` keeps the tasks whose name, ID, assignee, area or type has it.
+ * Sorted by status in the setup's order (unknown ones after, no status last), then by priority in the setup's
+ * order, then the newest first (the highest ID number), then by name. An older Waiting sorts as Paused.
+ */
+export function backlogTasks(notes, setup = null, { statuses = [], done = false, q = "" } = {}) {
+  const text = (v) => (Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") : String(v ?? "").trim());
+  const values = (key) => (setup?.fields.find((f) => f.key === key)?.values ?? TASK_FIELDS.find((f) => f.key === key).values)
+    .map((v) => v.toLowerCase());
+  const statusOrder = values("status"), priorityOrder = values("priority");
+  const rank = (order, v) => {
+    if (!v) return order.length + 1;
+    const i = order.indexOf(v.toLowerCase());
+    return i < 0 ? order.length : i;
+  };
+  const pausedAt = statusOrder.indexOf("paused");
+  const statusRank = (v) => (pausedAt >= 0 && /^waiting$/i.test(v) ? pausedAt : rank(statusOrder, v));
+  const number = (id) => Number(/(\d+)\s*$/.exec(id)?.[1] ?? -1);
+  const want = new Set(statuses.map((s) => s.toLowerCase()));
+  const needle = q.trim().toLowerCase();
+  return notes
+    .map((n) => {
+      const prop = (key) => text(n.props?.[fieldProp(setup, key)]);
+      const status = prop("status");
+      return {
+        path: n.path, name: n.path.slice(n.path.lastIndexOf("/") + 1).replace(/\.md$/i, ""), id: text(n.props?.id),
+        status, priority: prop("priority"), assignee: prop("assignee"), area: prop("area"), type: prop("type"),
+        sprint: linkName(prop("sprint")), done: isDoneStatus(status, setup),
+      };
+    })
+    .filter((t) => (done || !t.done)
+      && (!want.size || want.has(t.status.toLowerCase()))
+      && (!needle || [t.name, t.id, t.assignee, t.area, t.type].some((v) => v.toLowerCase().includes(needle))))
+    .sort((a, b) => statusRank(a.status) - statusRank(b.status)
+      || rank(priorityOrder, a.priority) - rank(priorityOrder, b.priority)
+      || number(b.id) - number(a.id)
+      || a.name.localeCompare(b.name));
 }
