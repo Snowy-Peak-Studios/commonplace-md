@@ -1,7 +1,7 @@
 ---
 parent: "[[Task Board]]"
-start: 2026-11-02
-end: 2026-11-15
+start: 2026-12-21
+end: 2027-01-03
 goal: The notes on every device
 ---
 

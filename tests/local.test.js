@@ -4,7 +4,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { blobSha } from "../src/github.js";
-import { LocalSource, withLocal, isLocal, zipFiles, crc32, EXAMPLE_VAULTS, fetchExample, emptyVault, folderPermission, WORK_LOOP_FILES, hasWorkLoop, withoutWorkLoop } from "../src/local.js";
+import { LocalSource, withLocal, isLocal, zipFiles, crc32, EXAMPLE_VAULTS, fetchExample, emptyVault, folderPermission, WORK_LOOP_FILES, hasWorkLoop, withoutWorkLoop, withStarterSprints } from "../src/local.js";
+import { topTasksOptions } from "../src/markdown.js";
+import { sprints } from "../src/vault.js";
 
 const enc = (s) => new TextEncoder().encode(s);
 
@@ -148,6 +150,49 @@ test("each example vault lists all of its files", () => {
       return statSync(p).isDirectory() ? walk(p) : [relative(root, p).split("\\").join("/")];
     });
     assert.deepEqual([...example.files].sort(), walk(root).sort(), example.directory);
+  }
+});
+
+test("the example Inbox explains Tasks for today with whole sentences and balanced fences", () => {
+  const text = readFileSync(new URL("../example-vault/Notes/Inbox.md", import.meta.url), "utf8");
+  assert.match(text, /It's the ` ```top-tasks ` block, and its lines say what it shows \(the \[\[Home\]\] page says what each means\)/);
+  assert.match(text, /Free tasks are shared until someone claims them\. Claim assigns this inbox owner/);
+  const fences = text.split("\n").filter((line) => line.startsWith("```"));
+  assert.deepEqual(fences, ["```sprint", "```", "```top-tasks", "```", "```needs-attention", "```", "```new-tasks", "```"]);
+  const body = /^```top-tasks\n([\s\S]*?)\n```$/m.exec(text)[1];
+  const options = topTasksOptions(body);
+  assert.equal(options.order, "rice");
+  assert.equal(options.sprint, "current-then-next");
+});
+
+test("a new Feature guide vault starts Sprint 1 today and Sprint 2 after it, whatever the file dates", async (t) => {
+  const example = EXAMPLE_VAULTS[0];
+  const files = example.files.map((path) => ({ path, bytes: readFileSync(new URL(`../${example.directory}/${path}`, import.meta.url)) }));
+  const text = (list, path) => new TextDecoder().decode(list.find((f) => f.path === path).bytes);
+  const dated = withStarterSprints(example, files, "2027-03-10");
+  const changed = dated.filter((f, i) => f !== files[i]).map((f) => f.path);
+  assert.deepEqual(changed, ["Sprints/Sprint 1.md", "Sprints/Sprint 2.md"]);
+  assert.match(text(dated, "Sprints/Sprint 1.md"), /^start: 2027-03-10\nend: 2027-03-23\ngoal: The notes on every device$/m);
+  assert.match(text(dated, "Sprints/Sprint 2.md"), /^start: 2027-03-24\nend: 2027-04-06\ngoal: Share the notes with a friend$/m);
+  const list = sprints(["Sprints/Sprint 1.md", "Sprints/Sprint 2.md"].map((path) => ({
+    path,
+    props: { start: /^start: (.*)$/m.exec(text(dated, path))[1], end: /^end: (.*)$/m.exec(text(dated, path))[1] },
+  })), "2027-03-10");
+  assert.deepEqual(list.map((s) => `${s.name}: ${s.when}`), ["Sprint 2: next", "Sprint 1: now"]);
+  const smallTeam = EXAMPLE_VAULTS.find((item) => item.key === "small-team");
+  assert.equal(withStarterSprints(smallTeam, files, "2027-03-10"), files, "other starters keep their own dates");
+  assert.equal(withStarterSprints(example, files, "not-a-date"), files, "an invalid day leaves the files alone");
+
+  const fetch = t.mock.method(globalThis, "fetch", async (url) => {
+    const path = decodeURIComponent(new URL(url).pathname.replace(/^\/example-vault\//, ""));
+    return new Response(readFileSync(new URL(`../example-vault/${path}`, import.meta.url)));
+  });
+  const seeded = await fetchExample(example, new URL("https://example.test/example-vault/"));
+  assert.equal(fetch.mock.callCount(), example.files.length);
+  for (const path of ["Sprints/Sprint 1.md", "Sprints/Sprint 2.md"]) {
+    const start = /^start: (.*)$/m.exec(text(seeded.files, path))[1];
+    const end = /^end: (.*)$/m.exec(text(seeded.files, path))[1];
+    assert.equal(end >= start && start <= new Date().toISOString().slice(0, 10) && end >= new Date().toISOString().slice(0, 10), path === "Sprints/Sprint 1.md");
   }
 });
 

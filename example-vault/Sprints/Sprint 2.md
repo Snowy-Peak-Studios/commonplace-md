@@ -1,7 +1,7 @@
 ---
 parent: "[[Task Board]]"
-start: 2026-11-16
-end: 2026-11-29
+start: 2027-01-04
+end: 2027-01-17
 goal: Share the notes with a friend
 ---
 

@@ -5,7 +5,7 @@
 // the app doesn't change, and `withLocal` sends a local vault's calls to it.
 
 import { GitHubError, blobSha } from "./github.js";
-import { MARKER, parseMarker } from "./vault.js";
+import { MARKER, parseMarker, addDays, isoDate } from "./vault.js";
 
 /** Whether a repo is a local vault: "folder" (a folder on the disk) or "browser" (kept in this browser). */
 export const isLocal = (r) => r?.local === "folder" || r?.local === "browser";
@@ -814,6 +814,42 @@ export function fromBase64(text) {
 }
 
 /**
+ * A new vault from the Feature guide starts its two sprints on `today`: Sprint 1 runs from today for the length
+ * its note already has, and Sprint 2 follows it, so the inbox's current-sprint boxes and Tasks for today have a
+ * running sprint whenever the vault is made. Only those two notes' `start:` and `end:` lines change.
+ */
+export function withStarterSprints(example, files, today = isoDate()) {
+  const day = today instanceof Date ? isoDate(today) : String(today);
+  if (example?.directory !== "example-vault" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return files;
+  const spanOf = (head) => {
+    const start = /^start:[ \t]*["']?(\d{4}-\d{2}-\d{2})["']?[ \t]*$/m.exec(head)?.[1];
+    const end = /^end:[ \t]*["']?(\d{4}-\d{2}-\d{2})["']?[ \t]*$/m.exec(head)?.[1];
+    const a = Date.parse(`${start}T00:00:00Z`), b = Date.parse(`${end}T00:00:00Z`);
+    return Number.isFinite(a) && Number.isFinite(b) && b >= a ? Math.round((b - a) / 86400000) : null;
+  };
+  const dates = new Map();
+  let start = day;
+  for (const path of ["Sprints/Sprint 1.md", "Sprints/Sprint 2.md"]) {
+    const file = files.find((f) => f.path === path);
+    const head = file && /^---\n([\s\S]*?)\n---/.exec(decode(file.bytes))?.[1];
+    const span = head ? spanOf(head) : null;
+    if (span == null) continue;
+    const end = addDays(start, span);
+    dates.set(path, { start, end });
+    start = addDays(end, 1);
+  }
+  if (!dates.size) return files;
+  return files.map((f) => {
+    const d = dates.get(f.path);
+    if (!d) return f;
+    const text = decode(f.bytes);
+    const out = text.replace(/^(---\n[\s\S]*?\n)---/, (_m, head) =>
+      `${head.replace(/^start:.*$/m, `start: ${d.start}`).replace(/^end:.*$/m, `end: ${d.end}`)}---`);
+    return out === text ? f : { path: f.path, bytes: encode(out) };
+  });
+}
+
+/**
  * Fetches a starter before writing any notes. The feature guide keeps its existing best-effort fetch. In the
  * download, the starter comes from the packed script instead, with no fetch.
  */
@@ -838,5 +874,5 @@ export async function fetchExample(example = EXAMPLE_VAULTS[0], base = null, pac
   const marker = files.find((f) => f.path === MARKER);
   const settings = example.settings ?? (marker && parseMarker(decode(marker.bytes), "", ""));
   if (!settings) throw new GitHubError(0, "The example vault's settings could not be read.");
-  return { files, settings };
+  return { files: withStarterSprints(example, files), settings };
 }
