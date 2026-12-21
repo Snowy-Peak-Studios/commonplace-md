@@ -170,6 +170,7 @@ main { flex: 1; overflow: auto; min-height: 0; scroll-padding-top: 16px; }
 /* Keep the last controls scrollable above the card, including on setup and Help pages. */
 #main::after { content: ""; display: block; height: 156px; flex: none; }
 /* Do not compete with a dialog, a notification, the file drawer or active typing. */
+body:has(.welcome) .suggestion-box,
 body:has(dialog[open]) .suggestion-box,
 body:has(#toast.show) .suggestion-box,
 body:has(.cm-focused) .suggestion-box,

@@ -33,6 +33,11 @@ page.on('request', (r) => { const url = r.url(); if (!url.startsWith(BASE) && !/
 const visible = () => page.$eval('.suggestion-box', e => getComputedStyle(e).display !== 'none');
 try {
   await page.goto(BASE, {waitUntil:'networkidle0'});
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  assert.equal(await visible(),false,'hidden during first-run setup');
+  await page.click('.welcome [data-choice=github]');
+  await page.waitForFunction(()=>document.activeElement?.type==='password');
+  assert.equal(await visible(),false,'setup token field remains unobstructed');
   await page.evaluate(async () => {
     localStorage.clear();
     const {LocalSource} = await import('./src/local.js');
