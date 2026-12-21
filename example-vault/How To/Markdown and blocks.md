@@ -7,6 +7,8 @@ tags: [guide]
 
 Use **Edit** to write Markdown and **Read** to see the result. The examples below use files and tasks in this example vault. Open this page in **Edit** to copy the live blocks. On GitHub, the Commonplace.md blocks show their source.
 
+In Edit, select one complete **bold phrase** and press Italic (or Ctrl/Cmd+I) to add italics while keeping bold. Press it again on the selected words to remove only italics.
+
 ## Markdown basics
 
 ### Headings, text and lists
@@ -16,7 +18,7 @@ Write this:
 ~~~markdown
 #### A heading
 
-Use **bold**, *italic* and `inline code`.
+Use **bold**, *italic*, ***bold and italic*** and `inline code`.
 
 - First item
   - A subpoint
@@ -30,7 +32,7 @@ You'll see:
 
 #### A heading
 
-Use **bold**, *italic* and `inline code`.
+Use **bold**, *italic*, ***bold and italic*** and `inline code`.
 
 - First item
   - A subpoint

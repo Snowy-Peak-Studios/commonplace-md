@@ -16,6 +16,35 @@ const SAMPLES = { bold: "bold text", italic: "italic text", code: "code", bullet
 const LIST = /^([-+*]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/;
 const PREFIX = { bullets: /^\s*[-+*][ \t]+(?!\[[ xX]\](?:\s|$))/, numbers: /^\s*\d+[.)][ \t]+/, checklist: /^\s*[-+*][ \t]+\[[ xX]\](?:\s|$)/, quote: /^\s*>[ \t]?/ };
 
+// Recognize complete bold spans, including either nesting order of italic.
+// Only matching selection boundaries qualify; partial words keep the normal edit.
+function italicBoldChange(text, from, to) {
+  for (const bold of ["**", "__"]) {
+    for (const italic of ["*", "_", ""]) {
+      for (const outerItalic of [true, false]) {
+        const open = outerItalic ? italic + bold : bold + italic;
+        const close = outerItalic ? bold + italic : italic + bold;
+        const boundaries = [0, outerItalic ? italic.length : bold.length, open.length];
+        for (const edge of boundaries) {
+          const start = from - edge, end = to + edge;
+          if (start < 0 || end > text.length) continue;
+          const span = text.slice(start, end);
+          if (!span.startsWith(open) || !span.endsWith(close) || span.length <= open.length * 2) continue;
+          // Keep this shortcut to one simple span. Nested syntax, escaped markers and
+          // separate spans need individual selections rather than guessed delimiters.
+          const body = span.slice(open.length, -close.length);
+          if (/[*_`\\\r\n]/.test(body) || /^\s|\s$/.test(body) || (open.includes("_") && /[\p{L}\p{N}]/u.test((text[start - 1] || "") + (text[end] || ""))) || /[*_]/.test(text[start - 1] || "") || /[*_]/.test(text[end] || "")) continue;
+          const mark = italic ? bold : "*" + bold;
+          const tail = italic ? bold : bold + "*";
+          return { from: start, to: end, insert: mark + body + tail,
+            anchor: start + mark.length, head: start + mark.length + body.length };
+        }
+      }
+    }
+  }
+  return null;
+}
+
 /** A single undoable replacement, or null when the selection is not editable note text. */
 export function formattingChange(text, from, to, action, { vault = false } = {}) {
   if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
@@ -29,7 +58,12 @@ export function formattingChange(text, from, to, action, { vault = false } = {})
     const n = mark.length;
     const italicBoundary = action !== "italic" || (text[from - n - 1] !== "*" && text[to + n] !== "*");
     const codeWrap = action === "code" && /^(`+)([\s\S]+?)\1$/.exec(picked);
-    if (codeWrap && codeWrap[2] && !codeWrap[2].startsWith("`") && !codeWrap[2].endsWith("`")) {
+    const italicBold = action === "italic" && italicBoldChange(text, from, to);
+    if (italicBold) {
+      change = italicBold;
+    } else if (action === "italic" && /\*{2}|_{2}/.test(picked)) {
+      return null;
+    } else if (codeWrap && codeWrap[2] && !codeWrap[2].startsWith("`") && !codeWrap[2].endsWith("`")) {
       change = replace(from, to, codeWrap[2]);
     } else if (picked.length > n * 2 && picked.startsWith(mark) && picked.endsWith(mark)) {
       const inside = picked.slice(n, -n);

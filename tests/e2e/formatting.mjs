@@ -41,7 +41,7 @@ const key = async (name, shift = false) => {
 let checks = 0;
 const pass = (name) => { checks++; console.log(`PASS ${name}`); };
 try {
-  await page.setViewport({ width: 1440, height: 1000 });
+  await page.setViewport({ width: 1440, height: 1000, hasTouch: true });
   await page.goto(BASE, { waitUntil: "networkidle0" });
   await page.evaluate(async (note) => {
     localStorage.clear();
@@ -67,6 +67,15 @@ try {
   assert.equal((await state()).text, NOTE.replace("Alpha", "**Alpha**"));
   await key("i"); assert.equal((await state()).text, NOTE.replace("Alpha", "***Alpha***"));
   pass("keyboard bold and italic match toolbar actions");
+  const boldNote = NOTE.replace("Alpha", "**Alpha**");
+  await reset(boldNote, at, at + 9); await click("italic");
+  assert.equal((await state()).text, NOTE.replace("Alpha", "***Alpha***"));
+  assert.equal((await state()).selected, "Alpha");
+  await key("z"); assert.equal((await state()).text, boldNote);
+  await key("y"); assert.equal((await state()).text, NOTE.replace("Alpha", "***Alpha***"));
+  await reset(NOTE.replace("Alpha", "***Alpha***"), at, at + 11); await key("i");
+  assert.equal((await state()).text, boldNote);
+  pass("toolbar and keyboard preserve bold through italic toggles and undo/redo");
   await reset(NOTE, at); await click("bold");
   assert.equal((await state()).selected, "bold text"); assert.ok((await state()).focused);
   pass("a caret gets a selected placeholder and returns focus to the editor");
@@ -107,10 +116,23 @@ try {
   pass("formatting is hidden in Read mode");
   await reset(NOTE, at, at + 5);
   await page.waitForFunction(() => !document.querySelector("#toast").classList.contains("show"));
+  // Keep the representative note saved for settled layout snapshots.
+  await reset(NOTE.replace("Alpha", "***Alpha***"), at + 3, at + 8);
+  await key("s");
+  await page.waitForFunction(() => document.querySelector("#save-btn").disabled);
   for (const [size, width, height] of [["desktop",1440,1000],["phone",390,844],["narrow",320,640]]) {
     for (const theme of ["light","dark"]) {
-      await page.setViewport({ width, height });
+      await page.setViewport({ width, height, hasTouch: true });
       await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
+      await pause(250);
+      const boldText = NOTE.replace("Alpha", "**Alpha**");
+      await reset(boldText, at, at + 9);
+      if (size === "desktop") await click("italic");
+      else {
+        await page.tap('[data-format="italic"]');
+      }
+      assert.equal((await state()).text, NOTE.replace("Alpha", "***Alpha***"));
+      assert.equal((await state()).selected, "Alpha");
       await pause(250);
       const fit = await page.evaluate(() => {
         const box = document.querySelector("#edit-tools").getBoundingClientRect();

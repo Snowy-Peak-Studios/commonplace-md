@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, markdown, markdownLanguage } from "../vendor/vendor.js";
+import { formattingChange } from "../src/formatting.js";
+import { createMarkdown } from "../src/markdown.js";
 import { emphasisRuns, steadyRuns } from "../src/editor.js";
 
 const stateOf = (doc, head) => EditorState.create({ doc, selection: { anchor: head }, extensions: [markdown({ base: markdownLanguage })] });
@@ -52,4 +54,33 @@ test("a run is kept only while the caret is in it and its delimiters still match
   tr = state.update({ changes: { from: 8, to: 10 }, selection: { anchor: 8 } });
   mapped = emphasisRuns(state).map((r) => ({ ...r, from: tr.changes.mapPos(r.from, 1), to: tr.changes.mapPos(r.to, -1) }));
   assert.equal(steadyRuns(mapped, tr.state, emphasisRuns(tr.state)).length, 0);
+});
+
+test("formatting bold spans preserves strong syntax and rendered emphasis", () => {
+  const md = createMarkdown();
+  for (const original of ["**word**", "__word__"]) {
+    let state = stateOf(original, 0);
+    for (const italic of [true, false]) {
+      const c = formattingChange(state.doc.toString(), 0, state.doc.length, "italic");
+      state = state.update({ changes: { from: c.from, to: c.to, insert: c.insert }, selection: { anchor: c.anchor, head: c.head } }).state;
+      const classes = emphasisRuns(state).map(r => r.cls);
+      assert.ok(classes.includes("cm-strong"));
+      assert.equal(classes.includes("cm-em"), italic);
+      assert.equal(state.sliceDoc(state.selection.main.from, state.selection.main.to), "word");
+      const html = md.render(state.doc.toString());
+      assert.match(html, /<strong>word<\/strong>/);
+      assert.equal(html.includes("<em>"), italic);
+    }
+  }
+});
+
+test("ambiguous span formatting leaves rendered bold content intact", () => {
+  const md = createMarkdown();
+  for (const text of ["***one*** and ***two***", "**one**\n\n**two**"]) {
+    const c = formattingChange(text, 0, text.length, "italic");
+    const after = c ? text.slice(0, c.from) + c.insert + text.slice(c.to) : text;
+    assert.equal(after, text);
+    assert.equal(md.render(after), md.render(text));
+    assert.equal((md.render(after).match(/<strong>/g) || []).length, 2);
+  }
 });

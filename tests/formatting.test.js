@@ -80,3 +80,37 @@ test("properties and generated navigation remain protected", () => {
   assert.ok(formattingChange(nav, nav.indexOf("Body"), nav.length, "bold", { vault: true }));
   assert.equal(formattingChange("Text", 0, 4, "unknown"), null);
 });
+
+test("italic preserves bold with words, bold delimiters or all delimiters selected", () => {
+  for (const bold of ["**", "__"]) {
+    const plain = bold + "word" + bold;
+    for (const edge of [0, 2]) {
+      const a = apply(plain, edge, plain.length - edge, "italic");
+      assert.equal(a.text, "*" + plain + "*");
+      assert.equal(a.selected, "word");
+      const b = apply(a.text, a.c.anchor, a.c.head, "italic");
+      assert.equal(b.text, plain);
+      assert.equal(b.selected, "word");
+    }
+    for (const italic of ["*", "_"]) {
+      for (const outer of [true, false]) {
+        const open = outer ? italic + bold : bold + italic;
+        const close = outer ? bold + italic : italic + bold;
+        const combined = open + "word" + close;
+        for (const edge of [0, outer ? 1 : 2, 3]) {
+          const a = apply(combined, edge, combined.length - edge, "italic");
+          assert.equal(a.text, plain, combined + ":" + edge);
+          assert.equal(a.selected, "word");
+        }
+      }
+    }
+  }
+  assert.equal(apply("**two words**", 2, 5, "italic").text, "***two* words**");
+});
+
+test("ambiguous bold selections preserve their content", () => {
+  for (const text of ["***one*** and ***two***", "**one** and **two**", "**one**\n\n**two**", "__one__ and __two__", "*__one__* and *__two__*", "**one *nested* word**", "**one \x60code\x60 word**", "a__word__b", "**one\n\ntwo**"]) {
+    assert.equal(formattingChange(text, 0, text.length, "italic"), null, text);
+  }
+  assert.equal(formattingChange("a__word__b", 1, 9, "italic"), null);
+});
