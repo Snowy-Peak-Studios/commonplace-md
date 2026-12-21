@@ -105,6 +105,7 @@ export class Mirror {
         needsAllow: "", // the folder's name, while the browser waits for the person's OK
         bases: null, // path -> sha it last had from GitHub
         syncedAt: null,
+        revisions: new Map(), // path -> Map(local content hash -> original remote base)
         local: new Map(), // path -> sha, as last looked at
         shaCache: new Map(), // "path|mtime|size" -> sha, also kept on the device (`shas:` in meta)
         shasRead: false, // the kept shas are read once a session
@@ -314,10 +315,14 @@ export class Mirror {
     st.bySha.set(sha, path);
   }
 
-  /** The copy's text and base sha, for a file changed here or when GitHub can't be reached. */
+  /** The copy's text and immutable content hash; its remote upload base is tracked separately. */
   async readHere(r, files, path) {
-    const text = dec(await files.read(path));
-    return { text, sha: this.state(r).bases.get(path) ?? null };
+    const bytes = await files.read(path), text = dec(bytes);
+    const st = this.state(r), sha = await blobSha(bytes);
+    if (!st.revisions.has(path)) st.revisions.set(path, new Map());
+    const versions = st.revisions.get(path);
+    if (!versions.has(sha)) versions.set(sha, st.bases.get(path) ?? null);
+    return { text, sha };
   }
 
   /**
@@ -332,7 +337,9 @@ export class Mirror {
       if (st.offline || st.changed.has(path)) return this.readHere(r, files, path);
       const sha = st.remote.get(path);
       if (sha && st.local.get(path) === sha) {
-        try { return { text: dec(await files.read(path)), sha }; } catch { /* read it from GitHub */ }
+        try {
+          return await this.readHere(r, files, path);
+        } catch { /* read it from GitHub */ }
       }
     }
     try {
@@ -402,11 +409,23 @@ export class Mirror {
    * Keeps a save in the copy to upload later (GitHub can't be reached): the file is written, and the save waits
    * with the sha it was based on (the first one, if it waited already), its time and its commit message.
    */
-  async wait(r, files, path, text, base, message) {
+  /** Check bytes, not timestamps: external tools can preserve both size and modification time. */
+  async checkLocal(r, files, path, base) {
+    let current = null;
+    try { current = await blobSha(await files.read(path)); } catch (e) { if (e.status !== 404) throw e; }
+    const expected = base ?? null;
+    if (current !== expected) throw new GitHubError(409,
+      path + " changed on this device since it was opened. Your draft is kept; copy it before reloading the current folder version.");
+  }
+
+  async wait(r, files, path, text, base, message, revision = base) {
+    await this.checkLocal(r, files, path, revision);
     const st = this.state(r);
     const bytes = enc(text);
     await files.write(path, bytes);
     const sha = await blobSha(bytes);
+    if (!st.revisions.has(path)) st.revisions.set(path, new Map());
+    if (!st.revisions.get(path).has(sha)) st.revisions.get(path).set(sha, base ?? null);
     st.local.set(path, sha);
     st.bySha.set(sha, path);
     st.changed.add(path);
@@ -421,13 +440,16 @@ export class Mirror {
   }
 
   async writeText(github, r, path, text, sha, message) {
+    const versions = this.state(r).revisions.get(path);
+    const base = sha && this.state(r).bases?.get(path) === sha ? sha
+      : versions?.has(sha) ? versions.get(sha) : sha;
     let res;
     try {
-      res = await github.writeText(r, path, text, sha, message);
+      res = await github.writeText(r, path, text, base, message);
     } catch (e) {
       const files = unreachable(e) && this.inVault(r, path) && (await this.files(r));
       if (!files) throw e;
-      return { sha: await this.wait(r, files, path, text, sha, message), commit: null, parent: null, waiting: true };
+      return { sha: await this.wait(r, files, path, text, base, message, sha), commit: null, parent: null, waiting: true };
     }
     await this.written(r, path, text, res.sha).catch(() => {});
     return res;
@@ -448,7 +470,14 @@ export class Mirror {
       const files = unreachable(e) && list.every((f) => this.inVault(r, f.path)) && (await this.files(r));
       if (!files) throw e;
       const shas = {};
-      for (const f of list) shas[f.path] = await this.wait(r, files, f.path, f.text, this.state(r).bases.get(f.path) ?? null, message);
+      // Older batch callers omit revisions: check the latest tree's local version in that case.
+      // Explicit revisions retain stronger protection across background reads and refreshes.
+      const revisions = list.map((f) => f.sha ?? this.state(r).local.get(f.path) ?? null);
+      for (let i = 0; i < list.length; i++) await this.checkLocal(r, files, list[i].path, revisions[i]);
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        shas[f.path] = await this.wait(r, files, f.path, f.text, this.state(r).bases.get(f.path) ?? null, message, revisions[i]);
+      }
       return { commit: null, parent: null, shas, waiting: true };
     }
     for (const f of list) await this.written(r, f.path, f.text, res.shas?.[f.path]).catch(() => {});

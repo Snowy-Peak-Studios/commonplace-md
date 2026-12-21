@@ -161,8 +161,8 @@ test("a file changed on the disk is shown as it is and never overwritten", async
   await m.state(repo).syncing;
   assert.ok(t.changed.has("Wiki/Home.md"));
   assert.equal(dec(mem.files.get("Wiki/Home.md").bytes), "home, edited by an agent\n");
-  // The app reads the disk's text with the base sha, so a save would be checked against GitHub's last known version.
-  assert.deepEqual(await m.readText(gh, repo, "Wiki/Home.md"), { text: "home, edited by an agent\n", sha: base });
+  // Disk revisions identify the bytes read; remote upload bases are tracked separately.
+  assert.deepEqual(await m.readText(gh, repo, "Wiki/Home.md"), { text: "home, edited by an agent\n", sha: await blobSha("home, edited by an agent\n") });
   // The merge view asks GitHub itself.
   assert.equal((await m.readText(gh, repo, "Wiki/Home.md", { fresh: true })).text, "home, changed on GitHub\n");
 });
@@ -378,4 +378,88 @@ test("eachAtMost runs every item, never more than n at once; keptShas drops what
   await eachAtMost([], 3, async () => { throw new Error("never"); });
   assert.ok(HASH_AT_ONCE > 1 && HASH_AT_ONCE <= 16);
   assert.deepEqual([...keptShas(new Map([["a|1|2", "x"], ["b|1|2", "y"]]), new Set(["b|1|2"]))], [["b|1|2", "y"]]);
+});
+
+
+test("offline save refuses external edits, deletion and new-file collisions without queue changes", async () => {
+  for (const action of ["edit", "delete", "create"]) {
+    const { gh, mem, m } = await synced({ "Wiki/Home.md": "home\n" });
+    gh.online = false;
+    const path = action === "create" ? "Wiki/New.md" : "Wiki/Home.md";
+    const opened = action === "create" ? { sha: null } : await m.readText(gh, repo, path);
+    if (action === "delete") await mem.remove(path); else mem.edit(path, "external\n");
+    const before = mem.files.get(path)?.bytes;
+    const bases = [...m.state(repo).bases], pending = [...m.state(repo).pending];
+    await assert.rejects(m.writeText(gh, repo, path, "mine\n", opened.sha, "Edit"), e => e.isConflict);
+    assert.deepEqual(mem.files.get(path)?.bytes, before);
+    assert.deepEqual([...m.state(repo).bases], bases);
+    assert.deepEqual([...m.state(repo).pending], pending);
+  }
+});
+
+test("offline save supports an agent-edited copy opened before editing and repeated saves", async () => {
+  const { gh, mem, m } = await synced({ "Wiki/Home.md": "home\n" });
+  mem.edit("Wiki/Home.md", "agent\n");
+  gh.online = false;
+  await m.tree(gh, repo, "main");
+  const opened = await m.readText(gh, repo, "Wiki/Home.md");
+  assert.equal(opened.text, "agent\n");
+  await m.writeText(gh, repo, "Wiki/Home.md", "mine\n", opened.sha, "Edit");
+  const again = await m.readText(gh, repo, "Wiki/Home.md");
+  await m.writeText(gh, repo, "Wiki/Home.md", "mine twice\n", again.sha, "Edit again");
+  assert.equal(dec(await mem.read("Wiki/Home.md")), "mine twice\n");
+});
+
+test("offline batch checks every local file before writing any", async () => {
+  const { gh, mem, m } = await synced({ "Wiki/Home.md": "home\n" });
+  gh.online = false;
+  gh.commitFiles = async () => { throw new GitHubError(0, "offline"); };
+  mem.edit("Wiki/Collision.md", "external\n");
+  await assert.rejects(m.commitFiles(gh, repo, [
+    { path: "Wiki/New.md", text: "new\n" }, { path: "Wiki/Collision.md", text: "mine\n" },
+  ], "Add"), e => e.isConflict);
+  assert.equal(mem.files.has("Wiki/New.md"), false);
+  assert.equal(dec(await mem.read("Wiki/Collision.md")), "external\n");
+  assert.equal(m.state(repo).pending.size, 0);
+});
+
+
+test("background readOnly reads cannot authorize an older offline editor revision", async () => {
+  const { gh, mem, m } = await synced({ "Wiki/Home.md": "home\n" });
+  gh.online = false;
+  const a = await m.readText(gh, repo, "Wiki/Home.md");
+  mem.edit("Wiki/Home.md", "agent\n");
+  const b = await m.readText(gh, repo, "Wiki/Home.md", { readOnly: true });
+  assert.notEqual(a.sha, b.sha);
+  await assert.rejects(m.writeText(gh, repo, "Wiki/Home.md", "stale draft\n", a.sha, "Edit"), e => e.isConflict);
+  assert.equal(dec(await mem.read("Wiki/Home.md")), "agent\n");
+  assert.equal(m.state(repo).pending.size, 0);
+});
+
+test("local revision tokens translate to remote bases for online saves and queued uploads", async () => {
+  for (const offline of [false, true]) {
+    const { gh, mem, m } = await synced({ "Wiki/Home.md": "home\n" });
+    const base = gh.files.get("Wiki/Home.md").sha;
+    mem.edit("Wiki/Home.md", "agent\n");
+    await m.tree(gh, repo, "main"); await m.state(repo).syncing;
+    const opened = await m.readText(gh, repo, "Wiki/Home.md", { readOnly: true });
+    assert.equal(opened.sha, await blobSha("agent\n"));
+    gh.online = !offline;
+    await m.writeText(gh, repo, "Wiki/Home.md", "edited agent version\n", opened.sha, "Edit");
+    if (offline) {
+      assert.equal(m.state(repo).pending.get("Wiki/Home.md").base, base);
+      gh.online = true; await m.flush(repo);
+    }
+    assert.equal(gh.files.get("Wiki/Home.md").text, "edited agent version\n");
+  }
+});
+
+test("online saves still work when local storage is unavailable", async () => {
+  const gh = await fakeGitHub({ "Wiki/Home.md": "home\n" });
+  const m = new Mirror(gh);
+  m.files = async () => null;
+  const opened = await m.readText(gh, repo, "Wiki/Home.md");
+  assert.equal(m.state(repo).bases, null);
+  await m.writeText(gh, repo, "Wiki/Home.md", "saved\n", opened.sha, "Edit");
+  assert.equal(gh.files.get("Wiki/Home.md").text, "saved\n");
 });

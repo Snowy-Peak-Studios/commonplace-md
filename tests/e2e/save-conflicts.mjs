@@ -21,7 +21,7 @@ async function fixture({ draft = null, baseAvailable = true, initialText = initi
   await page.setBypassServiceWorker(true);
   const docs = { ".commonplace.json": "{}", "Note.md": initialText, "Other.md": "# Other\n" };
   const blobs = new Map([[hash(initialText), initialText]]), writes = [], errors = [];
-  let writeHook = null;
+  let writeHook = null, offline = false;
   const setRemote = text => { docs["Note.md"] = text; blobs.set(hash(text), text); };
   if (draft) setRemote(draftRemote);
   page.on("pageerror", e => errors.push(e.message));
@@ -31,6 +31,7 @@ async function fixture({ draft = null, baseAvailable = true, initialText = initi
       const u = new URL(r.url());
       if (u.origin === new URL(BASE).origin || ["data:", "blob:"].includes(u.protocol)) return r.continue();
       if (u.origin !== "https://api.github.com") { errors.push("Unexpected remote request"); return r.abort(); }
+      if (offline) return r.abort("internetdisconnected");
       if (r.method() === "OPTIONS") return r.respond({ status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,PUT,POST,OPTIONS", "Access-Control-Allow-Headers": "Authorization,Content-Type,Accept,X-GitHub-Api-Version" } });
       if (r.method() === "PUT") {
         const body = JSON.parse(r.postData()), text = Buffer.from(body.content, "base64").toString("utf8");
@@ -99,7 +100,7 @@ async function fixture({ draft = null, baseAvailable = true, initialText = initi
     await page.waitForSelector("dialog[open] .cm-mergeView");
   };
   const combine = async () => { await button("Combine"); await page.waitForSelector(".combine-modal[open]"); };
-  return { page, context, docs, writes, errors, setRemote, button, edit, conflict, combine, setWriteHook: hook => { writeHook = hook; } };
+  return { page, context, docs, writes, errors, setRemote, button, edit, conflict, combine, setWriteHook: hook => { writeHook = hook; }, setOffline: value => { offline = value; } };
 }
 const clash = initial.replace("First line", "Their first line").replace("Last line", "Their last line");
 const saved = page => page.waitForFunction(() => document.querySelector("#save-btn .label")?.textContent === "Saved");
@@ -251,4 +252,93 @@ try {
   });
   assert.equal(localSaved, localResult); assert.equal(f.writes.length, 0); assert.deepEqual(f.errors, []); await f.context.close();
   console.log("PASS local vaults combine without remote writes and generated navigation remains protected");
+
+  f = await fixture();
+  // Use FolderFiles with a fake handle: the external writer changes the same bytes
+  // as the app, while preserving file metadata to ensure this checks contents.
+  await f.page.evaluate(async () => {
+    const { Mirror } = await import("/src/mirror.js");
+    const { BrowserFiles, FolderFiles } = await import("/src/local.js");
+    const original = Mirror.prototype.files;
+    const repo = JSON.parse(localStorage.getItem("commonplace:repos"))[0];
+    const browserFiles = new BrowserFiles("mirror:" + repo.id);
+    const disk = new Map();
+    for (const f of await browserFiles.list()) disk.set(f.path, await f.bytes());
+    if (!disk.has("Note.md")) throw Error("Mirror was not initialized");
+    const handle = {
+      name: "Fixture folder", kind: "directory",
+      async *entries() { for (const name of disk.keys()) yield [name, await this.getFileHandle(name)]; },
+      async getFileHandle(name, { create = false } = {}) {
+        if (!disk.has(name)) {
+          if (!create) throw new DOMException("Missing", "NotFoundError");
+          disk.set(name, new Uint8Array());
+        }
+        return {
+          kind: "file", name,
+          async getFile() { return new File([disk.get(name)], name, { lastModified: 1 }); },
+          async createWritable() {
+            let next;
+            return { async write(bytes) { next = bytes; }, async close() { disk.set(name, next); } };
+          },
+        };
+      },
+    };
+    const folder = new FolderFiles(handle);
+    Mirror.prototype.files = async function(r) {
+      if (r.id !== repo.id) return original.call(this, r);
+      this.state(r).files = folder;
+      return folder;
+    };
+    window.fixtureDisk = disk;
+  });
+  await f.edit(mine);
+  await f.page.evaluate(text => window.fixtureDisk.set("Note.md", new TextEncoder().encode(text)), theirs);
+  f.setOffline(true);
+  await f.page.click("#save-btn");
+  await f.page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("Not saved"));
+  assert.equal(await editorText(f.page), mine);
+  assert.equal(await f.page.$eval("#save-btn", e => e.disabled), false);
+  // Draft persistence is debounced by 400 ms; the failed request can finish sooner.
+  await f.page.waitForFunction(expected => {
+    const draft = JSON.parse(localStorage.getItem("commonplace:draft:conflicts:Note.md"));
+    return draft?.text === expected;
+  }, {}, mine);
+  const preserved = await f.page.evaluate(() => ({
+    disk: new TextDecoder().decode(window.fixtureDisk.get("Note.md")),
+    draft: JSON.parse(localStorage.getItem("commonplace:draft:conflicts:Note.md")),
+  }));
+  assert.equal(preserved.disk, theirs);
+  assert.equal(preserved.draft.text, mine);
+  assert.equal(f.writes.length, 0);
+  for (const scheme of ["light", "dark"]) for (const [name, width, height] of [["desktop",1280,900],["phone",390,844]]) {
+    await f.page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+    await f.page.setViewport({ width, height });
+    // Resizing preserves the drawer state; close it through the real phone control.
+    if (name === "phone") {
+      if (await f.page.evaluate(() => document.body.classList.contains("side-open"))) await f.page.tap("#side-close");
+      // The drawer animates for 200 ms; do not capture its intermediate position.
+      await f.page.waitForFunction(() => document.querySelector("#side").getBoundingClientRect().right <= 0);
+    }
+    assert.equal(await editorText(f.page), mine);
+    await f.page.screenshot({ path: OUT + "/offline-folder-" + name + "-" + scheme + ".png" });
+  }
+  // Keep the unsaved draft through the existing leave dialog, using its keyboard action.
+  await f.page.evaluate(() => { location.hash = "#/conflicts/Other.md"; });
+  await f.page.waitForFunction(() => [...document.querySelectorAll("dialog[open] button")].some(b => b.textContent.trim() === "Keep as a draft"));
+  await f.page.evaluate(() => [...document.querySelectorAll("dialog[open] button")].find(b => b.textContent.trim() === "Keep as a draft").focus());
+  await f.page.keyboard.press("Enter");
+  await f.page.waitForFunction(() => document.querySelector(".doc")?.textContent.includes("Other"));
+  await f.page.evaluate(() => { location.hash = "#/conflicts/Note.md"; });
+  await f.page.waitForFunction(() => [...document.querySelectorAll(".banner button")].some(b => b.textContent.startsWith("Restore")));
+  assert.equal(await f.page.evaluate(() => JSON.parse(localStorage.getItem("commonplace:draft:conflicts:Note.md")).text), mine);
+  // The final viewport is phone width: restore through an actual touch event.
+  const restoreDraft = await f.page.evaluateHandle(() => [...document.querySelectorAll(".banner button")].find(b => b.textContent.startsWith("Restore")));
+  await restoreDraft.asElement().tap();
+  await restoreDraft.dispose();
+  assert.equal(await editorText(f.page), mine);
+  assert.equal(await f.page.evaluate(() => new TextDecoder().decode(window.fixtureDisk.get("Note.md"))), theirs);
+  assert.equal(f.writes.length, 0);
+  assert.deepEqual(f.errors, []);
+  await f.context.close();
+  console.log("PASS offline folder changes stop saves, preserve external bytes and recover the original draft");
 } finally { await browser.close(); }

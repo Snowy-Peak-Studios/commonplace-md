@@ -243,3 +243,12 @@ test("a kept folder the browser never answers about counts as stuck, not as wait
   assert.equal(await folderPermission({ queryPermission: async () => { throw new Error("gone"); } }, 30), "prompt");
   assert.equal(await folderPermission({}, 30), "granted", "a browser without permissions to ask");
 });
+
+
+test("deleted local notes are not silently recreated", async () => {
+  const { src, mem } = source({ "Home.md": "one\n", "Collision.md": "external\n" });
+  const opened = await src.readText(vault, "Home.md");
+  mem.files.delete("Home.md");
+  await assert.rejects(src.writeText(vault, "Home.md", "mine\n", opened.sha), e => e.isConflict);
+  assert.equal(mem.files.has("Home.md"), false);
+});

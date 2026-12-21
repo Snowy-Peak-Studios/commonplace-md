@@ -357,7 +357,7 @@ export class LocalSource {
     const files = await this.files(r);
     let current = null;
     try { current = await blobSha(await files.read(path)); } catch (e) { if (e.status !== 404) throw e; }
-    if (current && current !== sha) {
+    if (current !== (sha ?? null)) {
       throw new GitHubError(409, sha ? `${path} changed on this device since it was opened.` : `${path} is there already.`);
     }
     await files.write(path, bytes);
