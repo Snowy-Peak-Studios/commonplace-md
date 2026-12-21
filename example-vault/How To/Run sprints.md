@@ -28,3 +28,5 @@ Change the name, dates, goal or task selections, then press **Start sprint**. Th
 With `sprint: current-then-next` in the top-tasks block, your [inbox](Use%20your%20inbox.md) shows the current sprint's free tasks, then the next one's when it has none left. **Push to the next sprint** puts a task off until then.
 
 When the planning dialog warns that completed tasks have no sprint, its average covers only assigned work. Check the completion history before treating that number as the amount the team finished.
+
+Sprint charts read the saved task notes from each historical date in batches. Opening another chart or reopening the page can reuse those task revisions while the app stays open, which reduces GitHub requests. A missing or incomplete historical response shows an unavailable-history message; retry when GitHub is available. The charts never replace the notes you edit today.

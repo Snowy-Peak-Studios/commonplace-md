@@ -35,11 +35,12 @@ async function fixture({fail=false,fallback=false,noBlock=false,invalid=false}={
     if(u.origin===new URL(BASE).origin||['data:','blob:'].includes(u.protocol))return r.continue();
     if(u.origin!=='https://api.github.com'){errors.push('Unexpected remote origin');return r.abort();}
     if(r.method()==='OPTIONS')return r.respond({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,Accept,X-GitHub-Api-Version'}});
-    requests.push({path:u.pathname,query:Object.fromEntries(u.searchParams),auth:r.headers().authorization,method:r.method()});
+    requests.push({body:r.postData(),path:u.pathname,query:Object.fromEntries(u.searchParams),auth:r.headers().authorization,method:r.method()});
     if(u.pathname==='/graphql'){
       const b=JSON.parse(r.postData()),repository={};
+      if(!/^query\b/.test(b.query.trim())){writes.push('Non-read GraphQL');return r.respond(json({},403));}
       if(b.query.includes('defaultBranchRef'))return r.respond(json({data:{repository:{defaultBranchRef:{name:'main'},object:{text:docs['.commonplace.json'],oid:hash(docs['.commonplace.json'])}}}}));
-      for(const m of b.query.matchAll(/(b\d+): object\(oid: "([a-f0-9]+)"\)/g))repository[m[1]]=texts.has(m[2])?{text:texts.get(m[2])}:null;
+      for(const m of b.query.matchAll(/(b\d+): object\(oid: "([a-f0-9]+)"\)/g))repository[m[1]]=texts.has(m[2])?{__typename:'Blob',oid:m[2],text:texts.get(m[2]),isBinary:false,isTruncated:false}:null;
       return r.respond(json({data:{repository}}));
     }
     if(r.method()!=='GET'){writes.push(r.url());return r.respond(json({},403));}
@@ -96,7 +97,16 @@ try{
   }
   for(const r of f.requests.filter(r=>r.path.endsWith('/commits'))){assert.equal(r.query.sha,'pinned-head');assert.equal(r.auth,'Bearer owner-fixture');}
   assert(!f.requests.some(r=>r.path.endsWith('/secret')));
-  console.log('PASS burndown, ideal, velocity before deletion, custom fields, scope changes, pinned branch, owner token, folder isolation, resize and four layouts');await finish(f);
+
+  const chartQueries=()=>f.requests.filter(r=>r.path==='/graphql'&&r.body?.includes('isTruncated'));
+  assert(chartQueries().length>0);assert(chartQueries().every(r=>r.auth==='Bearer owner-fixture'));
+  assert(!f.requests.some(r=>r.path.includes('/git/blobs/')));
+  const before=chartQueries().length;
+  // Route away and back without reloading: historical content remains in this client's memory.
+  await f.page.evaluate(()=>{location.hash='#/charts/Cycles/First.md';});await f.page.waitForFunction(()=>!document.querySelector('.sprint-chart'));
+  await f.page.evaluate(()=>{location.hash='#/charts/Home.md';});await ready();
+  assert.equal(chartQueries().length,before);
+  console.log('PASS historical GraphQL batching, reopen cache, pinned owner and folder, chart values and four layouts');await finish(f);
   f=await fixture({fallback:true});await ready();
   assert.match(await f.page.$$eval('.sprint-chart',es=>es[1].innerText),/all values use task counts/);
   assert.deepEqual(await f.page.$$eval('.sprint-chart tbody',es=>[...es[1].rows].map(r=>Number(r.cells[1].textContent))),[2,1]);

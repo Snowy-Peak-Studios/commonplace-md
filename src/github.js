@@ -199,6 +199,26 @@ export class GitHub {
   /** Historical chart blobs bypass the mirror and use the JSON text decoder. */
   blobTextAt(r, sha) { return this.readBlobText(r, sha); }
 
+  /** Bounded immutable historical reads, without touching the editable mirror. */
+  async blobTextsAt(r, shas) {
+    if (!shas.length) return [];
+    if (shas.length > 50 || shas.some(sha => !/^[a-f0-9]{40}$/.test(sha))) throw Error("Invalid historical blob batch.");
+    const fields = shas.map((sha, i) => `b${i}: object(oid: "${sha}") { __typename ... on Blob { oid text isBinary isTruncated } }`).join("\n");
+    const response = await this.request("POST", "/graphql", { owner: r.owner, body: {
+      query: `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`,
+      variables: { owner: r.owner, name: r.repo },
+    } });
+    if (response?.errors?.length || !response?.data) throw Error(response?.errors?.[0]?.message || "GitHub returned no historical tasks.");
+    const data = response.data;
+    return shas.map((sha, i) => {
+      const blob = data.repository?.[`b${i}`];
+      if (blob?.__typename !== "Blob" || blob.oid !== sha || blob.isBinary !== false || blob.isTruncated !== false || typeof blob.text !== "string") {
+        throw Error("GitHub returned an incomplete historical task. No partial chart is shown.");
+      }
+      return blob.text;
+    });
+  }
+
   /** Historical trees bypass the editable mirror, like historical text reads. */
   treeAt(r, ref) { return this.tree(r, ref); }
 

@@ -71,9 +71,26 @@ export function velocitySeries(samples, setup, sprintPaths = samples.map(s => s.
     rows: samples.map((s, i) => ({ label: s.sprint.name, date: s.sprint.end, value: done[i].reduce((sum, n) => sum + units.value(n), 0) })) };
 }
 
-/** A chart-scoped, bounded reader. Raw history never passes through the editable device mirror. */
+// Only immutable historical properties live here, in memory, scoped to a client and vault.
+const historicalClients = new WeakMap();
+function historicalBlobs(github, repo) {
+  if (!historicalClients.has(github)) historicalClients.set(github, new Map());
+  const scopes = historicalClients.get(github);
+  const key = JSON.stringify([repo.owner, repo.repo, repo.branch, repo.folder || ""]);
+  const cache = scopes.get(key) || new Map();
+  scopes.delete(key); scopes.set(key, cache);
+  if (scopes.size > 8) scopes.delete(scopes.keys().next().value);
+  return cache;
+}
+function historicalProps(text) {
+  const fm = splitFrontMatter(text), props = fm ? yamlLoad(fm.raw) ?? {} : {};
+  if (typeof props !== "object" || Array.isArray(props)) throw Error("A historical task has invalid properties.");
+  return props;
+}
+
+/** A bounded reader. Raw history never passes through the editable device mirror. */
 export function sprintSnapshotReader(github, repo, setup, { ref, current = () => true } = {}) {
-  const revisions = new Map(), trees = new Map(), blobs = new Map();
+  const revisions = new Map(), trees = new Map(), seen = new Set(), blobs = historicalBlobs(github, repo);
   const prefix = repo.folder ? repo.folder.replace(/\/+$/, "") + "/" : "";
   const check = () => { if (!current()) throw Error("The chart selection changed."); };
   return async until => {
@@ -88,22 +105,26 @@ export function sprintSnapshotReader(github, repo, setup, { ref, current = () =>
       const files = data.tree.filter(e => e.type === "blob" && e.path.startsWith(prefix) && isSetupTask(setup, e.path.slice(prefix.length)));
       if (files.length > 2000) throw Error("This snapshot has over 2000 task notes; no partial chart is shown.");
       const notes = [];
-      for (let i = 0; i < files.length; i += 6) {
+      for (let i = 0; i < files.length; i += 50) {
         check();
-        const batch = files.slice(i, i + 6);
-        const props = await Promise.all(batch.map(f => {
-          if (!blobs.has(f.sha)) {
-            if (blobs.size >= 5000) throw Error("This chart needs over 5000 task revisions. Try a shorter velocity range.");
-            blobs.set(f.sha, github.blobTextAt(repo, f.sha).then(text => {
-              const fm = splitFrontMatter(text), props = fm ? yamlLoad(fm.raw) ?? {} : {};
-              if (typeof props !== "object" || Array.isArray(props)) throw Error("A historical task has invalid properties.");
-              return props;
-            }));
-          }
-          return blobs.get(f.sha);
-        }));
+        const batch = files.slice(i, i + 50);
+        for (const f of batch) seen.add(f.sha);
+        if (seen.size > 5000) throw Error("This chart needs over 5000 task revisions. Try a shorter velocity range.");
+        const missing = [...new Set(batch.map(f => f.sha))].filter(sha => !blobs.has(sha));
+        if (missing.length) {
+          const loading = github.blobTextsAt(repo, missing).then(texts => texts.map(historicalProps));
+          missing.forEach((sha, j) => {
+            const pending = loading.then(props => props[j]).catch(error => {
+              if (blobs.get(sha) === pending) blobs.delete(sha);
+              throw error;
+            });
+            blobs.set(sha, pending);
+          });
+        }
+        const props = await Promise.all(batch.map(f => blobs.get(f.sha)));
+        while (blobs.size > 5000) blobs.delete(blobs.keys().next().value);
         check();
-        batch.forEach((f,j) => notes.push({ path: f.path.slice(prefix.length), props: props[j] }));
+        batch.forEach((f,j) => notes.push({ path: f.path.slice(prefix.length), props: structuredClone(props[j]) }));
       }
       check(); return notes;
     })());
