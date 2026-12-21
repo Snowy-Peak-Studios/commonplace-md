@@ -19,6 +19,16 @@ npm test            # the logic: vault rules, templates, storage, Markdown, CSV,
 
 `tests/e2e/` has a browser check that runs the app in Chrome against the example vault on GitHub. It only reads from GitHub. See its [README](../tests/e2e/README.md).
 
+## Deploying and the code graph
+
+`.github/workflows/pages.yml` publishes `main` at the site's address and `dev` under `dev/` in three jobs:
+
+1. **graph** (read-only repo access, no Pages or OIDC permissions): installs `graphifyy`, builds `graphify-out/` from the code alone (`--code-only`, no AI model) and uploads it as a short-lived `code-graph` artifact.
+2. **build** (read-only repo access): checks out `main` and `dev`, stamps each service worker's `VERSION` from its commit, names the dev manifest, and — only when `graph` succeeded — copies `graph.html`, `graph.json` and `GRAPH_REPORT.md` into `graphify-out/`. It never installs or runs third-party build packages, so the graph package can't change the app.
+3. **deploy**: the only job with `pages: write` and `id-token: write`, publishing the uploaded site (with one retry after 20 seconds).
+
+To rebuild the graph locally, run `graphify update .` (see `CLAUDE.md`).
+
 ## Updating the third-party code
 
 `vendor/vendor.js` bundles CodeMirror, markdown-it, DOMPurify, js-yaml and the Lucide icons; `vendor/LICENSES.md` lists their licenses. The app imports them from there, so the page needs no build.

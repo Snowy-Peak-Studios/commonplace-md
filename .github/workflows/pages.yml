@@ -11,22 +11,64 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
-# Two jobs, as GitHub's own Pages workflow has: `build` puts the site together and uploads it, and `deploy` starts
-# only after that job is over. In one job, the deploy sometimes asked for the uploaded site a moment before GitHub
-# listed it, and failed with "No artifacts named github-pages were found"; the job between them gives it that time.
+# Three jobs: `graph` builds the code graph in its own read-only job, `build` puts the site together from the two
+# branches (and adds the finished graph files), and `deploy` publishes the uploaded site with the Pages and OIDC
+# permissions. The outside graph package never runs in the job that assembles the site or the one that deploys it,
+# and a graph failure still lets the site deploy without a fresh graph. `build` and `deploy` stay separate so the
+# deploy doesn't ask for the uploaded site before GitHub has listed it.
 jobs:
-  build:
+  graph:
     # A private copy of the repo doesn't publish: Pages would make it public.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          path: work/dev
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: work/main
+      # The code graph for agents and people: graphify reads the code alone (code-only, no AI model, no key) and
+      # writes graph.json and the clickable graph.html into graphify-out/, served at dev/graphify-out/graph.html
+      # (and at the site's own graphify-out/ once main has a .graphifyignore).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the code graph
+        run: |
+          pip install --quiet graphifyy==0.9.92
+          dirs="dev"
+          if [ -f work/main/.graphifyignore ]; then dirs="dev main"; fi
+          for d in $dirs; do
+            (cd "work/$d" && graphify extract . --code-only --no-cluster && graphify cluster-only . --no-label)
+            rm -rf "work/$d/graphify-out/cache" "work/$d/graphify-out/manifest.json" "work/$d"/graphify-out/.graphify_*
+            mkdir -p "out/$d"
+            cp -r "work/$d/graphify-out" "out/$d/graphify-out"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: code-graph
+          path: out
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: graph
+    if: ${{ !cancelled() && !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,22 +89,6 @@ jobs:
             grep -qx "const VERSION = \"$v\";" "$d/sw.js" || { echo "$d/sw.js has no VERSION line to stamp"; exit 1; }
             echo "$d/sw.js: $v"
           done
-      # The code graph for agents and people: graphify reads the code alone (code-only, no AI model, no key) and
-      # writes graph.json and the clickable graph.html into graphify-out/, served at dev/graphify-out/graph.html
-      # (and at the site's own graphify-out/ once main has a .graphifyignore). A failure here never stops a deploy.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Build the code graph
-        continue-on-error: true
-        run: |
-          pip install --quiet graphifyy==0.9.92
-          dirs="site/dev"
-          if [ -f site/.graphifyignore ]; then echo >> site/.graphifyignore; echo "dev/" >> site/.graphifyignore; dirs="site/dev site"; fi
-          for d in $dirs; do
-            (cd "$d" && graphify extract . --code-only --no-cluster && graphify cluster-only . --no-label)
-            rm -rf "$d/graphify-out/cache" "$d/graphify-out/manifest.json" "$d"/graphify-out/.graphify_*
-          done
       - name: Name the version in development
         run: |
           rm -rf site/.git site/dev/.git site/.github site/dev/.github
@@ -76,6 +102,25 @@ jobs:
               json.dump(m, f, ensure_ascii=False, indent=2)
               f.write("\n")
           PY
+      # Only the three published graph files cross from the graph job into the site, and only when it succeeded.
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.graph.result == 'success' }}
+        continue-on-error: true
+        with:
+          name: code-graph
+          path: graph-out
+      - name: Add the code graph
+        if: ${{ needs.graph.result == 'success' }}
+        continue-on-error: true
+        run: |
+          for d in dev main; do
+            from="graph-out/$d/graphify-out"
+            if [ "$d" = dev ]; then to="site/dev/graphify-out"; else to="site/graphify-out"; fi
+            if [ -f "$from/graph.html" ] && [ -f "$from/graph.json" ] && [ -f "$from/GRAPH_REPORT.md" ]; then
+              mkdir -p "$to"
+              cp -L "$from/graph.html" "$from/graph.json" "$from/GRAPH_REPORT.md" "$to/"
+            fi
+          done
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -85,6 +130,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.again.outputs.page_url }}
