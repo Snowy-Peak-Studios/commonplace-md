@@ -98,3 +98,7 @@ task notes. Then tell me which task you'd pick next and why, and wait for my go-
 ```
 
 ![[commonplace.svg|160]]
+
+## Have an idea for the app?
+
+Use the floating **Suggest an improvement** box at the bottom right. It opens an external form in a new tab; no name or email is requested. Do not share private notes or credentials. The app sends none of your notes. [Read about suggestions](#/help?h=suggest-an-improvement), including the public GitHub alternative.

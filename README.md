@@ -78,6 +78,10 @@ Need more than the free app? Write to **[hello@snowypeakstudios.com](mailto:hell
 - repositories that aren't on GitHub
 - other features your team needs
 
+## Suggest an improvement
+
+Use the floating **Suggest an improvement** box at the bottom right of the app, or [open the form](https://forms.gle/g1jpgpvoDM7g3xpC6). No name or email is requested; Google processes responses and the maintainer reads them. Please leave out private notes and credentials. [Help](docs/help.md#suggest-an-improvement) explains the form trial and the [public GitHub alternative](https://github.com/Snowy-Peak-Studios/commonplace-md/issues/new).
+
 ## License
 
 MIT: see [LICENSE](LICENSE) and the [third-party licenses](vendor/LICENSES.md).

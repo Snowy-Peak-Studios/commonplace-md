@@ -143,3 +143,41 @@ main { flex: 1; overflow: auto; min-height: 0; scroll-padding-top: 16px; }
 
 /* Reuse the navigation arrow, pointing towards the forward history. */
 #forward-btn .icon { transform: rotate(180deg); }
+
+/* A plain external link: nothing is shared until the person opens the form. */
+.suggestion-box {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 20;
+  display: grid;
+  gap: 5px;
+  width: 276px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raise);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  text-decoration: none;
+  line-height: 1.4;
+}
+.suggestion-box strong { color: var(--link); font-size: 14px; }
+.suggestion-box span { color: var(--text-2); font-size: 12px; }
+.suggestion-box:hover { border-color: var(--accent); }
+.suggestion-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* Keep the last controls scrollable above the card, including on setup and Help pages. */
+#main::after { content: ""; display: block; height: 156px; flex: none; }
+/* Do not compete with a dialog, a notification, the file drawer or active typing. */
+body:has(dialog[open]) .suggestion-box,
+body:has(#toast.show) .suggestion-box,
+body:has(.cm-focused) .suggestion-box,
+body:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .suggestion-box { display: none; }
+@media (max-width: 860px) {
+  body.side-open .suggestion-box { display: none; }
+  .suggestion-box { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
+}
+@media print {
+  .suggestion-box, #main::after { display: none !important; }
+}
