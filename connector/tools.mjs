@@ -91,16 +91,22 @@ export function openVault(storage, env = {}) {
     return hit;
   }
 
-  /** Who the connector acts for: { name, login }, from the settings, else the token, else the own inbox. */
+  /** Explicit configuration or the token's login binds identity; an inbox alone never does. */
   async function identity() {
-    const s = settings ?? await load();
     const login = String(env.COMMONPLACE_LOGIN ?? "").trim().replace(/^@/, "") || await storage.login();
     let name = String(env.COMMONPLACE_NAME ?? "").trim();
+    const boxes = await inboxNotes();
+    const byLogin = login ? boxes.filter((n) => text(n.props.github).toLowerCase() === login.toLowerCase()) : [];
+    const byName = name ? boxes.filter((n) => foldName(text(n.props.owner)) === foldName(name)) : [];
+    if (byLogin.length > 1 || byName.length > 1) throw Error("Ambiguous connector identity: multiple inboxes match. Fix the inbox owner/github properties.");
+    if ((byLogin[0] && name && text(byLogin[0].props.owner) && foldName(text(byLogin[0].props.owner)) !== foldName(name))
+      || (byName[0] && login && text(byName[0].props.github) && text(byName[0].props.github).toLowerCase() !== login.toLowerCase())
+      || (byLogin[0] && byName[0] && byLogin[0].path !== byName[0].path))
+      throw Error("Conflicting connector identity: COMMONPLACE_NAME and COMMONPLACE_LOGIN identify different people. Ask the person to correct the configuration.");
     if (!name) {
-      const boxes = await inboxNotes();
-      const mine = (login && boxes.find((n) => text(n.props.github).toLowerCase() === login.toLowerCase()))
-        || boxes.find((n) => n.path === s.inbox);
-      name = text(mine?.props.owner);
+      name = text(byLogin[0]?.props.owner);
+      if (name && boxes.filter((n) => foldName(text(n.props.owner)) === foldName(name)).length > 1)
+        throw Error("Ambiguous connector identity: multiple inboxes match the inferred owner. Fix the inbox owner/github properties.");
     }
     return { name, login };
   }
@@ -110,13 +116,14 @@ export function openVault(storage, env = {}) {
     return notes((p) => inboxCandidates([p], s.inbox, s.inboxes).length > 0);
   }
 
-  /** A person's inbox note: the one whose `github` or `owner` is theirs; the vault's Inbox page for the person themself. */
-  async function inboxOf(who, self) {
-    const s = settings ?? await load();
+  /** A person's unique inbox note, matched by login or owner; never inferred from the default path. */
+  async function inboxOf(who) {
     const boxes = await inboxNotes();
-    const byLogin = who.login && boxes.find((n) => text(n.props.github).toLowerCase() === who.login.toLowerCase());
-    const byName = who.name && boxes.find((n) => foldName(text(n.props.owner)) === foldName(who.name));
-    return byLogin || byName || (self ? boxes.find((n) => n.path === s.inbox) : null) || null;
+    const matches = boxes.filter((n) =>
+      (who.login && text(n.props.github).toLowerCase() === who.login.toLowerCase())
+      || (who.name && foldName(text(n.props.owner)) === foldName(who.name)));
+    if (matches.length > 1) throw Error("Ambiguous inbox: multiple notes match this person. Ask the person to correct their inbox properties.");
+    return matches[0] || null;
   }
 
   /** The sprint going on today, when exactly one is. */
@@ -162,6 +169,11 @@ const statusValue = (setup, want, fallback) =>
  */
 export function createTools(vault) {
   const setup = async () => (vault.settings ?? await vault.load()).setup;
+  const knownIdentity = async () => {
+    const who = await vault.identity();
+    if (!who.name && !who.login) throw Error("The connector doesn't know who you are: set COMMONPLACE_NAME (and COMMONPLACE_LOGIN). Ask the person before continuing.");
+    return who;
+  };
 
   return [
     {
@@ -256,7 +268,7 @@ export function createTools(vault) {
         if (!who.name && !who.login) throw Error("The connector doesn't know who you are: set COMMONPLACE_NAME (and COMMONPLACE_LOGIN).");
         const all = await vault.tasks();
         const byPath = new Map(all.map((n) => [n.path, n]));
-        const inbox = await vault.inboxOf(who, true);
+        const inbox = await vault.inboxOf(who);
         const lines = [];
         for (const n of await vault.notes()) {
           for (const b of fences(n.text, "new-tasks")) {
@@ -288,10 +300,10 @@ export function createTools(vault) {
       async run({ lines, person = "" }) {
         const items = (lines ?? []).map((l) => String(l).replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
         if (!items.length) throw Error("Give at least one line to add.");
-        const me = await vault.identity();
+        const me = await knownIdentity();
         const self = !person.trim() || assigneeMatches(person, me);
         const who = self ? me : { name: person.trim(), login: person.trim().replace(/^@/, "") };
-        const inbox = await vault.inboxOf(who, self);
+        const inbox = await vault.inboxOf(who);
         if (!inbox) throw Error(`No inbox for ${person || "you"} in this vault.`);
         const owner = text(inbox.props.owner) || who.name;
         const block = fences(inbox.text, "new-tasks").find((b) => {
@@ -321,7 +333,7 @@ export function createTools(vault) {
       },
       async run({ task, comment }) {
         const n = await vault.findTask(task);
-        const who = await vault.identity();
+        const who = await knownIdentity();
         if (!who.login) throw Error("Comments are signed with a GitHub login: set COMMONPLACE_LOGIN.");
         const box = fences(n.text, "comments")[0];
         if (!box) throw Error(`${noteName(n.path)} has no comments box (a \`\`\`comments block) to add to.`);
@@ -355,6 +367,9 @@ export function createTools(vault) {
         if (isDoneStatus(status, st) || /^(testing|review|in review)$/i.test(status)) throw Error(`${name} is ${status}: there's nothing to claim.`);
         const now = text(n.props[assigneeKey]);
         if (now && !assigneeMatches(now, who)) throw Error(`${name} is ${now}'s.`);
+        const previousAgent = splitAssignee(now).agent;
+        if (previousAgent && foldName(previousAgent) !== foldName(bot))
+          throw Error(`${name} is claimed by ${now}. Ask the person to arrange a handoff and release the existing claim first. anyway only overrides asset conflicts.`);
         const value = `${who.name} (${bot})`;
         const inProgress = statusValue(st, "in progress", "In Progress");
         if (now === value && status === inProgress) return { saved: false, already: `${name} is already yours.` };
@@ -382,14 +397,24 @@ export function createTools(vault) {
       input: {
         task: { type: "string", about: "The task's ID, name or path." },
         status: { type: "string", about: "The new status, any case." },
+        agent: { type: "string", about: "Your agent's name. Required when changing a task claimed for an agent; must match its current claim.", optional: true },
       },
-      async run({ task, status }) {
+      async run({ task, status, agent = "" }) {
         const st = await setup();
         const n = await vault.findTask(task);
+        const who = await knownIdentity();
+        const owner = text(n.props[fieldProp(st, "assignee")]);
+        const claimedAgent = splitAssignee(owner).agent;
         const statusKey = fieldProp(st, "status"), name = noteName(n.path), id = text(n.props.id);
         const values = st.fields.find((f) => f.key === "status")?.values ?? [];
         const value = values.find((v) => v.toLowerCase() === String(status ?? "").trim().toLowerCase());
         if (!value) throw Error(`${status} isn't a status here. Use one of: ${values.join(", ")}.`);
+        const reviewer = text(n.props[fieldProp(st, "reviewer")]);
+        const reviewerCompleting = !claimedAgent && /^(testing|review|in review)$/i.test(text(n.props[statusKey]))
+          && isDoneStatus(value, st) && !!reviewer && assigneeMatches(reviewer, who);
+        if (owner && !reviewerCompleting && (!assigneeMatches(owner, who)
+          || (claimedAgent && foldName(claimedAgent) !== foldName(agent))))
+          throw Error(`${name} is claimed by ${owner}. Ask the person to arrange a handoff before changing its status.`);
         if (value.toLowerCase() === text(n.props[statusKey]).toLowerCase()) return { saved: false, already: `${name} is already ${value}.` };
         const done = (v) => isDoneStatus(v, st);
         let edits = [[statusKey, value]];
@@ -398,7 +423,6 @@ export function createTools(vault) {
         } else if (isPaused(n.props, statusKey)) edits.push(...pauseEdits(n.props, { statusKey, action: "resume", done }).slice(1));
         let after = setProps(n.text, edits);
         if (!after) throw Error(`${name} has no properties to change.`);
-        const who = await vault.identity();
         const props = noteProps(after);
         const person = splitAssignee(who.name).name || (who.login ? "@" + who.login : "");
         after = withProps(after, [...workAssigneeProps(props, { setup: st, person }),

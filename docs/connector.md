@@ -103,7 +103,9 @@ Make a fine-grained token for that repo only, with **Contents** read and write (
 | | `COMMONPLACE_LOGIN` | Your GitHub login, which signs your comments |
 | `--read-only` | `COMMONPLACE_READ_ONLY=true` | Only the reading tools |
 
-Without a name, the connector takes the `owner` of your inbox: the inbox note whose `github` property is your login, else the vault's Inbox page. A claim needs a name, and a comment needs a login.
+Without a name, the connector takes the `owner` of the unique inbox whose `github` property matches your configured login or authenticated GitHub account. The default Inbox page does not establish identity. Explicit configuration can bind a local identity without an inbox. Conflicting name/login properties and multiple matching inboxes are refused; ask the person to correct them. Writes require a known identity. A claim needs a name, and a comment needs a login.
+
+An existing claim by a different agent of the same person is also protected. Ask the person to arrange a handoff and release the existing claim before claiming it. `anyway` only overrides asset conflicts. When changing the status of an agent's claimed task, pass your own `agent` name; it must match the claim. An explicitly assigned reviewer may mark a human-assigned task finished from Testing, Review or In Review. This exception does not allow reopening the task or changing another agent's claim.
 
 The vault's own settings, like its folder, inboxes and task fields, come from its `.commonplace.json`, as in the app ([Settings reference](settings.md)).
 

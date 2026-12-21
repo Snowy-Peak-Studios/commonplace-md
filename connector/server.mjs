@@ -67,7 +67,7 @@ async function main() {
   const server = new McpServer({ name: "commonplace-md", title: "Commonplace.md", version }, {
     instructions: "A Commonplace.md vault: Markdown notes and tasks. Call vault_info first. Tasks are notes with properties "
       + "(id, status, assignee, ...); find them with list_tasks or my_inbox, read them whole with read_task. Follow the vault's own "
-      + "rules (often in AGENTS.md or a How We Work note): claim a task before working on it, and don't claim one someone else has.",
+      + "rules (often in AGENTS.md or a How We Work note): claim a task before working on it. If identity is unknown, conflicting or ambiguous, ask the person to correct the connector configuration. Never guess their identity. A different agent of the same person also owns a separate claim: ask for a handoff and have the existing claim released first. anyway only overrides asset conflicts. For set_task_status on an agent claim, provide your own agent name.",
   });
   for (const tool of createTools(vault)) {
     if (tool.write && opt.readOnly) continue;

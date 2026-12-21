@@ -141,3 +141,96 @@ test("a save is refused when the note changed after it was read", async () => {
   await writeFile(join(root, "Wiki/Home.md"), "# Changed\n");
   await assert.rejects(storage.write("Wiki/Home.md", "# Mine\n", before.sha), /changed since/);
 });
+
+
+test("unknown identity cannot inherit the default inbox owner or write", async () => {
+  tools = createTools(openVault(folderStorage(root), {}));
+  assert.deepEqual((await run("vault_info")).you, { name: "", login: "" });
+  for (const [name, args] of [
+    ["add_to_inbox", { lines: ["x"] }],
+    ["claim_task", { task: "T-3", agent: "Claude" }],
+    ["set_task_status", { task: "T-3", status: "In Progress" }],
+    ["comment_on_task", { task: "T-3", comment: "x" }],
+  ]) await assert.rejects(run(name, args), /COMMONPLACE_/);
+  assert.equal(await read("Wiki/Tasks/Free one.md"), files["Wiki/Tasks/Free one.md"]);
+  assert.equal(await read("Wiki/Notes/Inbox.md"), files["Wiki/Notes/Inbox.md"]);
+});
+
+test("unmatched login never inherits the default inbox or owner", async () => {
+  tools = createTools(openVault(folderStorage(root), { COMMONPLACE_LOGIN: "visitor" }));
+  assert.deepEqual((await run("vault_info")).you, { name: "", login: "visitor" });
+  assert.equal((await run("my_inbox")).inbox, "");
+  await assert.rejects(run("add_to_inbox", { lines: ["x"] }), /No inbox/);
+});
+
+test("identity matching refuses conflicting name/login and duplicate inboxes", async () => {
+  tools = createTools(openVault(folderStorage(root), {
+    COMMONPLACE_NAME: "Ada Example", COMMONPLACE_LOGIN: "ben-sample",
+  }));
+  await assert.rejects(run("claim_task", { task: "T-3", agent: "Claude" }), /identity/i);
+  await writeFile(join(root, "Wiki/Notes/Inboxes/Duplicate.md"),
+    "---\nowner: Ben Sample\ngithub: ben-sample\n---\n");
+  tools = createTools(openVault(folderStorage(root), { COMMONPLACE_LOGIN: "ben-sample" }));
+  await assert.rejects(run("add_to_inbox", { lines: ["x"] }), /ambiguous/i);
+});
+
+test("different agents cannot replace claims or change their status", async () => {
+  await run("claim_task", { task: "T-3", agent: "Codex" });
+  const before = await read("Wiki/Tasks/Free one.md");
+  await assert.rejects(run("claim_task", { task: "T-3", agent: "Claude", anyway: true }), /ask/i);
+  await assert.rejects(run("set_task_status", { task: "T-3", status: "Paused", agent: "Claude" }), /handoff/i);
+  await assert.rejects(run("set_task_status", { task: "T-3", status: "Paused" }), /handoff/i);
+  assert.equal(await read("Wiki/Tasks/Free one.md"), before);
+  await run("set_task_status", { task: "T-3", status: "Paused", agent: "Codex" });
+});
+
+test("explicit local name and uniquely matched login remain supported", async () => {
+  tools = createTools(openVault(folderStorage(root), { COMMONPLACE_NAME: "Local Example" }));
+  assert.equal((await run("claim_task", { task: "T-3", agent: "Claude" })).assignee, "Local Example (Claude)");
+  tools = createTools(openVault(folderStorage(root), { COMMONPLACE_LOGIN: "ben-sample" }));
+  assert.deepEqual((await run("vault_info")).you, { name: "Ben Sample", login: "ben-sample" });
+});
+
+
+test("login-only duplicate owners refuse attributed writes without changing notes", async () => {
+  await writeFile(join(root, "Wiki/Notes/Inboxes/Duplicate.md"),
+    "---\nowner: Ben Sample\ngithub: another-login\n---\n");
+  tools = createTools(openVault(folderStorage(root), { COMMONPLACE_LOGIN: "ben-sample" }));
+  const before = await read("Wiki/Tasks/Free one.md");
+  for (const [name, args] of [
+    ["claim_task", { task: "T-3", agent: "Claude" }],
+    ["set_task_status", { task: "T-3", status: "In Progress" }],
+    ["comment_on_task", { task: "T-3", comment: "x" }],
+  ]) await assert.rejects(run(name, args), /ambiguous/i);
+  assert.equal(await read("Wiki/Tasks/Free one.md"), before);
+});
+
+test("authenticated storage login resolves a unique inbox owner", async () => {
+  const storage = folderStorage(root);
+  storage.login = async () => "ben-sample";
+  tools = createTools(openVault(storage, {}));
+  assert.deepEqual((await run("vault_info")).you, { name: "Ben Sample", login: "ben-sample" });
+  assert.equal((await run("claim_task", { task: "T-3", agent: "Claude" })).assignee, "Ben Sample (Claude)");
+});
+
+
+test("explicit reviewer may complete human-assigned review tasks but cannot reopen them", async () => {
+  const before = await read("Wiki/Tasks/Mine to review.md");
+  await assert.rejects(run("set_task_status", { task: "T-1", status: "In Progress" }), /handoff/i);
+  assert.equal(await read("Wiki/Tasks/Mine to review.md"), before);
+  await run("set_task_status", { task: "T-1", status: "Done" });
+  assert.match(await read("Wiki/Tasks/Mine to review.md"), /status: Done/);
+  assert.match(await read("Wiki/Tasks/Mine to review.md"), /assignee: Ben Sample/);
+});
+
+test("review completion refuses non-reviewers and tasks claimed by another agent", async () => {
+  const before = await read("Wiki/Tasks/Mine to review.md");
+  tools = createTools(openVault(folderStorage(root), { COMMONPLACE_NAME: "Local Example" }));
+  await assert.rejects(run("set_task_status", { task: "T-1", status: "Done" }), /handoff/i);
+  assert.equal(await read("Wiki/Tasks/Mine to review.md"), before);
+  await writeFile(join(root, "Wiki/Tasks/Mine to review.md"), before.replace("assignee: Ben Sample", "assignee: Ben Sample (Codex)"));
+  tools = createTools(openVault(folderStorage(root), env));
+  const claimed = await read("Wiki/Tasks/Mine to review.md");
+  await assert.rejects(run("set_task_status", { task: "T-1", status: "Done", agent: "Claude" }), /handoff/i);
+  assert.equal(await read("Wiki/Tasks/Mine to review.md"), claimed);
+});
