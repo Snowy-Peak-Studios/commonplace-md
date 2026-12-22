@@ -2,7 +2,7 @@
 // Every PUT to GitHub is intercepted and answered here, so nothing is written.
 // See tests/e2e/README.md for how to run it.
 import puppeteer from "puppeteer-core";
-import { fillTemplate, isoDate, sprints, sprintChoices, sprintSuggestions, sprintCapacity, suggestTasks, LinkIndex } from "../../src/vault.js";
+import { fillTemplate, isoDate, sprints, sprintChoices, sprintSuggestions, sprintCapacity, suggestTasks, workSprintProps, LinkIndex } from "../../src/vault.js";
 import { parseCsv } from "../../src/csv.js";
 import { blobSha } from "../../src/github.js";
 import { parseBase, candidatePaths, runView, noteProps } from "../../src/bases.js";
@@ -249,7 +249,7 @@ const homeFields = await page.evaluate(() => {
   return { head: box?.querySelector(".suggest-head small")?.textContent ?? "", first: tags?.firstElementChild?.querySelector(".parent-chip")?.className ?? "",
     parent: tags?.querySelector("a.parent-chip")?.textContent ?? "", href: decodeURIComponent(tags?.querySelector("a.parent-chip")?.getAttribute("href") ?? "") };
 });
-check(homeFields.head.includes("Shows parent, state, priority, area") && /parent-chip/.test(homeFields.first)
+check(homeFields.head.includes("Shows parent, state, rice, priority, area") && /parent-chip/.test(homeFields.first)
   && homeFields.parent === "Get set up" && homeFields.href.endsWith("/Tasks/Get set up.md"),
   "Home's fields: line shows each task's parent first, linking to it: " + JSON.stringify(homeFields));
 await page.evaluate(() => document.querySelector(".note-body .suggest")?.scrollIntoView({ block: "center" }));
@@ -278,7 +278,7 @@ const inboxBoxes = await page.evaluate(() => ({
 check(inboxBoxes.all === 1 && inboxBoxes.inText === 1, "the inbox's box comes from the ```top-tasks block in its text, and only once: " + JSON.stringify(inboxBoxes));
 // The box's head says every option the block writes out: range, areas, sprint and owner.
 const inboxHead = await page.$eval(".note-body .suggest .suggest-head small", (s) => s.textContent).catch(() => "");
-check(["All areas", "Top 3", "By priority, newest first", "Current sprint, then the next", "For Your name"].every((t) => inboxHead.includes(t))
+check(["All areas", "Top 3", "By RICE score, unscored last", "Current sprint, then the next", "For Your name"].every((t) => inboxHead.includes(t))
   && !inboxHead.includes("sets no"),
   "the inbox's box says its block's options: " + inboxHead);
 await shot("2-inbox-desktop");
@@ -329,21 +329,24 @@ const realNotes = async (folder) => Promise.all(realFiles.filter((e) => e.path.s
   .map(async (e) => ({ path: e.path.slice(PRE.length), props: noteProps((await realFile(e.path.slice(PRE.length))).text) })));
 const inboxTasks = await realNotes("Tasks");
 const inboxSprints = sprints(await realNotes("Sprints"), isoDate());
+/** A change to a task in progress also moves it into the sprint going on, so on some days its sprint line changes too. */
+const movedSprintLines = (text) => workSprintProps(noteProps(text), { current: inboxSprints.find((x) => x.when === "now") })
+  .map(([prop, value]) => `${prop}: "${value}"`);
 const sprintIndex = new LinkIndex([...inboxTasks, ...inboxSprints].map((n) => n.path));
 const expectFree = (notes) => {
   const s = { now: inboxSprints.find((x) => x.when === "now"), next: inboxSprints.find((x) => x.when === "next") };
-  return (sprintSuggestions(notes, { now: s.now?.path, next: s.next?.path, resolve: (t) => sprintIndex.resolve(t) }) ?? suggestTasks(notes))
+  return (sprintSuggestions(notes, { now: s.now?.path, next: s.next?.path, resolve: (t) => sprintIndex.resolve(t), order: "rice" }) ?? suggestTasks(notes, { order: "rice" }))
     .map((n) => `${n.props.id} ${n.path.slice(6, -3)}${n.nextSprint ? " (next sprint)" : ""}`);
 };
 const freeNames = () => page.$$eval(".suggest > .suggest-list > li", (li) => li.filter((x) => x.querySelector(".suggest-name") && !x.querySelector(".chip.claimed"))
   .map((x) => x.querySelector(".suggest-name").textContent + (x.querySelector(".chip.next-sprint") ? " (next sprint)" : "")));
 const want0 = expectFree(inboxTasks);
-check(JSON.stringify(await freeNames()) === JSON.stringify(want0), "the free tasks are the current sprint's (else the next one's, marked), by priority: "
+check(JSON.stringify(await freeNames()) === JSON.stringify(want0), "the free tasks are the current sprint's (else the next one's, marked), by RICE score: "
   + JSON.stringify(await freeNames()) + " expected " + JSON.stringify(want0));
 const sprintChip = await page.$eval(".suggest-head .sprint-chip", (c) => c.textContent).catch(() => null);
 const sprintShown = inboxSprints.find((x) => x.when === "now") ?? inboxSprints.find((x) => x.when === "next");
 check(sprintChip === (sprintShown?.name ?? null), "the box's head names the sprint they come from: " + sprintChip);
-check(free0[0]?.name === want0[0]?.replace(" (next sprint)", ""), "the High one comes first: " + free0[0]?.name);
+check(free0[0]?.name === want0[0]?.replace(" (next sprint)", ""), "the best-scored one comes first: " + free0[0]?.name);
 check(!free0.some((s) => /Try the app|Write the welcome|Make a note/.test(s.name)), "no taken or done task is suggested as free: " + JSON.stringify(free0.map((s) => s.name)));
 check(free0.every((s) => s.claim), "each free one has a Claim button");
 // Whether each task can be started now: a chip, its reason in the tooltip and on a tap.
@@ -425,6 +428,14 @@ const expectedUnclaim = (pickPut?.url === claim?.url ? pickPut?.text : claim?.te
 check(puts.length === putsBeforeUnclaim + 1 && unclaimPut?.url === contentsUrl(`Tasks/${firstTitle}.md`)
   && unclaimPut.text === expectedUnclaim && unclaimPut.body.message.startsWith(`${firstId}: unclaimed by Your name`),
   "Unclaim commits only the status and assignee, and the task becomes free");
+// While the current sprint has a free task, the next sprint's aren't shown. Claim the released one again, so the
+// reading list is back in the box for the checks below, whichever sprint today falls in.
+if (!(await freeNames()).some((n) => n.startsWith("T-5 Add a reading list"))) {
+  await taskAction(firstTitle, "Claim");
+  await page.waitForSelector("dialog.modal[open] .btn.primary");
+  await page.click("dialog.modal[open] .btn.primary");
+  await waitForFreeTask("Add a reading list");
+}
 // Not now: a task is paused (status Paused, one flow with the older Waiting), out of the suggestions; Resume takes it off.
 // With sprints the button is Push to the next sprint; this task is in the last sprint there is, so it asks, and offers to pause it.
 const putsBeforeWait = puts.length;
@@ -674,8 +685,11 @@ check(p1 && p1.url === contentsUrl(taskPath), "save PUT goes to the right path: 
 check(p1 && p1.body.branch === BRANCH && p1.body.sha && p1.body.message === `Edit ${taskPath} from ${APP}`, "save sends branch, sha and message: " + p1?.body.message);
 check(p1 && !p1.text.includes("\r"), "saved text has LF line endings");
 const real = await realFile(taskPath);
+const movedSprint = movedSprintLines(real.text);
 const diff = real.text.split("\n").map((l, i) => [l, p1?.text.split("\n")[i]]).filter(([a, b]) => a !== b);
-check(diff.length === 1 && diff[0][0].includes("[ ]") && diff[0][1].includes("[x]"), "exactly one line changed, [ ] to [x]: " + JSON.stringify(diff));
+const ticked = diff.filter(([, b]) => !movedSprint.includes(b));
+check(ticked.length === 1 && ticked[0][0].includes("[ ]") && ticked[0][1].includes("[x]") && diff.length === 1 + movedSprint.length,
+  `only the ticked line changed, [ ] to [x]${movedSprint.length ? ", and the task moved into the current sprint" : ""}: ` + JSON.stringify(diff));
 check(p1?.body.sha === real.sha, "save used the file's current sha");
 
 // 5a. Editing: paste binary image data at the cursor and commit only the attachment.
@@ -1464,10 +1478,13 @@ const startDialog = await page.evaluate(() => ({
 check(startDialog.name === "Sprint 3" && startDialog.dates[0] >= isoDate() && startDialog.move.join() === "Tasks/Add a reading list.md",
   "it suggests Sprint 3 after Sprint 2, with Sprint 2's unfinished task ticked: " + JSON.stringify(startDialog));
 const expectedCapacity = sprintCapacity(realSprints, await realNotes("Tasks"), { today: isoDate(), resolve: target => `Sprints/${target}.md` });
-check(startDialog.capacity.includes(`About ${Number(expectedCapacity.average.toFixed(1))}`) && startDialog.capacity.includes("Selected: 2 points across 1 task"),
+// Until one of the example's sprints has ended there is no past capacity: the dialog says so, and counts tasks, not points.
+const pastCapacity = expectedCapacity ? `About ${Number(expectedCapacity.average.toFixed(1))}` : "No finished sprints to learn from yet";
+const selectedTotal = (points, tasks) => `Selected: ${expectedCapacity && expectedCapacity.unit !== "tasks" ? `${points} points across ` : ""}${tasks} task${tasks === 1 ? "" : "s"}`;
+check(startDialog.capacity.includes(pastCapacity) && startDialog.capacity.includes(selectedTotal(2, 1)),
   "the dialog explains past capacity and shows the selected total: " + startDialog.capacity);
 await page.evaluate(() => document.querySelector('dialog[open] input[type="checkbox"]').click());
-check(await until(() => document.querySelector("dialog[open] .sprint-plan")?.innerText.includes("Selected: 0 points across 0 tasks")),
+check(await page.waitForFunction((t) => document.querySelector("dialog[open] .sprint-plan")?.innerText.includes(t), { timeout: 10000 }, selectedTotal(0, 0)).then(() => true, () => false),
   "changing a task checkmark updates the selected total");
 await page.evaluate(() => document.querySelector('dialog[open] input[type="checkbox"]').click());
 await shot("8g-start-sprint");
@@ -1896,7 +1913,7 @@ await off.evaluate(() => window.dispatchEvent(new Event("online")));
 for (const end = Date.now() + 10000; Date.now() < end && !offPuts.length; await wait(150));
 const offReal = await realFile(offTask);
 check(offPuts.length === 1 && offPuts[0].url === contentsUrl(offTask) && offPuts[0].body.sha === offReal.sha
-  && offPuts[0].body.message === `Edit ${offTask} from ${APP}` && offPuts[0].text.split("\n").filter((l, i) => l !== offReal.text.split("\n")[i]).length === 1,
+  && offPuts[0].body.message === `Edit ${offTask} from ${APP}` && offPuts[0].text.split("\n").filter((l, i) => l !== offReal.text.split("\n")[i]).length === 1 + movedSprintLines(offReal.text).length,
   "back online, it's uploaded as one commit, based on the version it started from: " + JSON.stringify(offPuts.map((x) => x.body.message)));
 check(await until(() => !/Waiting to upload/.test(document.querySelector("#title").textContent) && document.querySelector("#local-note").hidden, 5000, off),
   "and nothing is marked as waiting any more");
