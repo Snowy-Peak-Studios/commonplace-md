@@ -2,6 +2,7 @@
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 const BASE=process.env.BASE||'http://127.0.0.1:8781/';
 const OUT=process.argv[2];
 if(!OUT) throw Error('Give a screenshot directory.');
@@ -13,6 +14,84 @@ const errors=[],remote=[];
 page.on('pageerror',e=>errors.push(e.message));
 await page.setRequestInterception(true);
 page.on('request',r=>{if(r.url().startsWith('https://')){remote.push(r.url());return r.abort();}return r.continue();});
+const hash=t=>createHash('sha1').update(`blob ${Buffer.byteLength(t)}\0`).update(t).digest('hex');
+/** A vault on a simulated GitHub: a task changes there after the vault opened, then the next sprint is started. */
+async function staleSprint(){
+ const context=await browser.createBrowserContext(),p=await context.newPage(),bad=[],writes=[];let seen=0; // how often the app got the newer task's text
+ await p.setBypassServiceWorker(true);p.on('pageerror',e=>bad.push(e.message));
+ const day=n=>new Date(Date.now()+n*864e5).toISOString().slice(0,10);
+ const task=(id,extra='')=>`---\nid: ${id}\nstatus: To Do\nsprint: "[[Sprint 1]]"\n---\n# ${id}\n${extra}`;
+ const docs={'.commonplace.json':JSON.stringify({tasks:{folder:'Tasks',fields:{status:{on:true},sprint:{on:true}}}}),
+  'Tasks/One.md':task('X-1'),'Tasks/Two.md':task('X-2'),'Sprints/Sprint 1.md':`---\nstart: ${day(-7)}\nend: ${day(6)}\n---\n# Sprint 1\n\n\`\`\`sprint\n\`\`\`\n`};
+ const json=(body,status=200)=>({status,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(body)});
+ await p.setRequestInterception(true);
+ p.on('request',async r=>{
+  const u=new URL(r.url());
+  if(u.origin===new URL(BASE).origin||['data:','blob:'].includes(u.protocol))return r.continue();
+  if(u.origin!=='https://api.github.com'){bad.push('Unexpected remote request');return r.abort();}
+  if(r.method()==='OPTIONS')return r.respond({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,PUT,POST,PATCH,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,Accept,X-GitHub-Api-Version'}});
+  const body=r.postData()?JSON.parse(r.postData()):{},path=u.pathname;
+  if(path==='/graphql'){
+   if(body.query.includes('defaultBranchRef'))return r.respond(json({data:{repository:{defaultBranchRef:{name:'main'},object:{text:docs['.commonplace.json'],oid:hash(docs['.commonplace.json'])}}}}));
+   const repository={};
+   for(const m of body.query.matchAll(/(b\d+): object\(oid: "([a-f0-9]+)"\)/g)){const text=Object.values(docs).find(t=>hash(t)===m[2]);repository[m[1]]=text==null?null:{text};if(text?.includes('Written on another device'))seen++;}
+   for(const m of body.query.matchAll(/(f\d+): object\(expression: "head:([^"]+)"\)/g))repository[m[1]]=docs[m[2]]==null?null:{oid:hash(docs[m[2]])};
+   return r.respond(json({data:{repository}}));
+  }
+  if(r.method()!=='GET'){
+   writes.push(r.method()+' '+path.split('/git/').pop());
+   if(path.endsWith('/git/trees'))for(const f of body.tree)docs[f.path]=f.content;
+   return r.respond(json({sha:'made'},201));
+  }
+  if(path==='/user')return r.respond(json({login:'example-user'}));
+  if(path==='/user/repos')return r.respond(json([]));
+  if(/^\/repos\/[^/]+\/[^/]+$/.test(path))return r.respond(json({permissions:{push:true}}));
+  if(path.includes('/git/ref/'))return r.respond(json({object:{sha:'head'}}));
+  if(path.includes('/git/commits/'))return r.respond(json({tree:{sha:'headtree'}}));
+  if(path.includes('/commits/'))return r.respond({status:200,contentType:'text/plain',headers:{'Access-Control-Allow-Origin':'*'},body:'head'});
+  if(path.includes('/git/trees/'))return r.respond(json({tree:Object.entries(docs).map(([path,text])=>({path,type:'blob',sha:hash(text),size:Buffer.byteLength(text)})),truncated:false}));
+  const text=path.includes('/git/blobs/')?Object.values(docs).find(t=>hash(t)===path.split('/').pop()):docs[decodeURIComponent(path.split('/contents/')[1]??'')];
+  if(text?.includes('Written on another device'))seen++;
+  return r.respond(text==null?json({},404):json({content:Buffer.from(text).toString('base64'),sha:hash(text)}));
+ });
+ await p.goto(BASE,{waitUntil:'networkidle0'});
+ await p.evaluate(()=>{localStorage.clear();
+  localStorage.setItem('commonplace:repos',JSON.stringify([{id:'far',label:'Example',owner:'example-owner',repo:'example-notes',branch:'main',folder:'',home:'Sprints/Sprint 1.md',vault:true}]));
+  localStorage.setItem('commonplace:token',JSON.stringify('fixture-token'));localStorage.setItem('commonplace:user',JSON.stringify({login:'example-user'}));
+  localStorage.setItem('commonplace:discovery',JSON.stringify({at:Date.now()}));history.replaceState(null,'','#/far/Sprints/Sprint%201.md');});
+ const press=text=>p.evaluate(text=>[...document.querySelectorAll('button')].filter(b=>b.offsetParent&&b.textContent.trim()===text).at(-1).click(),text);
+ const start=async()=>{await p.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Start the next sprint'));await press('Start the next sprint');
+  await p.waitForFunction(()=>document.querySelectorAll('dialog[open] input[type=checkbox]').length===2);await press('Start sprint');};
+ await p.reload({waitUntil:'networkidle0'});
+ const newer=task('X-1','Written on another device.\n');docs['Tasks/One.md']=newer;
+ await start();
+ await p.waitForFunction(()=>document.querySelector('dialog[open] small.bad')?.textContent.includes('Not started'));
+ assert.match(await p.$eval('dialog[open] small.bad',e=>e.textContent),/nothing was saved\. Changed on GitHub meanwhile: One\. Reload from GitHub/);
+ assert.deepEqual(writes,[]);assert.equal(docs['Tasks/One.md'],newer);assert.equal(docs['Sprints/Sprint 2.md'],undefined);
+ for(const scheme of ['light','dark'])for(const [name,width,height] of [['desktop',1280,900],['phone',390,844]]){
+  await p.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);await p.setViewport({width,height});
+  await new Promise(r=>setTimeout(r,300)); // the dialog fades in
+  await p.$eval('dialog[open] small.bad',e=>e.scrollIntoView({block:'center'}));
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.screenshot({path:`${OUT}/stale-${name}-${scheme}.png`});
+ }
+ await p.setViewport({width:1280,height:900});
+ // By keyboard: Enter on Start sprint tries again, and it's refused again.
+ await p.$eval('dialog[open] small.bad',e=>{e.textContent='';});
+ await p.evaluate(()=>[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Start sprint').focus());
+ await p.keyboard.press('Enter');
+ await p.waitForFunction(()=>document.querySelector('dialog[open] small.bad')?.textContent.includes('Not started'));
+ assert.deepEqual(writes,[]);
+ console.log('PASS a task changed on GitHub meanwhile stops the sprint, by name, and nothing is written');
+ await press('Cancel');await p.click('#reload-btn');
+ for(const end=Date.now()+15000;!seen;await new Promise(r=>setTimeout(r,50)))if(Date.now()>end)throw Error('The reload did not fetch the newer task.');
+ await start();
+ await p.waitForFunction(()=>location.hash.endsWith('/Sprints/Sprint%202.md'));
+ assert.equal(docs['Tasks/One.md'],newer.replace('Sprint 1','Sprint 2'));assert.match(docs['Tasks/Two.md'],/Sprint 2/);
+ assert.deepEqual(writes,['POST trees','POST commits','PATCH refs/heads/main']);assert.deepEqual(bad,[]);
+ await context.close();
+ console.log('PASS after a reload the sprint starts, with the newer task text kept');
+}
 const read=path=>page.evaluate(async path=>{const {LocalSource}=await import('./src/local.js');const repo=JSON.parse(localStorage.getItem('commonplace:repos'))[0];return (await new LocalSource().readText(repo,path)).text;},path);
 const open=async path=>{await page.goto(BASE+'#/work/'+path.split('/').map(encodeURIComponent).join('/'));await page.waitForSelector('#mode button:first-child',{visible:true});await page.click('#mode button:first-child');await page.waitForSelector('.note-body');};
 try {
@@ -96,4 +175,5 @@ try {
  }
  assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
  console.log('PASS desktop/phone light/dark; no page errors or remote requests');
+ await staleSprint();
 }catch(e){console.log(await page.evaluate(()=>document.body.innerText.slice(0,1800)));console.log({errors,remote});await page.screenshot({path:OUT+'/failure.png'});throw e;}finally{await browser.close();}

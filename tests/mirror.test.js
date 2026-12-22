@@ -1162,3 +1162,30 @@ test("a sprint started offline doesn't hang on a disk that never answers", async
   m.diskWait = 20;
   await assert.rejects(m.commitFiles(gh, repo, [{ path: HOME, text: "x\n", sha }], "Start"), (e) => e.status === 423);
 });
+
+test("a batch from the copy is checked by the GitHub versions its texts are based on", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n", "Wiki/A.md": "a\n" });
+  const base = gh.files.get(HOME).sha;
+  mem.edit(HOME, "edited elsewhere\n");
+  await reload(gh, m);
+  const home = await m.readText(gh, repo, HOME), a = await m.readText(gh, repo, "Wiki/A.md");
+  let asked = null;
+  gh.commitFiles = async (r, list) => {
+    asked = list.map((f) => f.sha);
+    const shas = {};
+    for (const f of list) { await gh.set(f.path, f.text); shas[f.path] = gh.files.get(f.path).sha; }
+    return { commit: "c", parent: "p", shas };
+  };
+  await m.commitFiles(gh, repo, [{ path: "Wiki/New.md", text: "new\n", sha: null },
+    { path: HOME, text: "edited elsewhere, in the sprint\n", sha: home.sha }, { path: "Wiki/A.md", text: "a, in the sprint\n", sha: a.sha }], "Start");
+  assert.deepEqual(asked, [null, base, a.sha]);
+  assert.equal(textOf(mem), "edited elsewhere, in the sprint\n");
+  assert.equal(m.status(repo, HOME), "");
+});
+
+test("a new file in an offline batch doesn't replace one that's there", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  gh.commitFiles = async () => { throw new GitHubError(0, "offline"); };
+  await assert.rejects(m.commitFiles(gh, repo, [{ path: HOME, text: "new\n", sha: null }], "Start"), (e) => e.status === 409 && e.onDevice && e.paths.join() === HOME);
+  assert.equal(textOf(mem), "home\n");
+});

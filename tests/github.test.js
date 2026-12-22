@@ -67,3 +67,57 @@ test("repository collaborators are fetched in pages from the repository owner", 
   assert.equal(collaborators.at(-1).login, "last");
   assert.deepEqual(paths, [1, 2].map((page) => "/repos/owner/repo/collaborators?affiliation=all&per_page=100&page=" + page));
 });
+
+/** A GitHub whose branch is at commit "head" with these files (path -> sha), noting every write. */
+function batchGitHub(files) {
+  const gh = new GitHub("test"), writes = [], asked = [];
+  gh.request = async (method, path, { body } = {}) => {
+    if (path === "/graphql") {
+      const repository = {};
+      for (const [, name, expression] of body.query.matchAll(/(f\d+): object\(expression: ("(?:[^"\\]|\\.)*")\)/g)) {
+        const [commit, ...rest] = JSON.parse(expression).split(":");
+        asked.push(commit);
+        const sha = files[rest.join(":")];
+        repository[name] = sha ? { oid: sha } : null;
+      }
+      return { data: { repository } };
+    }
+    if (method === "GET") return path.includes("/ref/") ? { object: { sha: "head" } } : { tree: { sha: "headtree" } };
+    writes.push(`${method} ${path.split("/git/")[1]}`);
+    return { sha: "made" };
+  };
+  return { gh, writes, asked };
+}
+const batchRepo = { owner: "owner", repo: "repo", branch: "main" };
+
+test("a commit of several files is refused whole when one of them changed on GitHub, or a new one is there", async () => {
+  const { gh, writes, asked } = batchGitHub({ "Tasks/A.md": "a2", 'Tasks/A "quoted": note.md': "b1", "Sprints/Sprint 3.md": "s1" });
+  const ok = { path: 'Tasks/A "quoted": note.md', text: "b", sha: "b1" };
+  await assert.rejects(gh.commitFiles(batchRepo, [ok, { path: "Tasks/A.md", text: "a", sha: "a1" }], "Start"),
+    (e) => e.isConflict && e.paths.join() === "Tasks/A.md");
+  await assert.rejects(gh.commitFiles(batchRepo, [ok, { path: "Sprints/Sprint 3.md", text: "s", sha: null }], "Start"),
+    (e) => e.isConflict && e.paths.join() === "Sprints/Sprint 3.md");
+  await assert.rejects(gh.commitFiles(batchRepo, [{ path: "Tasks/Gone.md", text: "g", sha: "g1" }], "Start"), (e) => e.paths.join() === "Tasks/Gone.md");
+  assert.deepEqual(writes, [], "nothing is written");
+  assert.ok(asked.length && asked.every((commit) => commit === "head"), "checked in the commit the new one goes on");
+});
+
+test("a commit of several files goes through when they are the versions that were read", async () => {
+  const many = Object.fromEntries(Array.from({ length: 130 }, (_, i) => [`Tasks/${i}.md`, `sha${i}`]));
+  const { gh, writes } = batchGitHub(many);
+  const files = Object.entries(many).map(([path, sha]) => ({ path, sha, text: "x" }));
+  const res = await gh.commitFiles(batchRepo, [{ path: "Sprints/Sprint 3.md", text: "s", sha: null }, ...files], "Start");
+  assert.equal(res.commit, "made");
+  assert.deepEqual(writes, ["POST trees", "POST commits", "PATCH refs/heads/main"]);
+});
+
+test("a commit of several files saves nothing when GitHub doesn't tell their versions", async () => {
+  const answers = [{ data: { repository: null } }, { data: { repository: {} } },
+    { data: { repository: { f0: null } }, errors: [{ message: "Something went wrong" }] }];
+  for (const answer of answers) {
+    const { gh, writes } = batchGitHub({}), { request } = gh;
+    gh.request = async (method, path, options) => (path === "/graphql" ? answer : request(method, path, options));
+    await assert.rejects(gh.commitFiles(batchRepo, [{ path: "A.md", text: "a", sha: null }], "Start"), (e) => e.status === 424);
+    assert.deepEqual(writes, []);
+  }
+});

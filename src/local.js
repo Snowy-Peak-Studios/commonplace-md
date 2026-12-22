@@ -374,10 +374,20 @@ export class LocalSource {
     return { sha: next, commit: null, parent: null };
   }
 
-  /** Several files at once (no commit here): { commit, parent, shas } like GitHub's. */
+  /**
+   * Several files at once (no commit here): { commit, parent, shas } like GitHub's. A file with a `sha` must still
+   * be that version (null: not there yet), else none is written.
+   */
   async commitFiles(r, list) {
     const files = await this.files(r);
-    const shas = {};
+    const shas = {}, stale = [];
+    for (const f of list) {
+      if (f.sha === undefined) continue;
+      let current = null;
+      try { current = await blobSha(await files.read(f.path)); } catch (e) { if (e.status !== 404) throw e; }
+      if (current !== f.sha) stale.push(f.path);
+    }
+    if (stale.length) throw Object.assign(new GitHubError(409, `Changed on this device since it was read: ${stale.join(", ")}`), { paths: stale, onDevice: true });
     for (const f of list) {
       const bytes = encode(f.text);
       await files.write(f.path, bytes);

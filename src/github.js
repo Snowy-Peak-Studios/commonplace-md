@@ -268,13 +268,18 @@ export class GitHub {
   /**
    * Several text files in one commit, through the Git data API: a tree on top of the branch's latest commit,
    * a commit, and the branch moved to it. If someone pushed in the meantime, GitHub refuses to move the
-   * branch (it isn't a fast-forward), so nothing is overwritten. Resolves to { commit, parent, shas } with
-   * each file's new blob sha.
+   * branch (it isn't a fast-forward), so nothing is overwritten. A file with a `sha` must still be that version
+   * in the commit this one goes on (null: not there yet), else nothing is saved: a 409 with the files' `paths`.
+   * Resolves to { commit, parent, shas } with each file's new blob sha.
    */
   async commitFiles(r, files, message) {
     const base = `/repos/${r.owner}/${r.repo}/git`;
     const ref = await this.request("GET", `${base}/ref/heads/${encodePath(r.branch)}`);
     const parent = ref.object.sha;
+    const known = files.filter((f) => f.sha !== undefined);
+    const now = known.length ? await this.shasAt(r, parent, known.map((f) => f.path)) : null;
+    const stale = known.filter((f) => now.get(f.path) !== f.sha).map((f) => f.path);
+    if (stale.length) throw Object.assign(new GitHubError(409, `Changed on GitHub since it was read: ${stale.join(", ")}`), { paths: stale });
     const head = await this.request("GET", `${base}/commits/${parent}`);
     const tree = await this.request("POST", `${base}/trees`, {
       body: { base_tree: head.tree.sha, tree: files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.text })) },
@@ -284,6 +289,26 @@ export class GitHub {
     const shas = {};
     for (const f of files) shas[f.path] = await blobSha(f.text);
     return { commit: made.sha, parent, shas };
+  }
+
+  /** Each file's blob sha in one commit (null: it isn't there), 100 files a request. */
+  async shasAt(r, commit, paths) {
+    const out = new Map();
+    for (let i = 0; i < paths.length; i += 100) {
+      const batch = paths.slice(i, i + 100);
+      const fields = batch.map((p, n) => `f${n}: object(expression: ${JSON.stringify(`${commit}:${p}`)}) { oid }`).join("\n");
+      const res = await this.request("POST", "/graphql", { owner: r.owner, body: {
+        query: `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {\n${fields}\n} }`,
+        variables: { owner: r.owner, name: r.repo },
+      } });
+      // A file that isn't there is null with no error. With an error, null can also mean GitHub couldn't tell.
+      const found = res?.errors?.length ? null : res?.data?.repository;
+      if (!found || batch.some((p, n) => found[`f${n}`] === undefined)) {
+        throw new GitHubError(424, "GitHub couldn't say which versions it has, so nothing was saved. Try again.");
+      }
+      batch.forEach((p, n) => out.set(p, found[`f${n}`]?.oid ?? null));
+    }
+    return out;
   }
 
   /** GitHub's code search; it only covers the repo's default branch and lags a little behind. */

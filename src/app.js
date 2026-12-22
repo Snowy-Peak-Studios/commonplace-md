@@ -2382,12 +2382,13 @@ async function startNextSprint(f, setup, current, open, tasks, sprintList) {
       { label: "Start sprint", kind: "primary", icon: "plus", onclick: async () => {
         if (problem()) return false;
         createBtn.disabled = true;
+        let files = [];
         try {
           const title = name.value.trim();
           const parent = noteProps(f.text).parent;
           const props = [...(typeof parent === "string" && parent.trim() ? [["parent", parent.trim()]] : []),
             ["start", start.value], ["end", end.value], ["goal", goal.value.trim()]];
-          const files = [{ path: pathOf(), text: withProps(withBlocks(defaultNote(title), SPRINT_BLOCKS), props) }];
+          files = [{ path: pathOf(), sha: null, text: withProps(withBlocks(defaultNote(title), SPRINT_BLOCKS), props) }];
           for (const box of boxes.filter((b) => b.checked)) {
             const { text, sha } = await gh.readText(repo, fullPath(repo, box.value));
             files.push({ path: box.value, sha, text: withProps(text, [[field.prop, `[[${title}]]`]]) });
@@ -2403,8 +2404,13 @@ async function startNextSprint(f, setup, current, open, tasks, sprintList) {
           }
           return pathOf();
         } catch (e) {
-          hint.textContent = e.status === 422 || e.status === 409
-            ? (isLocal(repo) ? "Not started: the notes changed on this device. Reload and try again." : "Not started: GitHub has newer changes. Reload from GitHub and try again.")
+          const stale = files.filter((x) => e.paths?.includes(fullPath(repo, x.path))).map((x) => x.path);
+          const names = (paths) => paths.map(shownName).join(", "), both = e.onDevice ? [] : stale.filter((p) => copyStatus(repo, p));
+          hint.textContent = stale.length
+            ? [`Not started${e.onDevice && !isLocal(repo) ? "" : ", and nothing was saved"}. Changed on ${e.onDevice ? "this device" : "GitHub"} meanwhile: ${names(stale)}.`,
+              both.length ? `Also changed on this device: ${names(both)}. Open and save ${both.length === 1 ? "it" : "them"} first.` : "",
+              e.onDevice ? "Reload and start the sprint again." : `${both.length ? "Then reload" : "Reload"} from GitHub and start the sprint again.`].filter(Boolean).join(" ")
+            : e.status === 422 || e.status === 409 ? (isLocal(repo) ? "Not started: the notes changed on this device. Reload and try again." : "Not started: GitHub has newer changes. Reload from GitHub and try again.")
             : `Not started: ${e.message}`;
           hint.classList.add("bad");
           createBtn.disabled = false;

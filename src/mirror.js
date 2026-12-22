@@ -651,8 +651,8 @@ export class Mirror {
     let current = null;
     try { current = await blobSha(await files.read(path)); } catch (e) { if (e.status !== 404) throw e; }
     const expected = base ?? null;
-    if (current !== expected && !alsoFine.includes(current)) throw new GitHubError(409,
-      path + " changed on this device since it was opened. Your draft is kept; copy it before reloading the current folder version.");
+    if (current !== expected && !alsoFine.includes(current)) throw Object.assign(new GitHubError(409,
+      path + " changed on this device since it was opened. Your draft is kept; copy it before reloading the current folder version."), { paths: [path], onDevice: true });
   }
 
   /**
@@ -734,14 +734,15 @@ export class Mirror {
   async commitFiles(github, r, list, message) {
     let res;
     try {
-      res = await github.commitFiles(r, list, message);
+      // GitHub knows its own versions: a text that came from the copy is checked by the one it's based on.
+      res = await github.commitFiles(r, list.map((f) => (f.sha ? { ...f, sha: this.baseOf(r, f.path, f.sha) } : f)), message);
     } catch (e) {
       const files = unreachable(e) && list.every((f) => this.inVault(r, f.path)) && (await this.files(r));
       if (!files) throw e;
       const shas = {};
       // Older batch callers omit revisions: check the latest tree's local version in that case.
       // Explicit revisions retain stronger protection across background reads and refreshes.
-      const revisions = list.map((f) => f.sha ?? this.state(r).local.get(f.path) ?? null);
+      const revisions = list.map((f) => f.sha !== undefined ? f.sha : this.state(r).local.get(f.path) ?? null);
       const checked = await this.inTime((async () => {
         for (let i = 0; i < list.length; i++) await this.checkLocal(r, files, list[i].path, revisions[i]);
         return true;

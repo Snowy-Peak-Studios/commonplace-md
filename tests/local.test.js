@@ -95,6 +95,11 @@ test("several files at once, and searching inside the notes", async () => {
   const { src } = source({ "Home.md": "The Garden plan", "Data/list.csv": "garden,tools", "pic.png": "garden" });
   const res = await src.commitFiles(vault, [{ path: "A.md", text: "garden plan b" }, { path: "B.md", text: "b" }], "Two");
   assert.equal(res.shas["A.md"], await blobSha("garden plan b"));
+  // One that changed since it was read, or a new one that's there already, stops them all.
+  for (const bad of [{ path: "A.md", text: "old", sha: await blobSha("before") }, { path: "A.md", text: "new", sha: null }]) {
+    await assert.rejects(src.commitFiles(vault, [{ path: "B.md", text: "b2", sha: res.shas["B.md"] }, bad], "Two"), (e) => e.isConflict && e.paths.join() === "A.md");
+  }
+  assert.equal((await src.readText(vault, "B.md")).text, "b");
   const found = (await src.searchCode(vault, "garden PLAN")).items.map((i) => i.path).sort();
   assert.deepEqual(found, ["A.md", "Home.md"]);
 });
