@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanPath, folderStorage } from "../connector/storage.mjs";
@@ -233,4 +233,80 @@ test("review completion refuses non-reviewers and tasks claimed by another agent
   const claimed = await read("Wiki/Tasks/Mine to review.md");
   await assert.rejects(run("set_task_status", { task: "T-1", status: "Done", agent: "Claude" }), /handoff/i);
   assert.equal(await read("Wiki/Tasks/Mine to review.md"), claimed);
+});
+
+// The one-click install: the pack flow must keep working on every supported Node 20, so the bundle's
+// staging is tested directly and the pieces that once made the install Node-dependent are guarded: the packer
+// version is pinned in the repo (no floating range resolved at pack time) and every locked runtime dependency
+// must admit Node 20 in its engines.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { stageBundle } from "../connector/pack.mjs";
+
+const connectorDir = fileURLToPath(new URL("../connector/", import.meta.url));
+
+test("pack staging copies the bundle's files and stamps the manifest version", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cp-pack-"));
+  try {
+    const stageDir = join(dir, "bundle");
+    const version = stageBundle(stageDir);
+    const pkg = JSON.parse(readFileSync(join(connectorDir, "package.json"), "utf8"));
+    assert.equal(version, pkg.version);
+    for (const f of ["connector/server.mjs", "connector/tools.mjs", "connector/storage.mjs", "connector/package.json", "connector/package-lock.json", "src/vault.js", "src/bases.js", "src/task-pause.js", "src/github.js", "vendor/vendor.js", "vendor/LICENSES.md", "LICENSE", "icons/icon-512.png"]) {
+      const copied = f === "icons/icon-512.png" ? "icon.png" : f;
+      assert.equal(await readFile(join(stageDir, copied), "utf8"), readFileSync(join(connectorDir, "..", f), "utf8"), copied);
+    }
+    const manifest = JSON.parse(await readFile(join(stageDir, "manifest.json"), "utf8"));
+    assert.equal(manifest.version, pkg.version);
+    assert.equal(manifest.compatibility.runtimes.node, ">=20");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the packer is pinned in the repo and packed without a floating range", () => {
+  const pkg = JSON.parse(readFileSync(join(connectorDir, "package.json"), "utf8"));
+  const pinned = pkg.devDependencies["@anthropic-ai/mcpb"];
+  assert.ok(pinned && /^\d+\.\d+\.\d+$/.test(pinned), `expected an exact @anthropic-ai/mcpb version, got ${pinned}`);
+  const source = readFileSync(join(connectorDir, "pack.mjs"), "utf8");
+  assert.ok(source.includes("npx --no-install mcpb pack"), "pack.mjs must run the pinned local packer");
+  assert.ok(!source.includes("@anthropic-ai/mcpb@"), "pack.mjs must not resolve the packer from a floating range");
+});
+
+/** True when an npm engines range admits Node 20.0.0 (the comparators npm actually uses in lockfiles). */
+function allowsNode20(range) {
+  const v = [20, 0, 0];
+  const num = (s) => (s && s !== "x" && s !== "*" ? Number(s) : 0);
+  const cmp = (a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
+  const one = (token) => {
+    const m = /^(\^|~|>=|<=|>|<|=)?\s*v?(\d+)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?$/i.exec(token.trim());
+    if (!m) return true; // unusual syntax (e.g. a prerelease range): not a Node floor we can judge
+    const [, op = "=", maj, min = "0", pat = "0"] = m;
+    const lo = [Number(maj), num(min), num(pat)];
+    const c = cmp(v, lo);
+    if (op === ">=") return c >= 0;
+    if (op === ">") return c > 0;
+    if (op === "<=") return c <= 0;
+    if (op === "<") return c < 0;
+    if (op === "^") {
+      const upper = min === "0" || min === "x" || min === "*" ? [Number(maj) + 1, 0, 0] : [Number(maj), num(min) + 1, 0];
+      return c >= 0 && cmp(v, upper) < 0;
+    }
+    if (op === "~") {
+      const upper = min === "x" || min === "*" ? [Number(maj) + 1, 0, 0] : [Number(maj), num(min) + 1, 0];
+      return c >= 0 && cmp(v, upper) < 0;
+    }
+    return c === 0; // an exact version
+  };
+  return range.split("||").some((part) => part.trim().replace(/(>=|<=|>|<|\^|~)\s+/g, "$1").split(/\s+/).filter(Boolean).every(one));
+}
+
+test("every locked connector dependency admits Node 20", () => {
+  const lock = JSON.parse(readFileSync(join(connectorDir, "package-lock.json"), "utf8"));
+  const floors = [];
+  for (const [name, entry] of Object.entries(lock.packages)) {
+    if (entry.dev || !entry.engines?.node) continue;
+    if (!allowsNode20(entry.engines.node)) floors.push(`${name || "(root)"}: ${entry.engines.node}`);
+  }
+  assert.deepEqual(floors, [], "these locked packages do not admit Node 20");
 });

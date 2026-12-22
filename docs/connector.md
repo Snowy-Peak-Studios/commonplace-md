@@ -55,6 +55,8 @@ npm run pack
 
 This makes `connector/dist/commonplace-md.mcpb`. Double-click it (or drag it onto **Settings › Extensions** in the app), press **Install**, and fill in the settings: your vault's folder (or a GitHub repo and token), your name, and your GitHub login.
 
+Packing needs Node 20 or newer, the same as running the connector. The packer's version is pinned in the repo, and after building, the bundle's server is started once with your Node as a check: when `npm run pack` finishes, the one-click install is proven to start on your machine.
+
 ### Claude Code
 
 ```sh
