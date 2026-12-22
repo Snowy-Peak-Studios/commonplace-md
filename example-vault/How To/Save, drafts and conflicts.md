@@ -25,7 +25,11 @@ Choose **More (⋯) > Export as PDF** to download a full, expanded, light-theme 
 
 ## Drafts
 
-What you type is kept on the device until it's saved. If you close the note (or the app) first, the next time it opens it offers the changes back: **Restore them** or **Discard**.
+What you type is kept on the device until it's saved. If you close the note (or the app) first, the next time it opens it offers the changes back: **Restore them** or **Discard**. The draft stays until you choose, also if you only look at the note and leave.
+
+If you write something new first, both are kept. **Restore them** then swaps the two, so what you just wrote waits in its place.
+
+If the browser has no room for a draft, a message above the note says so. Save the note before you leave it.
 
 Moving away from a note with unsaved changes asks first: **Save**, **Keep as a draft**, **Discard** or **Stay**.
 

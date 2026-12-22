@@ -28,7 +28,7 @@ import { createEditor, createCommentEditor, setEditorText, createMergeView, lang
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, reviveDates } from "./bases.js";
-import { store, upgradeRepo, upgradeInboxOverview, artFor, keepArt } from "./store.js";
+import { store, readDrafts, packDrafts, upgradeRepo, upgradeInboxOverview, artFor, keepArt } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView } from "./print.js";
 import { exportPdf } from "./pdf-export.js";
@@ -430,7 +430,7 @@ function renderNudge() {
 async function reloadFromGitHub() {
   if (app.file?.imageUpload) return toast("Wait for the upload to finish.", "info");
   if (app.file?.dirty && !(await confirmDialog(isLocal(app.repo) ? "Reload the notes?" : "Reload from GitHub?", "Your unsaved changes to this note will be lost.", "Reload", true))) return;
-  if (app.file) store.remove(draftKey(app.file));
+  if (app.file) dropDraft(app.file);
   if (app.repo) {
     app.trees.delete(app.repo.id);
     setups.delete(app.repo.id);
@@ -1036,9 +1036,10 @@ async function mayLeave(depthBefore) {
   if (app.file !== f) return true;
   if (choice === "save") await save();
   else if (choice === "discard") {
-    f.text = toLf(f.saved);
-    f.dirty = false;
-    store.remove(draftKey(f));
+    dropDraft(f);
+  } else if (choice === "draft" && !flushDraft()) {
+    toast("Not kept: this browser has no room for the draft. Save the note, or copy your changes.", "error");
+    choice = "stay";
   }
   // Saved, discarded or kept as a draft: on to the new page. Stay, or a save that didn't go through
   // (refused, or someone else's change to sort out first): back to the file.
@@ -2558,7 +2559,7 @@ async function saveTaskPause(f, setup, control, action, targetStatus = null) {
       f.text = f.dirty ? withProps(f.text, entries) : next;
       if (f.editor) setEditorText(f.editor, f.text);
       updateDirty();
-      if (!f.dirty) store.remove(draftKey(f));
+      if (!f.dirty) flushDraft();
       renderPreview();
     }
     checkInboxDot(f.repo);
@@ -2654,7 +2655,7 @@ async function setTaskField(f, field, input, control) {
       f.text = f.dirty ? withProps(f.text, entries) : next;
       if (f.editor) setEditorText(f.editor, f.text);
       updateDirty();
-      if (!f.dirty) store.remove(draftKey(f));
+      if (!f.dirty) flushDraft();
       redraw();
     }
     toast(`${field.label}: ${saidValue(value, "cleared")}`, "ok");
@@ -5210,6 +5211,7 @@ async function save() {
       next = carried.parts.map(p => p.text).join("");
     }
     f.sha = res.sha;
+    f.restored = null;
     f.saved = text;
     f.text = next;
     if (merged) afterOutsideChange(f);
@@ -5324,13 +5326,14 @@ async function resolveConflict(f) {
     }
     const opened = openedSha(f);
     f.sha = latest.sha;
+    f.restored = null;
     f.combined = { sha: latest.sha, opened };
     if (choice === "theirs") {
       f.saved = latest.text;
       f.text = toLf(latest.text);
-      store.remove(draftKey(f));
       const kept = isLocal(f.repo) || await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha, opened);
       afterOutsideChange(f);
+      flushDraft();
       if (kept) f.combined = null; // the copy has GitHub's version too
       if (kept) toast(`Showing the version from ${savedOn(f.repo)}`, "ok");
       else toast("Showing the version from GitHub. The file on this device was not replaced: another tool may have changed it. It's marked as not on GitHub.", "info", 9000);
@@ -5362,36 +5365,107 @@ function afterOutsideChange(f) {
 const draftKey = (f) => `draft:${f.repo.id}:${f.path}`;
 const saveDraftLater = debounce(() => flushDraft(), 400);
 
-function flushDraft() {
-  const f = app.file;
-  if (!f || f.text == null) return;
-  if (f.dirty) store.set(draftKey(f), { text: f.text, sha: f.sha, at: Date.now(), ...(openedSha(f) !== f.sha ? { opened: openedSha(f) } : {}) });
-  else store.remove(draftKey(f));
+const newDraftId = () => Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("-");
+/** The open note's unsaved text as a draft. */
+const draftOf = (f) => ({ id: f.draftId, text: f.text, sha: f.sha, at: Date.now(), ...(openedSha(f) !== f.sha ? { opened: openedSha(f) } : {}) });
+/** The version the file itself has: a restored draft gives the note its own, older one until it's saved. */
+const fileSha = (f) => (f.restored?.sha === f.sha ? f.restored.file : f.sha);
+const storedDrafts = (f) => readDrafts(store.get(draftKey(f)));
+
+/** Stores a note's drafts, newest first; false when the browser has no room, and what was stored before then stays. */
+function storeDrafts(f, list) {
+  const drafts = packDrafts(list);
+  if (drafts) return store.set(draftKey(f), drafts);
+  store.remove(draftKey(f));
+  return true;
 }
 
-function checkDraft() {
+/**
+ * Keeps the open note's unsaved text, beside the drafts that still wait for Restore or Discard. What is stored is
+ * read again each time and only this note's own draft changes: the note can be open in another tab too.
+ * False when the browser has no room; the note then says so until it's saved or there is room.
+ */
+function flushDraft() {
   const f = app.file;
-  const d = store.get(draftKey(f));
-  if (!d) return;
-  if (sameText(d.text, f.text)) return store.remove(draftKey(f));
-  const when = new Date(d.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  const banner = h("div", { class: "banner info" }, icon("history"),
-    h("span", { class: "text" }, `You have changes from ${when} that weren't saved.`
-      + (d.sha !== f.sha ? ` The file has changed on ${savedOn(f.repo)} since then, so saving will show both versions.` : "")),
-    h("span", { class: "actions" },
-      h("button", { class: "btn small", onclick: async () => {
-        if (!(await confirmDialog("Discard the unsaved changes?", `The changes from ${when} will be gone.`, "Discard", true))) return;
-        store.remove(draftKey(f));
-        banner.remove();
-      } }, "Discard"),
-      h("button", { class: "btn small primary", onclick: () => {
-        f.text = toLf(d.text);
-        f.sha = d.sha;
-        f.combined = d.opened ? { sha: d.sha, opened: d.opened } : null;
-        banner.remove();
-        afterOutsideChange(f);
-      } }, "Restore them")));
-  f.dom.banners.prepend(banner);
+  if (!f || f.text == null || !f.draftId) return true;
+  const stored = storedDrafts(f), others = stored.filter((d) => d.id !== f.draftId);
+  const own = stored.find((d) => d.id === f.draftId), mine = f.dirty ? draftOf(f) : null;
+  const same = mine ? own && own.text === mine.text && own.sha === mine.sha && own.opened === mine.opened : !own;
+  f.draftFailed = !same && !storeDrafts(f, mine ? [mine, ...others] : others);
+  f.offered = f.offered.filter((d) => others.some((o) => o.id === d.id)); // answered in another tab
+  showDraftFailed(f);
+  showDrafts(f);
+  return !f.draftFailed;
+}
+
+/** The unsaved text is given up: only the drafts still waiting for an answer stay. */
+function dropDraft(f) {
+  f.text = toLf(f.saved ?? "");
+  f.dirty = false;
+  flushDraft();
+}
+
+function showDraftFailed(f) {
+  if (!f.draftFailed) { f.dom.draftFailed?.remove(); f.dom.draftFailed = null; return; }
+  if (f.dom.draftFailed) return;
+  f.dom.draftFailed = h("div", { class: "banner warn", role: "alert" }, icon("warning"),
+    h("span", { class: "text" }, "This browser has no room to keep your unsaved changes as a draft. Save the note before you leave it."));
+  f.dom.banners.prepend(f.dom.draftFailed);
+}
+
+/** Offers what is stored for the note just opened: not a text the file has already, and each text once. */
+function checkDraft() {
+  const f = app.file, stored = storedDrafts(f);
+  f.draftId = newDraftId();
+  f.offered = stored.filter((d, i) => !sameText(d.text, f.saved) && stored.findIndex((o) => sameText(o.text, d.text)) === i);
+  if (f.offered.length !== stored.length) storeDrafts(f, f.offered);
+  showDrafts(f);
+}
+
+/** One banner for each draft waiting for an answer, newest first. */
+function showDrafts(f) {
+  const state = JSON.stringify([fileSha(f), f.offered.map((d) => d.id)]);
+  if (state === f.dom.draftState) return;
+  f.dom.draftState = state;
+  f.dom.drafts?.forEach((el) => el.remove());
+  f.dom.drafts = f.offered.map((d) => {
+    const when = new Date(d.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    return h("div", { class: "banner info draft" }, icon("history"),
+      h("span", { class: "text" }, `You have changes from ${when} that weren't saved.`
+        + (d.sha !== fileSha(f) ? ` The file has changed on ${savedOn(f.repo)} since then, so saving will show both versions.` : "")),
+      h("span", { class: "actions" },
+        h("button", { class: "btn small", onclick: async () => {
+          if (!(await confirmDialog("Discard the unsaved changes?", `The changes from ${when} will be gone.`, "Discard", true)) || app.file !== f) return;
+          storeDrafts(f, storedDrafts(f).filter((o) => o.id !== d.id));
+          flushDraft();
+        } }, "Discard"),
+        h("button", { class: "btn small primary", onclick: () => restoreDraft(f, d) }, "Restore them")));
+  });
+  f.dom.banners.prepend(...f.dom.drafts);
+}
+
+/** Puts a waiting draft in the note. Text typed since then isn't lost: it waits in the draft's place. */
+function restoreDraft(f, offered) {
+  if (app.saving) return toast("Wait for the current save to finish.", "info");
+  if (!flushDraft()) return toast("Not restored: this browser has no room to keep what you typed since then. Save the note first.", "error");
+  const stored = storedDrafts(f), typed = stored.find((d) => d.id === f.draftId);
+  const d = stored.find((o) => o.id === offered.id) ?? offered; // another tab may have written more in it
+  // Under a new id: a tab that still has this draft open goes on keeping its own.
+  f.draftId = newDraftId();
+  const moved = storeDrafts(f, [{ ...d, id: f.draftId }, ...stored.filter((o) => o.id !== d.id)]);
+  f.offered = [...(typed ? [typed] : []), ...f.offered.filter((o) => moved ? o.id !== d.id : true)];
+  f.text = toLf(d.text);
+  if (sameText(d.text, f.saved)) f.sha = fileSha(f);
+  else {
+    f.restored = { sha: d.sha, file: fileSha(f) };
+    f.sha = d.sha;
+    f.combined = d.opened ? { sha: d.sha, opened: d.opened } : null;
+  }
+  // A fresh editor: undo must not bring the earlier text back beside this draft's version.
+  f.editor?.destroy();
+  f.editor = null;
+  afterOutsideChange(f);
+  flushDraft();
 }
 
 // ================================================================
@@ -6725,8 +6799,8 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
 
   // ---- this device ----
   const draftKeys = () => Object.keys(localStorage).filter((k) => k.startsWith(store.prefix + "draft:"));
-  let drafts = [];
-  try { drafts = draftKeys(); } catch { /* storage blocked */ }
+  let drafts = 0;
+  try { drafts = draftKeys().reduce((n, k) => n + readDrafts(store.get(k.slice(store.prefix.length))).length, 0); } catch { /* storage blocked */ }
   const copies = h("ul", { class: "checks copies" });
   const copyRepos = app.repos.filter((r) => !isLocal(r));
   for (const r of copyRepos) {
@@ -6779,8 +6853,8 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       h("small", { class: "hint" }, DEV_BUILD
         ? "You're on the version in development: the newest work, not released yet, so things may break. This device opens it from now on, also from the usual address."
         : "You're on the released version. The version in development has the newest work before it's released, and things may break there.")),
-    h("p", {}, drafts.length ? `${drafts.length} unsaved ${drafts.length === 1 ? "draft is" : "drafts are"} kept in this browser.` : "No unsaved drafts are kept in this browser."),
-    drafts.length ? h("button", { class: "btn small danger", onclick: async () => {
+    h("p", {}, drafts ? `${drafts} unsaved ${drafts === 1 ? "draft is" : "drafts are"} kept in this browser.` : "No unsaved drafts are kept in this browser."),
+    drafts ? h("button", { class: "btn small danger", onclick: async () => {
       if (!(await confirmDialog("Discard every unsaved draft?", "Changes you never saved will be gone.", "Discard all", true))) return;
       try { draftKeys().forEach((k) => localStorage.removeItem(k)); } catch { /* storage blocked */ }
       showSettings();

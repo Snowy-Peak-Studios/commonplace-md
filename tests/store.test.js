@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { migratePrefix, upgradeRepo, artKey, readArt, artFor, keepArt } from "../src/store.js";
+import { migratePrefix, upgradeRepo, artKey, readArt, artFor, keepArt, readDrafts, packDrafts } from "../src/store.js";
 
 /** A Storage-like object over a Map, as localStorage behaves. */
 function fakeStorage(entries = {}) {
@@ -90,4 +90,16 @@ test("unknown or broken saved art reads as the defaults", () => {
   assert.deepEqual(artFor("ann-example", s), defaults, "nothing saved");
   keepArt("ann-example", { strip: "gone", other: "x" }, s);
   assert.deepEqual(s.get("art:ann-example"), defaults, "only known choices are kept");
+});
+
+test("a note's drafts are stored newest first, and one stored before is still read", () => {
+  const one = { id: "a", text: "new", sha: "2", at: 2 }, two = { id: "b", text: "old", sha: "1", at: 1, opened: "0" };
+  assert.equal(packDrafts([]), null);
+  assert.deepEqual(packDrafts([one]), one, "a single draft looks as it always did");
+  assert.deepEqual(readDrafts(packDrafts([one, two])), [one, two]);
+  assert.equal(packDrafts([one, two]).text, "new", "an older app version reads the newest");
+  assert.deepEqual(readDrafts({ text: "old", sha: "1", at: 1 }), [{ id: "at-1", text: "old", sha: "1", at: 1 }], "one stored before drafts had an id");
+  for (const bad of [null, undefined, "x", 3, {}, { text: 5 }]) assert.deepEqual(readDrafts(bad), []);
+  assert.deepEqual(readDrafts({ ...one, older: "x" }), [one]);
+  assert.deepEqual(readDrafts({ ...one, older: [null, two] }), [one, two]);
 });

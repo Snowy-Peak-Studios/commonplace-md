@@ -60,6 +60,20 @@ export const store = {
 };
 
 /**
+ * A note's stored drafts, newest first. One is kept as { id, text, sha, at }; the ones before it that wait for
+ * Restore or Discard are in its `older` list, so a version of the app that knows only one still reads the newest.
+ * One stored before drafts had an id gets it from its time, the same in every tab.
+ */
+export function readDrafts(value) {
+  const list = value && typeof value === "object" ? [value, ...(Array.isArray(value.older) ? value.older : [])] : [];
+  return list.filter((d) => typeof d?.text === "string").map(({ older, ...d }) => ({ ...d, id: d.id ?? `at-${d.at}` }));
+}
+/** What to store for a note's drafts, or null when there are none. */
+export function packDrafts([first, ...older]) {
+  return first ? { ...first, ...(older.length ? { older } : {}) } : null;
+}
+
+/**
  * Settings › Look › Art: which of the app's own pictures show. Each choice lists its values, the default first:
  * the night strip under the file list, and the cabin while a note loads (or only the words).
  */

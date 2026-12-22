@@ -137,6 +137,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node newtasks.mjs <screenshots-folder>` and `node capture-attachments.mjs <screenshots-folder>` use fictional vaults kept in the browser and fail on any GitHub call. The first checks that Add saves the note at once, a failed save (the ideas stay as an unsaved change, also through a draft), an edit made by another tool, Windows line endings, and editing the list. The second checks pasted and picked files. Desktop/phone light/dark screenshots.
 
+## Drafts
+
+`node drafts.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. A draft must stay after only looking at the note, reloading, or writing and saving something new, until **Restore them** or **Discard**. Restoring over new text keeps that text as a draft. The same note open in two tabs must not lose or bring back the other's draft, and saving a draft from before a change to the file must show both versions. When the browser's storage is full, the note must say so and **Keep as a draft** must not leave it. Keyboard and touch, desktop and phone, light and dark.
+
 ## Windows line endings
 
 `node line-endings.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. A note, a table and a text file with Windows line endings must open without unsaved changes, in Read and Edit, on desktop and phone, light and dark. A real change, by touch or keyboard, must still count, save and combine with another tool's edit, and a picture added first in Edit must be linked at the cursor.
