@@ -41,9 +41,14 @@ page.on('request',async req=>{
  }catch(e){errors.push(e.message);if(!req.isInterceptResolutionHandled())await req.abort();}
 });
 const go=async path=>{await page.goto(BASE+'#/'+path,{waitUntil:'networkidle0'});};
-const settled=async()=>{await page.waitForFunction(()=>document.querySelector('.inbox-overview')&&!document.querySelector('.overview-summary')?.textContent.includes('Reading selected sources'),{timeout:20000});};
+const settled=async()=>{await page.waitForFunction(()=>document.querySelector('.inbox-overview')&&!document.querySelector('.overview-summary')?.textContent.includes('Reading selected sources')&&!document.querySelector('.inbox-overview button')?.disabled,{timeout:20000});};
 const refresh=async()=>{await page.click('.inbox-overview button');await settled();};
 const changePrefs=async change=>page.evaluate(change=>{const key='commonplace:inboxOverview',oldValue=localStorage.getItem(key);const next={...JSON.parse(oldValue),...change};localStorage.setItem(key,JSON.stringify(next));dispatchEvent(new StorageEvent('storage',{key,oldValue,newValue:JSON.stringify(next)}));},change);
+const checkCompactPhone=async()=>{
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ const row=await page.evaluate(()=>{const row=[...document.querySelectorAll('[data-overview-key]')].find(row=>row.querySelector('.overview-origin').textContent==='Local notes');const link=row.querySelector('.suggest-name').getBoundingClientRect(),badge=row.querySelector('.overview-origin').getBoundingClientRect();return {height:link.height,sameLine:Math.abs(link.top+link.height/2-badge.top-badge.height/2)<4};});
+ assert(row.height>=40);assert(row.sameLine,'short item title and vault name share one line');
+};
 try{
  await page.setViewport({width:1280,height:1000});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);await page.goto(BASE,{waitUntil:'networkidle0'});
  await page.evaluate(async()=>{
@@ -54,6 +59,7 @@ try{
   const dashboard={...r('dashboard','All inboxes'),home:'Dashboard.md',inbox:''};
   const remote=(id,owner,branch='main',folder='Wiki')=>({id,label:'Team notes',owner,repo:'journal',branch,folder,home:'Inbox.md',inbox:'Inbox.md',inboxes:'',notes:'Tasks'});
   const alpha=remote('alpha-main','alpha-example'),draft=remote('alpha-draft','alpha-example','draft'),folder=remote('alpha-folder','alpha-example','main','Other'),beta=remote('beta','beta-example','main',''),gamma=remote('gamma','gamma-example');
+  gamma.label='Family notes'; // Selected but denied: still disambiguates local-two.
   const capture='---\nowner: Ana Lee\n---\n# Inbox\n\n```new-tasks\nowner: Ana Lee\nRepeated idea\nRepeated idea\n```\n';
   const task='---\nid: N-1\nstatus: Testing\nreviewer: Ana Lee\nassignee: Ana Lee\n---\n# Local review\n';
   for(const repo of [one,two,disabled,unselected])await local.create(repo,{seed:Object.entries({'Inbox.md':capture,'Tasks/Review.md':task,'.commonplace.json':JSON.stringify(repo===disabled?{modules:{inboxes:false}}:{})}).map(([path,text])=>({path,bytes:new TextEncoder().encode(text)}))});
@@ -75,8 +81,20 @@ try{
  assert.equal(initial.reviews,6);assert.equal(initial.rows,10);assert.equal(new Set(initial.keys).size,10);assert(initial.text.includes('Access needed'));assert(initial.text.includes('Folder permission needed'));assert(initial.text.includes('Inboxes disabled'));assert(initial.text.includes('Setup needed'));assert(!initial.reads.some(r=>r[1]==='unselected'));assert(!initial.reads.some(r=>r[1]==='disabled'&&r[2]!=='\.commonplace.json'));assert(initial.hrefs.some(x=>x.includes('alpha-draft')));assert(initial.hrefs.some(x=>x.includes('alpha-folder')));
  assert(requests.filter(r=>r.owner==='beta-example').every(r=>r.auth==='Bearer fixture-beta-token'));assert(requests.filter(r=>r.owner==='alpha-example').every(r=>r.auth==='Bearer fixture-main-token'));assert.equal(writes.length,0);
  console.log('PASS multiple owners, per-owner credentials, read-only remote access, exact branch/folder identity, repeated IDs/captures, disabled/locked/missing/revoked isolation');
- await page.waitForNetworkIdle({idleTime:500});await settled();await page.screenshot({path:OUT+'/desktop-light.png',fullPage:true});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await page.screenshot({path:OUT+'/desktop-dark.png',fullPage:true});
- await page.setViewport({width:390,height:844});await page.waitForNetworkIdle({idleTime:500});if(await page.evaluate(()=>document.body.classList.contains('side-open')))await page.click('#side-close');await page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:OUT+'/phone-dark.png',fullPage:true});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);await page.screenshot({path:OUT+'/phone-light.png',fullPage:true});await page.setViewport({width:1280,height:1000});await page.waitForNetworkIdle({idleTime:500});
+ const compact=await page.$$eval('[data-overview-key]',rows=>rows.map(row=>({name:row.querySelector('.overview-origin').textContent,detail:row.querySelector('.overview-row-source')?.textContent||'',heading:!!row.querySelector('.overview-row-heading .suggest-name'),sameLine:Math.abs(row.querySelector('.overview-origin').getBoundingClientRect().top-row.querySelector('.suggest-name').getBoundingClientRect().top)<20})));
+ assert(compact.every(row=>row.heading&&row.sameLine));assert(compact.some(row=>row.name==='Local notes'&&!row.detail));assert(compact.filter(row=>row.name==='Team notes').every(row=>row.detail));assert(compact.some(row=>row.name==='Family notes'&&row.detail.includes('local-two')));
+ await page.waitForNetworkIdle({idleTime:500});await settled();await page.screenshot({path:OUT+'/desktop-light.png',fullPage:true});
+ await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await settled();await page.screenshot({path:OUT+'/desktop-dark.png',fullPage:true});
+ for(const width of [375,320]){
+  await page.setViewport({width,height:844,isMobile:true,hasTouch:true});await page.waitForNetworkIdle({idleTime:500});await settled();
+  if(await page.evaluate(()=>document.body.classList.contains('side-open')))await page.click('#side-close');
+  await page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);
+  for(const theme of ['dark','light']){
+   await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:theme}]);await settled();await checkCompactPhone();
+   await page.screenshot({path:OUT+(width===375?'/phone-':'/phone-320-')+theme+'.png',fullPage:true});
+  }
+ }
+ await page.setViewport({width:1280,height:1000,isMobile:false,hasTouch:false});await page.waitForNetworkIdle({idleTime:500});await settled();
  betaMode='offline';await refresh();assert((await page.$eval('.inbox-overview',e=>e.textContent)).includes('Stale'));assert.equal(await page.$$eval('.overview-kind[aria-label="For review"] li',x=>x.length),6);
  // Reuse an existing source copy even before that copy has been loaded in this session.
  await page.evaluate(async()=>{const {LocalSource,idb}=await import('./src/local.js');const {blobSha}=await import('./src/github.js');const repo=JSON.parse(localStorage.getItem('commonplace:repos')).find(r=>r.id==='beta');const notes={'Inbox.md':'---\nowner: Ana Lee\n---\n# Inbox\n','Tasks/Review.md':'---\nid: N-1\nstatus: Testing\nreviewer: Ana Lee\nassignee: Ana Lee\n---\n# Beta review\n'};await new LocalSource().create({...repo,id:'mirror:beta',local:'browser'},{seed:Object.entries(notes).map(([path,text])=>({path,bytes:new TextEncoder().encode(text)}))});const bases={};for(const [path,text]of Object.entries(notes))bases[path]=await blobSha(text);await idb('meta','readwrite',store=>store.put({bases,syncedAt:Date.now()-60000,pending:{}},'bases:mirror:beta'));});
@@ -92,6 +110,15 @@ try{
  console.log('PASS exact host binding and dashboard/source separation');
  await go('dashboard/Dashboard.md');await settled();await page.focus('.overview-kind a[href*="local-two"]');await page.keyboard.press('Enter');await page.waitForFunction(()=>location.hash.includes('/local-two/Tasks/Review.md'));await page.waitForSelector('#tf-status');assert.equal(await page.$eval('#tf-status',e=>e.value),'Testing');
  console.log('PASS keyboard source navigation');
+ await page.setViewport({width:375,height:844,isMobile:true,hasTouch:true});await go('dashboard/Dashboard.md');await settled();
+ if(await page.evaluate(()=>document.body.classList.contains('side-open')))await page.click('#side-close');
+ await page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);
+ await page.tap('.overview-kind a[href*="local-two"]');await page.waitForFunction(()=>location.hash.includes('/local-two/Tasks/Review.md'));
+ await page.waitForSelector('#tf-status');assert.equal(await page.$eval('#tf-status',e=>e.value),'Testing');
+ console.log('PASS touch source navigation');
+ // Leaving touch mode reloads the page and drops an image request that never counts as finished, so wait for the page itself.
+ await page.setViewport({width:1280,height:1000,isMobile:false,hasTouch:false});await page.waitForSelector('#tf-status');
+
  await go('settings?tab=device');await page.waitForSelector('.overview-setting');await page.click('.overview-setting button');await page.waitForSelector('.overview-source-choice');assert(await page.$eval('.modal',e=>e.textContent.includes('row limit limits display')));await page.screenshot({path:OUT+'/setup-desktop.png',fullPage:true});
  const labels=await page.$$eval('.modal button',els=>els.map(e=>e.textContent));assert(labels.some(x=>x.includes('Save and open')));
  await page.evaluate(()=>{const m=document.querySelector('.modal');const fields=m.querySelectorAll(':scope .modal-body > div > label > input');fields[0].value='Home context';fields[1].value='Private context.md';[...m.querySelectorAll('.overview-source-choice')].forEach(row=>{row.querySelector('input[type=checkbox]').checked=row.textContent.includes('Local notes');});[...m.querySelectorAll('button')].find(b=>b.textContent==='Save and open overview').click();});

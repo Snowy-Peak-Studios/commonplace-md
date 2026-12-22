@@ -100,3 +100,18 @@ test('review rows carry the task review summary, or null for an older task witho
  const rows=overviewRows({notes,setup,source,options:options()}).filter(r=>r.kind==='reviews');
  assert.deepEqual(rows.map(r=>[r.label,r.review]),[['N-2 New',{changed:['A thing'],test:['Open it']}],['N-1 Old',null]]);
 });
+
+
+test('overview labels disambiguate all selected sources and preserve unique fallback names', async()=>{
+ const { overviewSourceLabels } = await import('../src/inbox-overview-view.js');
+ const a={...source}, b={...source,branch:'draft'}, c={kind:'browser',vault:'device-one'}, d={kind:'browser',vault:'device-two'};
+ const repos=[{id:'a',label:'Team notes',owner:a.owner,repo:a.repo,branch:a.branch,folder:a.folder},
+  {id:'b',label:'  TEAM  notes ',owner:b.owner,repo:b.repo,branch:b.branch,folder:b.folder},
+  {id:c.vault,label:'Personal',local:'browser'},{id:d.vault,label:'personal',local:'browser'}];
+ const labels=overviewSourceLabels([a,b,c,d],repos);
+ assert.equal(labels[0].name,'Team notes');
+ assert.match(labels[0].detail,/main · Wiki/);assert.match(labels[1].detail,/draft · Wiki/);
+ assert.match(labels[2].detail,/device-one/);assert.match(labels[3].detail,/device-two/);
+ assert.deepEqual(overviewSourceLabels([a,c],repos),[{name:'Team notes',detail:''},{name:'Personal',detail:''}]);
+ assert.deepEqual(overviewSourceLabels([a,c],[]),[{name:'alpha-example/journal',detail:''},{name:'device-one',detail:''}]);
+});

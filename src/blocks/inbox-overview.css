@@ -15,6 +15,11 @@
 
 .preview .overview-sources { list-style: none; padding: 0; }
 .overview-row-source { flex-basis: 100%; overflow-wrap: anywhere; }
+.overview-row-heading { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.overview-row-heading .suggest-name { flex: 0 1 auto; display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; padding: 8px 0; }
+.inbox-overview .overview-origin { flex: 0 1 auto; min-width: 0; }
+.preview .inbox-overview .attention-list li { gap: 2px 8px; }
+.inbox-overview .overview-row-heading + .overview-row-source { margin-top: -4px; }
 .inbox-overview .suggest-head { flex-wrap: wrap; }
 
 .overview-binding-actions { display: flex; flex-wrap: wrap; gap: 8px; }

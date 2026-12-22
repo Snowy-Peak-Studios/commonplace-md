@@ -6,6 +6,22 @@ export { overviewOptions, overviewSource, writeOverviewNote, overviewContents, o
 const LABELS = { reviews: "For review", questions: "Questions", assignments: "Assignments", mentions: "Mentions", "new-tasks": "New tasks" };
 const STATES = { loading: "Reading…", current: "Current", offline: "Offline copy", stale: "Stale · unavailable", access: "Access needed", permission: "Folder permission needed", setup: "Setup needed", disabled: "Inboxes disabled", unavailable: "Unavailable", partial: "Incomplete copy" };
 
+// Compare every selected source, including unavailable sources and those with no rows.
+export function overviewSourceLabels(sources, repos) {
+  const labels = sources.map((source) => {
+    let repo;
+    try { repo = resolveOverviewSource(source, repos); } catch { /* retain the existing fallback name */ }
+    const name = repo?.label || (source.kind === "github" ? `${source.owner}/${source.repo}` : source.vault);
+    return { name, identity: source.kind === "github"
+      ? `${source.owner}/${source.repo} · ${source.branch} · ${source.folder || "/"}`
+      : `Only on this device · ${source.vault}` };
+  });
+  const normalize = (name) => name.trim().replace(/\s+/g, " ").toLowerCase();
+  const counts = new Map();
+  for (const { name } of labels) counts.set(normalize(name), (counts.get(normalize(name)) || 0) + 1);
+  return labels.map(({ name, identity }) => ({ name, detail: counts.get(normalize(name)) > 1 ? identity : "" }));
+}
+
 export function mountOverview(el, optionsText, api) {
   const { h, fill, icon } = api;
   let options;
@@ -42,18 +58,23 @@ export function mountOverview(el, optionsText, api) {
     summary.textContent = `${visible.length} shown${all.length > visible.length ? ` of ${all.length}` : ""} · Manual refresh · Limit ${options.limit}`
       + (loading ? " · Reading selected sources" : "")
       + (options.defaults.length ? ` · Defaults: ${options.defaults.join(", ")}` : "");
+    const labels = overviewSourceLabels(options.sources, api.repos());
     const sections = [];
     for (const kind of OVERVIEW_KINDS) {
       const items = visible.filter((item) => item.row.kind === kind);
       if (!items.length) continue;
       const rows = h("ol", { class: "attention-list" });
-      for (const { entry, row } of items) rows.append(h("li", { "data-overview-key": row.key },
-        h("span", { class: "chip overview-origin", title: origin(entry) }, sourceLabel(entry)),
-        h("small", { class: "muted overview-row-source" }, origin(entry)),
-        h("a", { class: "suggest-name", href: api.href(entry.repo, row.path, row.heading || null) }, row.label),
+      for (const { entry, row } of items) {
+        const label = labels[entries.indexOf(entry)];
+        rows.append(h("li", { "data-overview-key": row.key },
+        h("div", { class: "overview-row-heading" },
+          h("a", { class: "suggest-name", href: api.href(entry.repo, row.path, row.heading || null) }, row.label),
+          h("span", { class: "chip overview-origin" }, label.name)),
+        label.detail ? h("small", { class: "muted overview-row-source" }, label.detail) : null,
         row.status ? h("span", { class: "chip" }, row.status) : null,
         row.kind === "reviews" && api.reviewSummary ? api.reviewSummary(row.review, api.href(entry.repo, row.path))
           : row.detail ? h("span", { class: "attention-text" }, row.detail) : null));
+      }
       sections.push(h("section", { class: "overview-kind", "aria-label": LABELS[kind] }, h("h3", {}, LABELS[kind]), rows));
     }
     fill(list, ...(sections.length ? sections : [h("p", { class: "muted" }, !entries.length ? "No sources selected. Use Settings to choose vaults." : loading ? "Reading the selected sources…" : entries.every((e) => e.state === "current") ? "Nothing waits on you in these sources." : "No items to show. Check each source's status above; unavailable is not empty.")]));
