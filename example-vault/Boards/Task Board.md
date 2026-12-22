@@ -16,7 +16,7 @@ Which fields a task has is set up per project: **[Set up task fields](#/settings
 
 ## Board pages
 
-The board is six pages in `Boards/`, so each one stays short: this Task Board, the [[Backlog]] (every open task), the [[Delivery plan]] (what lands in which sprint), the [[Sprint burndown]], the [[Sprint velocity]] and [[Due soon]] (tasks due or overdue). Give a new view its own page there too.
+The board is seven pages in `Boards/`, so each one stays short: this Task Board, the [[Backlog]] (every open task), the [[Delivery plan]] (what lands in which sprint), the [[Sprint burndown]], the [[Sprint velocity]], [[Due soon]] (tasks due or overdue) and the [[Calendar]] (tasks and sprints on their dates). Give a new view its own page there too.
 
 ## Tasks
 

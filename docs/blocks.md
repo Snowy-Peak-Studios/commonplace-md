@@ -24,6 +24,7 @@ In **Edit**, **Insert** in the editing row beside the formatting controls, lists
 | [sprint](#sprint) | A sprint's progress and tasks |
 | [board](#board) | Task cards in status columns |
 | [delivery-plan](#delivery-plan) | Tasks on a timeline of sprints, one row per epic or area |
+| [calendar](#calendar) | Notes and tasks on their dates, by day, week or month |
 | [date-reminders](#date-reminders) | Open tasks due today or overdue, from their due dates |
 | [ai-work-time](#ai-work-time) | Recorded AI work time grouped as a chart |
 | [base](#base) | Tables with filters, formulas and views |
@@ -374,6 +375,32 @@ days: 3
 Tasks that are finished (Done, Cancelled, or the last status in Task fields) and epics are left out, and so are tasks with no due date or due later. The block follows the project's Task fields, so a renamed due date property, another tasks folder and your own statuses all work. Turning on the due date in **Set up task fields** makes the task form offer a due date; the block reads the due property either way. "Today" is the device's own day.
 
 The block only reads: it changes no task. It works inside the app only and sends no notifications to your device, so it reminds you when you open the note. Put it directly in a note, outside embeds.
+
+## calendar
+
+Shows the notes and tasks that have a date, by day, week or month. **Today** and the arrows move between dates, and **Day**, **Week** and **Month** change the view. Each entry links to its note.
+
+```calendar
+view: month
+folder: Tasks
+dates: due, start
+week: monday
+```
+
+| Option | Values and default |
+| --- | --- |
+| `view` | The view it opens with: `day`, `week` or `month`. Default: `month`. |
+| `folder` | Only the notes in this folder and the folders inside it. Default: the whole vault. |
+| `dates` | Comma-separated property names, to show only those dates. Default: every property that holds a date, except when a note was made or changed (`created`, `updated`, `modified`). |
+| `week` | The day a week starts on: `monday` or `sunday`. Default: `monday`. |
+
+A date is written `2026-12-10`, or `2026-12-10 14:30` with a time, which shows before the name. A note with two dates shows on both days. A start and an end date make one entry over all the days between: `start` and `end`, `starts` and `ends`, `begin` and `end`, or `from` and `to`, also with the same words around them (`start_date` and `end_date`). Notes with no date aren't shown, and a property that holds a list of dates is left out.
+
+Tasks have their own colour. A done task has a green edge and a ✓, and an open task past its due date a red edge and a **!**. The due date and status follow the project's Task fields. A month shows three entries on top of each other; **+2 more** opens that day with everything on it. On a phone, a month shows thin bars instead of names: tap a day to open it.
+
+With a keyboard, Tab goes to the buttons and to one day of the month. There, the arrow keys move between days, Page Up and Page Down between months, and Enter opens the day.
+
+The block only reads: it changes no note, and it sends no reminders. Today is the device's own day. Write times without a time zone: they show as written. A time with one (`2026-12-10T14:30:00+01:00`) shows in UTC, unless you put it in quotes. The app remembers the view and date you moved to until you close it. Put the block directly in a note, outside embeds.
 
 ## rating
 

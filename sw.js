@@ -46,6 +46,8 @@ const SHELL = [
   "src/blocks/base.js",
   "src/blocks/board.css",
   "src/blocks/board.js",
+  "src/blocks/calendar.css",
+  "src/blocks/calendar.js",
   "src/blocks/date-reminders.css",
   "src/blocks/date-reminders.js",
   "src/blocks/delivery-plan.css",

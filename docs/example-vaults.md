@@ -42,6 +42,7 @@ example-vault/
 ├── Boards/                      the board, one page per view, each short to open
 │   ├── Task Board.md            current goals, the tasks' base embedded with ![[Tasks.base]], the cards, the sprints, and an optional Areas table
 │   ├── Backlog.md               every open task, in a base with its own filters
+│   ├── Calendar.md              tasks and sprints on their dates, by day, week or month
 │   ├── Delivery plan.md         what lands in which sprint, one row per epic
 │   ├── Due soon.md              the open tasks that are overdue or due soon
 │   ├── Sprint burndown.md       one sprint's open work, day by day

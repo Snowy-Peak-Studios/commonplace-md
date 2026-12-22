@@ -30,6 +30,7 @@ import localOnlyLinks from "./local-only-links.js";
 import occupied from "./occupied.js";
 import aiWorkTime from "./ai-work-time.js";
 import dateReminders from "./date-reminders.js";
+import calendar from "./calendar.js";
 
 /** In this order they fill a note, and their entries show in the Insert menu (within each group). */
 export const BLOCKS = [
@@ -48,6 +49,7 @@ export const BLOCKS = [
   occupied,
   aiWorkTime,
   dateReminders,
+  calendar,
 ];
 
 /** The block for a fence name, if one of these draws it. */
