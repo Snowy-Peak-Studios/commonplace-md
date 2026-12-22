@@ -1,6 +1,11 @@
 /* ================================================================
    Narrow screens
    ================================================================ */
+/* A small window with the side panel open: the top bar has no room for its words, only for Save's. */
+@media (max-width: 960px) {
+  .bar .label { display: none; }
+  .bar .save .label { display: inline; }
+}
 @media (max-width: 860px) {
   #side {
     position: fixed;
@@ -28,7 +33,7 @@
   .edit-tools .format-separator { display: none; }
 
   .seg button { padding: 0 7px; }
-  .save { min-width: 0; padding: 0 12px; }
+  .btn.save { min-width: 0; padding: 0 12px; }
   .save .label { display: inline; }
   /* Saved needs no word on a phone: the tick says it, and the title keeps its room. */
   .save:disabled:not(.busy) { padding: 0 9px; }
@@ -49,8 +54,18 @@
   .local-note > .local-download { width: 40px; height: 40px; padding: 0; justify-content: center; }
   .local-note > .local-download .label { display: none; }
 }
+/* A phone: with Back, Up and Inbox beside it, Save has room for its icon only. Screen readers still get its word. */
+@media (max-width: 450px) {
+  .btn.save { position: relative; flex: none; width: 36px; padding: 0; }
+  .save .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+/* The narrowest: no gaps, and the bar's small buttons give way a little when all of them are there. */
 @media (max-width: 380px) {
   .save:disabled { display: none; }
+  .bar { gap: 0; }
+  .bar-actions { display: contents; }
+  .bar .icon-btn, .bar .btn.ghost { flex: 0 1 30px; min-width: 24px; }
+  #inbox-btn.has-dot::after { left: calc(50% + 5px); }
 }
 
 /* Tokens for other owners: each with its Remove at the end of its line */

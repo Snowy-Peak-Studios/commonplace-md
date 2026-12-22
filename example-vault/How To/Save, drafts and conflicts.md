@@ -9,7 +9,7 @@ parent: "[[How To]]"
 
 ## Save
 
-Press **Save** (or Ctrl+S). Each save is one commit in your repo. A note with unsaved changes has a dot in its title.
+Press **Save** (or Ctrl+S; on a phone, the round button with a cloud and an arrow). Each save is one commit in your repo. A note with unsaved changes has a dot in its title.
 
 Ticking a checkbox in Read mode is a change too: **Save** keeps it.
 

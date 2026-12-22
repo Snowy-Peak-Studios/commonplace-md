@@ -13,7 +13,7 @@ rating: 5
 
 1. Open a note and press **Edit** (or Ctrl+E). On a wide screen, the preview shows beside the editor as you type.
 2. Write in Markdown. Select words and use **Bold**, **Italic**, **Heading**, a list, **Quote**, **Code** or **Web link** in the formatting row above the note. With no selection, a button adds example words to replace. Ctrl/Cmd+B and Ctrl/Cmd+I work too; Undo reverses formatting. For a larger block, press **Insert** beside the formatting controls: it lists the Markdown and the app's blocks, with a preview of each. See [Insert Markdown or a block](#insert-markdown-or-a-block).
-3. Press **Save** (or Ctrl+S). See [Save, drafts and conflicts](Save%2C%20drafts%20and%20conflicts.md).
+3. Press **Save** (or Ctrl+S; on a phone, the round button with a cloud and an arrow). See [Save, drafts and conflicts](Save%2C%20drafts%20and%20conflicts.md).
 
 A new note: **New note** in the file list or the menu asks for a name and a folder. In a vault like this one, new notes go in `Notes/` and start from `Templates/Note.md`.
 

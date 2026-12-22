@@ -38,7 +38,7 @@ Press **New note** at the top of the file list, or in the **More** menu. With a 
 
 ### How do I edit and save?
 
-Switch to **Edit**, change the note, then press **Save**. On GitHub each save is a commit; in a local vault it's saved on the device. A change you haven't saved stays in the browser as a draft until you save or discard it.
+Switch to **Edit**, change the note, then press **Save** (on a phone, the round button with a cloud and an arrow). On GitHub each save is a commit; in a local vault it's saved on the device. A change you haven't saved stays in the browser as a draft until you save or discard it.
 
 ### Where are my notes kept?
 

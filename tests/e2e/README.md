@@ -121,6 +121,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node issues.mjs <screenshots-folder>` uses fictional GitHub issues with every remote request intercepted and writes refused. It checks empty/absent blocks with no issue reads, explicit Load/Refresh, property/block references, target-owner tokens, metadata escaping, failed reads/retry, PR rejection, stale results and local/no-token isolation. Desktop/phone light/dark screenshots. No real issue is created or read.
 
+## Calendar and the copy on this device
+
+`node calendar.mjs <screenshots-folder>` and `node device-copy.mjs <screenshots-folder>` use fictional vaults with every GitHub request answered in the script. The first checks the calendar block; the second closes the app part of the way through a download and checks what the next start shows. No real repository is changed.
+
 ## Combining save conflicts
 
 `node save-conflicts.mjs <screenshots-folder>` uses fictional notes and intercepts every GitHub request. `BASE` defaults to port 8784. It checks automatic saves of disjoint lines and front-matter fields, real-clash preview/save and cancellation, immutable originals for restored drafts, missing-original fallback, bounded repeated remote saves, typing during an accepted retry and offline queue fallback. Desktop/phone light/dark screenshots show the overlap review. No real repository is changed.
@@ -128,6 +132,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Markdown formatting toolbar
 
 `node formatting.mjs <screenshots-folder>` uses fictional local notes and refuses external requests. It checks selection/caret formatting, line transforms, independent undo/redo, keyboard shortcuts and toolbar focus, property/navigation protection, read-only editors, Read-mode hiding and desktop/phone/narrow light/dark layouts. `BASE` defaults to port 8833.
+
+## Top bar width
+
+`node toolbar-fit.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. It opens a saved and a changed note at 17 widths from 320 to 1280 px, also with the Inbox and Up buttons and the longer Upload label, and fails when a control of the top bar is off the screen, covered or under 24 px wide. At 320 px it opens the More menu and saves by keyboard and by touch. Phone/desktop light/dark screenshots.
 
 ## Token access and repair
 
