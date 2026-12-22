@@ -66,7 +66,7 @@ That one gives a note 0 to 5 stars. Put it in a template and every note made fro
 
 Keep each project view on a page of its own, together in one folder: the example vaults have `Boards/` with the Task Board, a Backlog (a ` ```base ` of the open tasks), the Delivery plan and the sprint charts, so each page stays short to open.
 
-Board blocks can group cards into assignee, area, type or epic swimlanes and show advisory per-column work limits. Drag between lanes or use a card’s lane selector; status and lane changes save together ([options](blocks.md#board)). A delivery plan puts the tasks on a timeline of sprints: drag a card to another sprint, or use its sprint menu, to plan it ([options](blocks.md#delivery-plan)).
+Board blocks can group cards into assignee, area, type or epic swimlanes and show advisory per-column work limits. Drag between lanes or use a card’s lane selector; status and lane changes save together ([options](blocks.md#board)). A delivery plan puts the tasks on a timeline of sprints: drag a card to another sprint, or use its sprint menu, to plan it. Long titles wrap, so the sprints stay narrow and side by side; done tasks have a check mark ([options](blocks.md#delivery-plan)).
 
 Each block's options, with examples: the [block reference](blocks.md).
 

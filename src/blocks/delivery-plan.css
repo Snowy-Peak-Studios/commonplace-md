@@ -5,11 +5,16 @@
 .dp-muted, .dp-meta { color: var(--text-2); font-size: .8rem; }
 .dp-scroll { overflow-x: auto; padding-bottom: .4rem; border-radius: .7rem; }
 .dp-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The columns share the page's width and long titles wrap. The grid is never narrower than its columns' smallest
+   sizes, so with more sprints (or on a phone) the timeline scrolls and the row names stay in view. */
 .dp-grid {
+  --dp-head: 6.5rem;
+  --dp-column: 9rem;
+  --dp-gap: .5rem;
   display: grid;
-  grid-template-columns: minmax(9rem, 12rem) repeat(var(--dp-columns), minmax(13rem, 1fr));
-  gap: .5rem;
-  min-width: max-content;
+  grid-template-columns: minmax(var(--dp-head), .8fr) repeat(var(--dp-columns), minmax(var(--dp-column), 1fr));
+  gap: var(--dp-gap);
+  min-width: calc(var(--dp-head) + var(--dp-columns) * (var(--dp-column) + var(--dp-gap)));
 }
 /* Each row's children sit straight in the grid, so a row lines up with the sprint heads. */
 .dp-row { display: contents; }
@@ -79,6 +84,7 @@
 .dp-cell.dp-now { border-color: var(--accent-fill); }
 .dp-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: .3rem;
   padding: .55rem;
   background: var(--bg-raise);
@@ -90,8 +96,10 @@
 .dp-card[draggable="true"] { cursor: grab; }
 .dp-card > a { font-size: .88rem; font-weight: 600; }
 .dp-card > a > span { display: block; font-weight: 400; }
-.dp-done { opacity: .65; }
-.dp-done > a { text-decoration: line-through; text-decoration-color: var(--text-2); }
+/* Work that is over: a quieter card, its text at full strength. Delivered work has a check mark before its status. */
+.dp-done { background: transparent; }
+.dp-done > a { color: var(--text); font-weight: 500; }
+.dp-delivered > .dp-meta::before { content: "✓ "; content: "✓ " / ""; color: var(--ok); font-weight: 700; }
 .dp-flagged { border-color: var(--danger); border-left-width: 3px; }
 .note-body .dp-blocked { margin: 0; padding: .2rem .35rem; font-size: .78rem; color: var(--danger); background: var(--danger-soft); border-radius: .3rem; }
 .dp-card select {
@@ -107,6 +115,6 @@
   padding-inline: .3rem;
 }
 @media (max-width: 700px) {
-  .dp-grid { grid-template-columns: minmax(6.5rem, 8rem) repeat(var(--dp-columns), minmax(11.5rem, 1fr)); }
+  .dp-grid { --dp-head: 5.5rem; --dp-column: 9.5rem; }
   .dp-card select { min-height: 2.75rem; font-size: 1rem; }
 }

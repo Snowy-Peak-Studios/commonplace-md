@@ -11,6 +11,8 @@ const json=(data,status=200)=>({status,contentType:"application/json",headers:{"
 const day=n=>{const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
 const sprint=(start,end)=>`---\nstart: ${day(start)}\nend: ${day(end)}\n---\n# Sprint\n`;
 const task=(id,status,{sprint="",parent="",blocked="",kind="Story"}={})=>`---\nid: ${id}\nstatus: ${status}\ntype: ${kind}\nsprint: "${sprint?'[['+sprint+']]':''}"\npart_of: "${parent?'[['+parent+']]':''}"\n${blocked?`blocked_by: ["[[${blocked}]]"]\n`:''}custom: keep me\n---\n# ${id}\n`;
+const LONG_DONE="Write down every step of the first release so the next person can follow it without asking";
+const LONG_OPEN="Compare the three ways to share a note with somebody who has never opened the app before";
 async function fixture({readOnly=false}={}){
   const context=await browser.createBrowserContext(),page=await context.newPage();await page.setBypassServiceWorker(true);
   const docs={
@@ -22,6 +24,9 @@ async function fixture({readOnly=false}={}){
     "Tasks/B.md":task("X-2","In Progress",{sprint:"Sprint B",parent:"Launch"}),
     "Tasks/C.md":task("X-3","To Do",{sprint:"Sprint C"}),
     "Tasks/D.md":task("X-4","To Do"),
+    [`Tasks/${LONG_DONE}.md`]:task("X-5","Done",{sprint:"Sprint A",parent:"Launch"}),
+    "Tasks/E.md":task("X-7","Cancelled",{sprint:"Sprint A",parent:"Launch"}),
+    [`Tasks/${LONG_OPEN}.md`]:task("X-6","To Do",{sprint:"Sprint D",parent:"Launch"}),
   };
   const writes=[],errors=[];let conflict=false;
   page.on('pageerror',e=>errors.push(e.message));await page.setRequestInterception(true);
@@ -66,6 +71,22 @@ try{
   assert.match(await f.page.$eval('.dp-card[data-path="Tasks/A.md"]',e=>e.textContent),/X-3 blocks it and lands later, in Sprint C/);
   assert.equal(await f.cellOf('Tasks/D.md'),'');
   console.log('PASS sprints in order with today and releases, epic rows, a late blocker flagged and the Unplanned column');
+  // Long titles wrap, so on a desktop every sprint is in view at once; finished cards stay easy to read.
+  await f.page.setViewport({width:1280,height:800});
+  const layout=await f.page.evaluate(()=>{
+    const scroll=document.querySelector('.dp-scroll'),card=document.querySelector('.dp-card.dp-done'),link=card.querySelector('a');
+    const line=parseFloat(getComputedStyle(link).lineHeight)||parseFloat(getComputedStyle(link).fontSize)*1.5;
+    return{scrollWidth:scroll.scrollWidth,clientWidth:scroll.clientWidth,widths:[...document.querySelectorAll('.dp-sprint')].map(e=>Math.round(e.getBoundingClientRect().width)),
+      lines:link.getBoundingClientRect().height/line,opacity:getComputedStyle(card).opacity,strike:getComputedStyle(link).textDecorationLine,
+      spill:[...document.querySelectorAll('.dp-card')].filter(e=>e.scrollWidth>e.clientWidth+1).length};
+  });
+  assert(layout.scrollWidth<=layout.clientWidth+1,'every sprint column fits a desktop page: '+JSON.stringify(layout));
+  assert(Math.max(...layout.widths)-Math.min(...layout.widths)<=1,'the sprint columns are equally wide: '+layout.widths);
+  assert(layout.lines>2,'a long title wraps');assert.equal(layout.spill,0,'nothing spills out of a card');
+  assert.equal(layout.opacity,'1','a finished card is not faded');assert(!layout.strike.includes('line-through'),'a finished title is not crossed out');
+  assert.deepEqual(await f.page.$$eval('.dp-done',es=>es.map(e=>[e.querySelector('.dp-meta').textContent,getComputedStyle(e.querySelector('.dp-meta'),'::before').content.includes('✓')]).sort()),
+    [['Cancelled',false],['Done',true]],'done work has a check mark, cancelled work has none');
+  console.log('PASS long titles wrap in narrow, equal columns and finished cards stay readable');
   for(const scheme of ['light','dark']){
     await f.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);for(const[name,width,height]of[['desktop',1280,800],['phone',390,844]]){
       await f.page.setViewport({width,height});await f.page.waitForSelector('.delivery-plan');if(width<600){await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);}
@@ -74,6 +95,14 @@ try{
       assert(await f.page.$eval('.delivery-plan',e=>e.getBoundingClientRect().right<=innerWidth+1),'the plan scrolls inside the page');
     }
   }
+  // On a phone the timeline scrolls sideways to its last column, and the row names stay in view.
+  const phone=await f.page.evaluate(()=>{
+    const scroll=document.querySelector('.dp-scroll');scroll.scrollLeft=scroll.scrollWidth;const box=scroll.getBoundingClientRect();
+    const result={scrolled:scroll.scrollLeft,head:Math.round(document.querySelector('.dp-row-head').getBoundingClientRect().left-box.left),last:Math.round([...document.querySelectorAll('.dp-sprint')].at(-1).getBoundingClientRect().right-box.right)};
+    scroll.scrollLeft=0;return result;
+  });
+  assert(phone.scrolled>0&&Math.abs(phone.head)<=1&&phone.last<=1,'the phone timeline scrolls with its row names in view: '+JSON.stringify(phone));
+  console.log('PASS the phone timeline scrolls to its last column with the row names in view');
   await f.page.setViewport({width:1280,height:800});
   await f.drag('Tasks/A.md','Sprints/Sprint C.md');await f.page.waitForFunction(()=>document.querySelector('.dp-card[data-path="Tasks/A.md"]')?.closest('.dp-cell').dataset.sprint==='Sprints/Sprint C.md');
   assert.equal(f.writes.length,1);assert.match(f.writes[0].text,/sprint: "?\[\[Sprint C\]\]"?/);assert.match(f.writes[0].text,/custom: keep me/);assert.match(f.writes[0].body.message,/X-1: moved to Sprint C/);

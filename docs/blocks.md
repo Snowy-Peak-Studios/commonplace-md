@@ -327,7 +327,7 @@ Drag to another lane and/or status column to save both changes in one note commi
 
 ## delivery-plan
 
-A delivery plan, like Azure DevOps' Delivery Plans: the sprints are columns on a timeline, oldest first, and each epic (or area) is a row. Each card shows the task's ID, title, status and assignee, and opens the task. The running sprint is marked, with a **Today** line where today falls in it, and each sprint's end is marked as its release.
+A delivery plan, like Azure DevOps' Delivery Plans: the sprints are columns on a timeline, oldest first, and each epic (or area) is a row. Each card shows the task's ID, title, status and assignee, and opens the task. The running sprint is marked, with a **Today** line where today falls in it, and each sprint's end is marked as its release. Long titles wrap, so the columns stay narrow; when there are more sprints than fit, the timeline scrolls sideways and the row names stay in view. A done task has a check mark before its status; a cancelled one doesn't.
 
 ```delivery-plan
 rows: epic

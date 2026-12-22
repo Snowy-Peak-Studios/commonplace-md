@@ -20,6 +20,8 @@ export default {
 /** "Dec 13", in UTC like the sprint dates themselves. */
 const shortDay = (day) => (day ? new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }) : "");
 const dayNumber = (day) => Date.parse(`${day}T00:00:00Z`) / 86400000;
+/** Over, but not delivered: such a card is quiet like a finished one, without the check mark. */
+const DROPPED = /^(cancell?ed|won['’]?t do)$/i;
 /** Where today falls in the running sprint, as a CSS length. */
 const todayAt = (share) => `${Math.round(Math.min(1, Math.max(0, share)) * 1000) / 10}%`;
 
@@ -74,7 +76,7 @@ function fillPlans(root, f, ctx) {
         targets.map((t) => h("option", { value: t.path, selected: t.path === card.sprint }, t.name))) : null;
       control?.addEventListener("change", () => move(card, targets.find((t) => t.path === control.value), control));
       const meta = [card.status, card.assignee, card.via === "due" ? `due ${shortDay(card.due)}` : ""].filter(Boolean).join(" · ");
-      const tile = h("article", { class: "dp-card" + (card.done ? " dp-done" : "") + (card.blockers.length ? " dp-flagged" : ""), "data-path": card.path },
+      const tile = h("article", { class: "dp-card" + (card.done ? " dp-done" : "") + (card.done && !DROPPED.test(card.status) ? " dp-delivered" : "") + (card.blockers.length ? " dp-flagged" : ""), "data-path": card.path },
         h("a", { href: hrefFor(f.repo, card.path) }, card.id ? h("span", { class: "dp-muted" }, card.id) : null, title),
         meta ? h("div", { class: "dp-meta" }, meta) : null,
         card.blockers.map((b) => h("p", { class: "dp-blocked", role: "note" },
