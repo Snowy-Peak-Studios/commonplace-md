@@ -1683,3 +1683,11 @@ test("shared fence scanning keeps full-note positions and examples opaque", asyn
   assert.deepEqual(fencedBlocks("```bad`info\n~~~assets\nreal\n~~~").map(b => b.language), ["assets"]);
   assert.deepEqual(blockContents("~~~assets extra\nignored\n~~~", "assets"), []);
 });
+
+test("texts that differ only in their line endings are the same text", async () => {
+  const { sameText } = await import("../src/vault.js");
+  assert.ok(sameText("a\r\nb\r\n", "a\nb\n"));
+  assert.ok(sameText("a\rb", "a\nb"));
+  assert.ok(!sameText("a\r\nb", "a\nb\n"));
+  assert.ok(!sameText("a\n\nb", "a\r\nb"));
+});

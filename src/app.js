@@ -8,7 +8,7 @@ import { mergeLines, mergeNotes } from "./merge.js";
 import {
   LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
   mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate,
-  splitFrontMatter, titleProblem, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
+  splitFrontMatter, titleProblem, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
   withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
@@ -269,7 +269,7 @@ const app = {
   repos: store.get("repos") || [],
   trees: new Map(), // repo id -> { files: Map(path -> sha), index, truncated, version }
   repo: null,
-  file: null, // { repo, path, kind, sha, saved, text, dirty, editor, csv, dom }
+  file: null, // { repo, path, kind, sha, saved, text, dirty, editor, csv, dom }; saved is as read, text has plain line endings like the editor
   mode: store.get("mode", "read"),
   openFolders: new Set(store.get("openFolders", [])),
   nav: 0,
@@ -1036,7 +1036,7 @@ async function mayLeave(depthBefore) {
   if (app.file !== f) return true;
   if (choice === "save") await save();
   else if (choice === "discard") {
-    f.text = f.saved;
+    f.text = toLf(f.saved);
     f.dirty = false;
     store.remove(draftKey(f));
   }
@@ -1110,7 +1110,7 @@ async function openFile(repo, tree, path, heading, nav) {
     renderHeader();
     return showMain(fileView(repo, path, data.sha, "binary"));
   }
-  app.file = { repo, path, kind, sha: data.sha, saved: data.text, text: data.text, dirty: false };
+  app.file = { repo, path, kind, sha: data.sha, saved: data.text, text: toLf(data.text), dirty: false };
   if (tree.files.get(path) !== data.sha) {
     tree.files.set(path, data.sha);
     tree.version = ++treeVersion;
@@ -1608,7 +1608,7 @@ function insertEntry(f, entry, from, to) {
 function updateDirty() {
   const f = app.file;
   const was = f.dirty;
-  f.dirty = f.text !== f.saved;
+  f.dirty = !sameText(f.text, f.saved);
   saveDraftLater();
   if (was !== f.dirty) renderHeader();
 }
@@ -5326,7 +5326,8 @@ async function resolveConflict(f) {
     f.sha = latest.sha;
     f.combined = { sha: latest.sha, opened };
     if (choice === "theirs") {
-      f.saved = f.text = latest.text;
+      f.saved = latest.text;
+      f.text = toLf(latest.text);
       store.remove(draftKey(f));
       const kept = isLocal(f.repo) || await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha, opened);
       afterOutsideChange(f);
@@ -5372,7 +5373,7 @@ function checkDraft() {
   const f = app.file;
   const d = store.get(draftKey(f));
   if (!d) return;
-  if (d.text === f.text) return store.remove(draftKey(f));
+  if (sameText(d.text, f.text)) return store.remove(draftKey(f));
   const when = new Date(d.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   const banner = h("div", { class: "banner info" }, icon("history"),
     h("span", { class: "text" }, `You have changes from ${when} that weren't saved.`
@@ -5384,7 +5385,7 @@ function checkDraft() {
         banner.remove();
       } }, "Discard"),
       h("button", { class: "btn small primary", onclick: () => {
-        f.text = d.text;
+        f.text = toLf(d.text);
         f.sha = d.sha;
         f.combined = d.opened ? { sha: d.sha, opened: d.opened } : null;
         banner.remove();

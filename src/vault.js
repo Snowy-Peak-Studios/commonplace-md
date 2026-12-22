@@ -8,6 +8,8 @@ const NAV_END = /^%% \/nav %%[ \t]*$/m;
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 
 export const toLf = (text) => text.replace(/\r\n?/g, "\n");
+/** Whether two texts differ in no more than their line endings. */
+export const sameText = (a, b) => a === b || toLf(a) === toLf(b);
 export const isImagePath = (path) => IMAGE.test(path);
 const IMAGE_TYPES = new Map([
   ["image/png", "png"], ["image/jpeg", "jpg"], ["image/gif", "gif"], ["image/webp", "webp"],

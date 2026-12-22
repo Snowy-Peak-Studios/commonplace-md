@@ -137,6 +137,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node newtasks.mjs <screenshots-folder>` and `node capture-attachments.mjs <screenshots-folder>` use fictional vaults kept in the browser and fail on any GitHub call. The first checks that Add saves the note at once, a failed save (the ideas stay as an unsaved change, also through a draft), an edit made by another tool, Windows line endings, and editing the list. The second checks pasted and picked files. Desktop/phone light/dark screenshots.
 
+## Windows line endings
+
+`node line-endings.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. A note, a table and a text file with Windows line endings must open without unsaved changes, in Read and Edit, on desktop and phone, light and dark. A real change, by touch or keyboard, must still count, save and combine with another tool's edit, and a picture added first in Edit must be linked at the cursor.
+
 ## Top bar width
 
 `node toolbar-fit.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. It opens a saved and a changed note at 17 widths from 320 to 1280 px, also with the Inbox and Up buttons and the longer Upload label, and fails when a control of the top bar is off the screen, covered or under 24 px wide. At 320 px it opens the More menu and saves by keyboard and by touch. Phone/desktop light/dark screenshots.
