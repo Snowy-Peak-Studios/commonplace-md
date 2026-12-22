@@ -1295,6 +1295,8 @@ test("multiline captures edit one closed block, preserving owner, neighbours and
   assert.equal(result, "Before\n```new-tasks\nowner: Ann\n- Changed\n- Added\n- owner: A thought\n- ```\n```\nAfter\n```new-tasks\nowner: Ben\n- Other\n```\n");
   assert.equal(replaceNewTasks(note, 1, 5, expected, []), "Before\n```new-tasks\nowner: Ann\n```\nAfter\n```new-tasks\nowner: Ben\n- Other\n```\n", "deleting every item keeps the block and its owner");
   assert.equal(replaceNewTasks(note.replaceAll("\n", "\r\n"), 1, 5, expected, ["New"]), note.replace("- One\n* [ ] Two", "- New"));
+  const windows = note.replaceAll("\n", "\r\n"), read = windows.split("\n").slice(2, 5).join("\n");
+  assert.equal(replaceNewTasks(windows, 1, 5, read, ["New"]), note.replace("- One\n* [ ] Two", "- New"), "a note with Windows line endings, read as it is");
   assert.equal(replaceNewTasks(note, 1, 5, "stale content", ["New"]), null, "stale captures cannot overwrite changes");
   assert.equal(replaceNewTasks(note, 1, 4, expected, ["New"]), null, "an unclosed block cannot consume following content");
   assert.equal(replaceNewTasks(note, 1, 10, expected, ["New"]), null, "cannot replace another block");

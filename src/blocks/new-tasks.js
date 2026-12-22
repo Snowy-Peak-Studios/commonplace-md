@@ -4,7 +4,7 @@ import { icon } from "../icons.js";
 import { isLocal } from "../local.js";
 
 // The app's helpers, set by fill on every render (blockContext in src/app.js).
-let ctx, APP_NAME, app, applyPreviewEdit, canWrite, fillImages, fillMedia, fullPath, h, linkEnv, md, renderHeader, renderPreview, sanitize, toast, treeChanged, wroteCommit;
+let ctx, APP_NAME, app, applyPreviewEdit, canWrite, fillImages, fillMedia, fullPath, h, linkEnv, md, renderHeader, renderPreview, sanitize, save, toast, treeChanged, wroteCommit;
 
 export default {
   fences: ["new-tasks"],
@@ -34,7 +34,7 @@ export default {
 };
 
 function fillNewTasks(root, f, context) {
-  ({ APP_NAME, app, applyPreviewEdit, canWrite, fillImages, fillMedia, fullPath, h, linkEnv, md, renderHeader, renderPreview, sanitize, toast, treeChanged, wroteCommit } = ctx = context);
+  ({ APP_NAME, app, applyPreviewEdit, canWrite, fillImages, fillMedia, fullPath, h, linkEnv, md, renderHeader, renderPreview, sanitize, save, toast, treeChanged, wroteCommit } = ctx = context);
   if (!canWrite(f.repo)) return;
   const boxes = [...root.querySelectorAll("section.newtasks")].filter((el) => !el.closest(".embed-page"));
   const boxAt = (n) => [...f.dom.preview.querySelectorAll("section.newtasks")].filter((el) => !el.closest(".embed-page"))[n];
@@ -136,6 +136,13 @@ function fillNewTasks(root, f, context) {
     });
     input.addEventListener("input", paintAttachments);
 
+    /** Add saves the note at once, by the normal Save: if it fails, the ideas stay in the list as an unsaved change. */
+    const saveAdded = async () => {
+      const field = document.activeElement;
+      await save();
+      // Combining with a newer version draws the note again, and the box it was typed in is gone.
+      if (app.file === f && field && !field.isConnected && document.activeElement === document.body) focus();
+    };
     const form = h("form", { class: "note-add newtasks-add", onsubmit: (e) => {
       e.preventDefault();
       if (app.file !== f || !canWrite(f.repo)) return;
@@ -153,9 +160,11 @@ function fillNewTasks(root, f, context) {
         return toast("Close the New tasks block in Edit before changing its list.", "error");
       }
       f.newTaskDrafts.delete(n);
-      if (!applyPreviewEdit(f, next)) renderPreview();
+      const changed = applyPreviewEdit(f, next);
+      if (!changed) renderPreview();
       focus();
-    } }, input, picker, attachments, status, h("p", { class: "newtasks-hint" }, "One idea per line. Add or keep changes, then Save the note."),
+      if (changed && draft.mode === "add") saveAdded();
+    } }, input, picker, attachments, status, h("p", { class: "newtasks-hint" }, draft.mode === "add" ? "One idea per line. Add saves the note at once." : "One idea per line. Keep your changes, then Save the note."),
     h("div", { class: "newtasks-actions" },
       h("button", { class: "btn small", type: "submit" }, icon(draft.mode === "add" ? "plus" : "check"), draft.mode === "add" ? "Add" : "Keep changes"),
       h("button", { class: "btn small ghost", type: "button", onclick: () => { attachmentAt = input.selectionStart; picker.click(); } }, icon("image"), "Attach file"),

@@ -24,7 +24,7 @@ const paste=async(image=true)=>page.$eval(field,async(el,image)=>{
  const transfer=new DataTransfer();transfer.items.add(file);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
 },image);
 const uploaded=()=>page.waitForFunction(()=>{const f=document.querySelector('.newtasks-add textarea');return f&&!f.disabled&&f.value.includes('[[')});
-const save=async()=>{await page.click('#save-btn');await page.waitForFunction(()=>document.querySelector('#save-btn').disabled);};
+const save=async()=>{await page.click('#save-btn');await page.waitForFunction(()=>{const b=document.querySelector('#save-btn');return b.disabled&&!b.classList.contains('busy');});};
 try{
  await page.setViewport({width:1280,height:950});await page.goto(BASE,{waitUntil:'networkidle0'});
  await page.evaluate(async()=>{

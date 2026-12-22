@@ -1564,7 +1564,7 @@ check(await page.evaluate(() => {
   return !!base && !base.classList.contains("folded") && [...base.querySelectorAll("table")].some((table) => table.getClientRects().length > 0);
 }), "the filled sprint base table is visible again when its block unfolds");
 
-// 10a. The inbox's ```new-tasks block: a box with its items; Add puts one in the block, and Save would commit it.
+// 10a. The inbox's ```new-tasks block: a box with its items; Add puts one in the block and saves the note at once.
 await page.goto(at("Notes/Inbox.md"), { waitUntil: "networkidle0" });
 await page.waitForSelector(".note-body section.newtasks .newtasks-add textarea", { timeout: 15000 }).catch(() => {});
 const newTasks = await page.evaluate(() => {
@@ -1578,15 +1578,19 @@ const newTasks = await page.evaluate(() => {
 });
 check(!newTasks.code && newTasks.head.startsWith("For Your name · 2 items") && newTasks.items.includes("Try the app on a second device")
   && newTasks.link === "Data/Reading list.csv", "the inbox's ```new-tasks block is a box with its items, links working: " + JSON.stringify(newTasks));
+const putsBeforeAdd = puts.length;
 await page.type(".note-body section.newtasks .newtasks-add textarea", "An idea from the browser check");
 await page.click(".newtasks-add button[type=submit]");
 await page.waitForFunction(() => [...document.querySelectorAll(".note-body section.newtasks .newtasks-list li")].some((li) => li.textContent === "An idea from the browser check"), { timeout: 5000 }).catch(() => {});
+await page.waitForFunction(() => { const b = document.querySelector("#save-btn"); return b.disabled && !b.classList.contains("busy"); }, { timeout: 10000 }).catch(() => {});
 const added = await page.evaluate(() => ({
   items: document.querySelectorAll(".note-body section.newtasks .newtasks-list li").length,
-  save: !document.querySelector("#save-btn")?.disabled,
+  saved: document.querySelector("#save-btn")?.textContent ?? "",
   focus: document.activeElement?.matches(".newtasks-add textarea") ?? false,
 }));
-check(added.items === 3 && added.save && added.focus, "Add puts the item in the block, the note can be saved, and the field keeps the focus: " + JSON.stringify(added));
+const addPuts = puts.slice(putsBeforeAdd);
+check(added.items === 3 && added.saved === "Saved" && added.focus && addPuts.length === 1 && addPuts[0].url.endsWith("/Notes/Inbox.md") && addPuts[0].text.includes("\n- An idea from the browser check\n"),
+  "Add puts the item in the block and saves the note in one commit, and the field keeps the focus: " + JSON.stringify({ ...added, puts: addPuts.map((p) => p.url.split("/").pop()) }));
 await page.evaluate(() => document.querySelector(".note-body section.newtasks")?.scrollIntoView({ block: "center" }));
 await shot("2g-inbox-new-tasks");
 

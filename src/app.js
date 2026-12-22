@@ -1631,7 +1631,7 @@ const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
   notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes,
   overviewPrefs, loadOverviewModule, reviewSummary, taskBoard, moveTaskSprint, suggestBox, attentionBox,
   baseView, subtasksBox, relationsBox, commitsBox, taskHistoryBox, sprintBox, assetsBox, ratingRow, otherTaskBox, otherSprintBox,
-  APP_NAME, toast, canWrite, renderHeader, renderPreview, applyPreviewEdit, fillImages, fillMedia, treeChanged, wroteCommit,
+  APP_NAME, toast, canWrite, renderHeader, renderPreview, applyPreviewEdit, fillImages, fillMedia, treeChanged, wroteCommit, save,
   get gh() { return gh; },
 }), render);
 

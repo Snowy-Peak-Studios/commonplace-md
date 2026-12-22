@@ -4,12 +4,14 @@ import fs from 'node:fs';
 const BASE=process.env.BASE||'http://127.0.0.1:8765/';
 const OUT=process.argv[2];fs.mkdirSync(OUT,{recursive:true});
 const browser=await puppeteer.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
-const page=await browser.newPage();await page.setBypassServiceWorker(true);const errors=[],remote=[];
+const page=await browser.newPage();page.setDefaultTimeout(8000);await page.setBypassServiceWorker(true);const errors=[],remote=[];
 page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().startsWith('https://api.github.com'))remote.push(r.url());});
 const field='.newtasks:first-of-type .newtasks-add textarea';
 const fill=async(selector,text)=>page.$eval(selector,(el,text)=>{el.value=text;el.dispatchEvent(new Event('input',{bubbles:true}));},text);
 const submit=()=>page.$eval('.newtasks .newtasks-add',e=>e.requestSubmit());
 const items=()=>page.$$eval('.newtasks .newtasks-list',els=>els.map(e=>[...e.querySelectorAll('li[data-item]')].map(li=>li.dataset.item)));
+const settled=()=>page.waitForFunction(()=>{const b=document.querySelector('#save-btn');return b.disabled&&!b.classList.contains('busy');});
+const file=()=>page.evaluate(async()=>{const {LocalSource}=await import('./src/local.js');return (await new LocalSource().readText(JSON.parse(localStorage.getItem('commonplace:repos'))[0],'Inbox.md')).text;});
 try{
  await page.goto(BASE,{waitUntil:'networkidle0'});
  await page.evaluate(async()=>{
@@ -22,17 +24,50 @@ try{
  await fill(field,'- First new idea\n- Second new idea');await page.focus(field);await page.keyboard.press('Enter');
  assert((await page.$eval(field,e=>e.value)).endsWith('\n'),'Enter keeps a line break');await submit();
  assert.deepEqual(await items(),[['Existing thought','First new idea','Second new idea'],['Other thought']]);
- assert(await page.$eval('#save-btn',e=>!e.disabled));assert(await page.$eval(field,e=>e===document.activeElement));
+ await settled();assert.match(await file(),/- Existing thought\n- First new idea\n- Second new idea\n```/);assert(await page.$eval(field,e=>e===document.activeElement&&!e.value));
+ console.log('PASS Add saves the note at once and keeps the focus in an empty box');
  await page.$eval('.newtasks .newtasks-tools button[aria-label="Change this task"]',e=>e.click());
  await fill(field,'A longer edited idea that wraps on the phone\nAnother idea');await submit();
  assert.deepEqual((await items())[0],['A longer edited idea that wraps on the phone','Another idea','First new idea','Second new idea']);
  await page.$eval('.newtasks .newtasks-actions',e=>[...e.querySelectorAll('button')].find(b=>b.textContent==='Edit list').click());
  await fill(field,'- Kept and revised\n- New final idea');await submit();
  assert.deepEqual(await items(),[['Kept and revised','New final idea'],['Other thought']]);
- await page.click('#save-btn');await page.waitForFunction(()=>document.querySelector('#save-btn').disabled);
- const saved=await page.evaluate(async()=>{const {LocalSource}=await import('./src/local.js');return (await new LocalSource().readText(JSON.parse(localStorage.getItem('commonplace:repos'))[0],'Inbox.md')).text;});
+ assert(await page.$eval('#save-btn',e=>!e.disabled),'changed items wait for Save');await page.click('#save-btn');await settled();
+ const saved=await file();
  assert.match(saved,/owner: Ann Example\n- Kept and revised\n- New final idea\n```/);assert.match(saved,/owner: Ben Example\n- Other thought/);
  console.log('PASS multiline add, Enter, single-item replacement, bulk editing/deletion, owner and second-block preservation, Save');
+ // A save that fails: the ideas stay in the list as an unsaved change, and what's typed meanwhile stays in the box.
+ await page.evaluate(async()=>{const {LocalSource}=await import('./src/local.js');const real=LocalSource.prototype.writeText;
+  LocalSource.prototype.writeText=async function(...args){if(!globalThis.__failSave)return real.apply(this,args);await new Promise(r=>{globalThis.__release=r;});throw new Error('The disk is full');};globalThis.__failSave=true;});
+ await fill(field,'- An idea that must not get lost');await submit();await page.waitForFunction(()=>!!globalThis.__release);
+ await fill(field,'Typed while saving');await page.evaluate(()=>globalThis.__release());await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Not saved: The disk is full'));
+ assert.deepEqual((await items())[0],['Kept and revised','New final idea','An idea that must not get lost']);
+ assert.equal(await page.$eval(field,e=>e.value),'Typed while saving');assert.equal(await file(),saved);assert(await page.$eval('#save-btn',e=>!e.disabled));
+ for(const [width,scheme]of [[1280,'light'],[390,'dark']]){await page.setViewport({width,height:900});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);await new Promise(r=>setTimeout(r,300));await page.$eval('.newtasks',e=>e.scrollIntoView({block:'center'}));await page.screenshot({path:`${OUT}/failed-${width}-${scheme}.png`});}
+ await page.setViewport({width:1280,height:900});
+ // Leaving then asks, as for any unsaved change, and a draft brings the idea back.
+ await fill(field,'');await page.evaluate(()=>{location.hash='#/captures/Other.md';});await page.waitForSelector('dialog[open]');
+ await page.$eval('dialog[open]',e=>[...e.querySelectorAll('button')].find(b=>b.textContent==='Keep as a draft').click());
+ await page.waitForFunction(()=>document.querySelector('.note-body h1')?.textContent==='Other');
+ await page.evaluate(()=>{globalThis.__failSave=false;location.hash='#/captures/Inbox.md';});await page.waitForSelector(field);
+ await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Restore them').click());
+ await page.waitForFunction(()=>document.querySelector('.newtasks').textContent.includes('An idea that must not get lost'));
+ assert.deepEqual((await items())[0],['Kept and revised','New final idea','An idea that must not get lost']);
+ await page.click('#save-btn');await settled();assert.match(await file(),/- New final idea\n- An idea that must not get lost\n```/);
+ console.log('PASS a failed save says why and keeps the ideas in the list, through leaving the note; Save tries again');
+ // Another tool changed the file meanwhile: both changes are kept.
+ await page.evaluate(async()=>{const {LocalSource}=await import('./src/local.js');const source=new LocalSource(),repo=JSON.parse(localStorage.getItem('commonplace:repos'))[0];
+  const now=await source.readText(repo,'Inbox.md');await source.writeText(repo,'Inbox.md',now.text.replace('# Inbox','# Inbox, renamed elsewhere'),now.sha,'Edit');});
+ await fill(field,'Added after an outside edit');await submit();await settled();
+ assert.match(await file(),/^# Inbox, renamed elsewhere\n[^]*- Added after an outside edit\n```/);
+ assert(await page.$eval(field,e=>e===document.activeElement),'the focus is in the box after versions are combined');
+ console.log("PASS Add keeps another tool's newer edit");
+ // Windows line endings, as another tool may write them.
+ await page.evaluate(async()=>{const {LocalSource}=await import('./src/local.js');const source=new LocalSource(),repo=JSON.parse(localStorage.getItem('commonplace:repos'))[0];
+  const now=await source.readText(repo,'Inbox.md');await source.writeText(repo,'Inbox.md',now.text.replaceAll('\n','\r\n'),now.sha,'Edit');});
+ await page.reload({waitUntil:'networkidle0'});await page.waitForSelector(field);await fill(field,'Added to a Windows file');await submit();
+ await page.waitForFunction(()=>document.querySelector('.newtasks').textContent.includes('Added to a Windows file'));await settled();assert.match(await file(),/- Added to a Windows file\r?\n```/);
+ console.log('PASS Add works in a note with Windows line endings');
  await fill(field,'Unapplied draft survives preview rebuild');
  await page.click('#mode button:nth-child(2)');await page.click('#mode button:first-child');
  assert.equal(await page.$eval(field,e=>e.value),'Unapplied draft survives preview rebuild');
