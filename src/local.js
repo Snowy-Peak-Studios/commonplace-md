@@ -192,7 +192,15 @@ export class FolderFiles {
         if ((!withDots && name.startsWith(".")) || name === ".git" || SKIP.has(name)) continue;
         if (h.kind === "directory") await walk(h, `${prefix}${name}/`);
         else {
-          const file = await h.getFile();
+          let file;
+          try {
+            file = await h.getFile();
+          } catch (e) {
+            if (e?.name === "NotFoundError") continue; // removed while the folder was read
+            if (e?.name === "NotAllowedError") throw e;
+            out.push({ path: prefix + name, size: 0, mtime: 0, bytes: async () => { throw e; } }); // one bad file doesn't hide the rest
+            continue;
+          }
           out.push({ path: prefix + name, size: file.size, mtime: file.lastModified, bytes: async () => new Uint8Array(await file.arrayBuffer()) });
         }
       }

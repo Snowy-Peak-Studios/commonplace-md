@@ -85,6 +85,9 @@ export function changedList(kept, change) {
   return Object.fromEntries(list);
 }
 
+/** How long a save that GitHub already has waits for the copy's disk. After that the disk goes on by itself. */
+const DISK_WAIT = 5000;
+
 let persisted = false;
 /** Asks the browser to keep this site's storage when it needs room, once. */
 function persist() {
@@ -96,6 +99,7 @@ function persist() {
 export class Mirror {
   constructor() {
     this.repos = new Map(); // repo id -> state, below
+    this.diskWait = DISK_WAIT;
     /** Called with a repo when what waits or what changed here moves on (the app redraws its marks). */
     this.onChange = null;
   }
@@ -129,8 +133,9 @@ export class Mirror {
         syncing: null,
         github: null, // the GitHub client last used, to upload with later
         remoteKnown: false, // `remote` comes from GitHub's tree this session
-        pending: new Map(), // path -> { base, at, message, state: "" | "conflict" | "gone", error }: saves waiting to upload
+        pending: new Map(), // path -> { base, sha, at, message, state: "" | "conflict" | "gone", error }: saves waiting to upload (`sha`: the text saved)
         flushing: null,
+        late: new Map(), // path -> { sha, opened }: a save the person was told failed, whose write had begun
       });
     }
     return this.repos.get(r.id);
@@ -184,7 +189,7 @@ export class Mirror {
     }
     const began = st.steps;
     const list = (await files.list(false, prefixOf(r))).filter((f) => !hidden(f.path.slice(prefixOf(r).length)));
-    const local = new Map();
+    const local = new Map(), unread = new Map();
     let hashed = 0;
     const keys = new Set();
     // A few at a time, not all at once: reading every file together could stall the browser and the disk.
@@ -193,7 +198,15 @@ export class Mirror {
       keys.add(key);
       let sha = st.shaCache.get(key);
       if (!sha) {
-        sha = await blobSha(await f.bytes());
+        try {
+          sha = await blobSha(await f.bytes());
+        } catch {
+          // Locked, or gone meanwhile: the rest of the copy still works. It counts as what was last known of it, and
+          // every write looks at the file itself first.
+          const known = st.local.get(f.path) ?? st.bases.get(f.path);
+          if (known) unread.set(f.path, known);
+          return;
+        }
         st.shaCache.set(key, sha);
         hashed++;
       }
@@ -209,6 +222,7 @@ export class Mirror {
     st.bySha = new Map([...local].map(([path, sha]) => [sha, path]));
     // The app closed before it noted what it had downloaded: a file that is exactly a version GitHub sent is GitHub's.
     for (const [path, sha] of st.arrived) if (!st.pending.has(path) && st.local.get(path) === sha) st.bases.set(path, sha);
+    for (const [path, sha] of unread) if (!st.local.has(path)) st.local.set(path, sha);
     st.handled.push(...st.arrived.splice(0));
     const kept = keptShas(st.shaCache, keys);
     if (hashed || kept.size !== st.shaCache.size) {
@@ -264,6 +278,7 @@ export class Mirror {
     else {
       st.local.set(path, sha);
       st.bySha.set(sha, path);
+      if (up) this.comesFrom(st, path, sha, sha);
     }
   }
 
@@ -481,14 +496,26 @@ export class Mirror {
     }).catch(() => {}); // the next sync tries again
   }
 
-  /** The copy's text and immutable content hash; its remote upload base is tracked separately. */
-  async readHere(r, files, path) {
-    const bytes = await files.read(path), text = dec(bytes);
-    const st = this.state(r), sha = await blobSha(bytes);
+  /** Notes which GitHub version a version of a file comes from (null: none). A version GitHub has comes from itself. */
+  comesFrom(st, path, sha, base) {
     if (!st.revisions.has(path)) st.revisions.set(path, new Map());
     const versions = st.revisions.get(path);
-    if (!versions.has(sha)) versions.set(sha, st.bases.get(path) ?? null);
-    return { text, sha };
+    if (sha === base || !versions.has(sha)) versions.set(sha, base ?? null);
+  }
+
+  /** The copy's text and immutable content hash; its remote upload base is tracked separately. */
+  async readHere(r, files, path) {
+    const st = this.state(r);
+    for (let attempt = 0; ; attempt++) {
+      const base = st.bases.get(path) ?? null;
+      const bytes = await files.read(path), sha = await blobSha(bytes);
+      // A download or a save came in between: the text may be the older one, so it's read again. A text never gets a
+      // newer version as its base, or saving it would replace that one unseen.
+      if ((st.bases.get(path) ?? null) !== base && attempt < 3) continue;
+      const waits = st.pending.get(path);
+      this.comesFrom(st, path, sha, sha === st.remote.get(path) ? sha : waits?.sha === sha ? waits.base : base);
+      return { text: dec(bytes), sha };
+    }
   }
 
   /**
@@ -511,6 +538,7 @@ export class Mirror {
     const since = st.steps;
     try {
       const res = await github.readText(r, path);
+      this.comesFrom(st, path, res.sha, res.sha);
       if (!opts.readOnly) this.keep(r, files, path, res.sha, enc(res.text), { st, since }).catch(() => {});
       return res;
     } catch (e) {
@@ -542,29 +570,72 @@ export class Mirror {
     return dec(await this.bytesBySha(github, r, sha));
   }
 
-  /** After a save on GitHub: the copy gets the same file, unless it changed locally meanwhile. */
-  async written(r, path, text, sha) {
+  /** Waits for a step on the copy's disk, but not for ever: resolves to `late` when the disk doesn't answer in time. */
+  async inTime(step, late) {
+    let timer;
+    const waited = new Promise((resolve) => { timer = setTimeout(resolve, this.diskWait, late); });
+    try {
+      return await Promise.race([step, waited]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** The GitHub version a version of this file comes from: itself, or what a text saved here was based on. */
+  baseOf(r, path, sha) {
+    const st = this.state(r), versions = st.revisions.get(path);
+    return sha && st.bases?.get(path) === sha ? sha : versions?.has(sha) ? versions.get(sha) : sha;
+  }
+
+  /** The text that a save made from `opened` still wrote after the person was told it failed: theirs, so replaceable. */
+  lateSave(st, path, opened) {
+    const late = st.late.get(path);
+    return late && late.opened === (opened ?? null) ? late.sha : undefined;
+  }
+
+  /** GitHub has this version now. Known before the disk answers, so an older file here isn't shown as GitHub's. */
+  accepted(r, path, sha) {
+    if (!sha || !this.inVault(r, path)) return;
+    const st = this.state(r);
+    st.remote.set(path, sha);
+    this.comesFrom(st, path, sha, sha);
+  }
+
+  /**
+   * After a save on GitHub: the copy gets the same file. `opened` is the version the saved text was made from. A file
+   * that is neither that nor GitHub's last version has another tool's text: it stays, marked as not on GitHub.
+   */
+  async written(r, path, text, sha, opened = null) {
     const files = await this.files(r);
     if (!files) return;
     const st = this.state(r);
     if (!this.inVault(r, path)) return;
     const bytes = typeof text === "string" ? enc(text) : text;
-    const done = await this.turn(r, path, async () => {
-      let now;
-      try { now = await this.shaHere(files, path); } catch { return false; } // can't tell what's there: left alone
-      if (now != null && now !== st.local.get(path)) return false; // changed on the disk since the app read it
-      try { await files.write(path, bytes); } catch { return false; }
+    await this.turn(r, path, async () => {
+      if (!this.live(r, st)) return; // these files aren't the copy any more
       // The sha of what was saved, as git gives it (GitHub's is the same): if GitHub ends up with something else,
       // the next sync brings that, since this copy then simply looks behind.
       const local = await blobSha(bytes);
+      // The save that waited is on GitHub now, as part of this one, whatever happens to the file.
+      const late = this.lateSave(st, path, opened);
+      const sent = () => {
+        const waits = st.pending.get(path)?.sha;
+        if (waits && [opened, late].includes(waits)) st.pending.delete(path);
+      };
+      let now;
+      try { now = await this.shaHere(files, path); } catch { return sent(); } // can't tell what's there: left alone
+      if (now != null && ![opened, late, st.bases.get(path), local].includes(now)) {
+        sent();
+        st.changed.add(path);
+        return;
+      }
+      if (now !== local) try { await files.write(path, bytes); } catch { return sent(); }
       st.bases.set(path, local);
       this.has(st, path, local, true);
-      st.remote.set(path, local);
+      if (!sha || st.remote.get(path) === sha) st.remote.set(path, local); // unless a newer version is known by now
       st.changed.delete(path);
       st.pending.delete(path);
-      return true;
     });
-    if (!done) return;
     await this.saveBases(r);
     this.notify(r);
   }
@@ -575,62 +646,88 @@ export class Mirror {
     return path.startsWith(prefix) && !hidden(path.slice(prefix.length));
   }
 
-  /**
-   * Keeps a save in the copy to upload later (GitHub can't be reached): the file is written, and the save waits
-   * with the sha it was based on (the first one, if it waited already), its time and its commit message.
-   */
-  /** Check bytes, not timestamps: external tools can preserve both size and modification time. */
-  async checkLocal(r, files, path, base) {
+  /** Refuses a file that is neither the version `base` nor one of `alsoFine`. Check bytes, not timestamps: external tools can preserve both size and modification time. */
+  async checkLocal(r, files, path, base, ...alsoFine) {
     let current = null;
     try { current = await blobSha(await files.read(path)); } catch (e) { if (e.status !== 404) throw e; }
     const expected = base ?? null;
-    if (current !== expected) throw new GitHubError(409,
+    if (current !== expected && !alsoFine.includes(current)) throw new GitHubError(409,
       path + " changed on this device since it was opened. Your draft is kept; copy it before reloading the current folder version.");
   }
 
-  async wait(r, files, path, text, base, message, revision = base) {
+  /**
+   * Keeps a save in the copy to upload later (GitHub can't be reached): the file is written, and the save waits
+   * with the sha it was based on (the first one, if it waited already), its time and its commit message. `combined`:
+   * the text has GitHub's version `base` in it, so it's based on that from now on.
+   */
+  async wait(r, files, path, text, base, message, revision = base, combined = false) {
     const st = this.state(r);
-    const sha = await this.turn(r, path, async () => {
-      await this.checkLocal(r, files, path, revision);
+    let late = false;
+    const inPlace = () => {
+      if (late || !this.live(r, st)) throw new GitHubError(423, "This vault's copy moved or didn't answer. Your draft is kept; save again.");
+    };
+    // All in one turn: an upload of an earlier save that ends meanwhile sees the file and what waits together.
+    const step = this.turn(r, path, async () => {
+      inPlace();
+      await this.checkLocal(r, files, path, revision, combined ? base : revision, this.lateSave(st, path, revision));
       const bytes = enc(text);
+      const sha = await blobSha(bytes);
+      inPlace();
+      st.late.set(path, { sha, opened: revision ?? null });
       await files.write(path, bytes);
-      const written = await blobSha(bytes);
-      this.has(st, path, written);
-      return written;
+      this.has(st, path, sha);
+      st.changed.add(path);
+      const before = st.pending.get(path);
+      // The version opened may have been uploaded since the save began: then it's GitHub's now.
+      const from = combined ? base : before ? before.base : revision && st.bases.get(path) === revision ? revision : base;
+      if (!st.revisions.has(path)) st.revisions.set(path, new Map());
+      st.revisions.get(path).set(sha, from ?? null); // also when an older entry says otherwise
+      // Saved again before it went: one commit, with each different message (a claim, then an edit) kept.
+      const said = before && !before.message.split("; ").includes(message) ? `${before.message}; ${message}` : before?.message ?? message;
+      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "" });
+      return sha;
     });
-    if (!st.revisions.has(path)) st.revisions.set(path, new Map());
-    if (!st.revisions.get(path).has(sha)) st.revisions.get(path).set(sha, base ?? null);
-    st.changed.add(path);
-    const before = st.pending.get(path);
-    // Saved again before it went: one commit, with each different message (a claim, then an edit) kept.
-    const said = before && !before.message.split("; ").includes(message) ? `${before.message}; ${message}` : before?.message ?? message;
-    st.pending.set(path, { base: before ? before.base : base ?? null, at: before?.at ?? Date.now(), message: said, state: "" });
+    const sha = await this.inTime(step, null);
+    if (sha == null) {
+      late = true; // not written any more when the disk answers after all, unless the write had begun: then it waits
+      step.then(async () => {
+        await this.saveBases(r);
+        this.notify(r);
+      }).catch(() => {});
+      inPlace();
+    }
+    st.late.delete(path);
     st.offline = true;
     await this.saveBases(r);
     this.notify(r);
     return sha;
   }
 
-  async writeText(github, r, path, text, sha, message) {
-    const versions = this.state(r).revisions.get(path);
-    const base = sha && this.state(r).bases?.get(path) === sha ? sha
-      : versions?.has(sha) ? versions.get(sha) : sha;
+  /**
+   * Saves a text made from the version `sha`. `opened`: the version the person opened, when the text was combined
+   * with GitHub's version `sha` since: the copy's file is still the opened one then.
+   */
+  async writeText(github, r, path, text, sha, message, opened = sha) {
+    const combined = opened !== sha;
+    const base = combined ? sha : this.baseOf(r, path, sha);
     let res;
     try {
       res = await github.writeText(r, path, text, base, message);
     } catch (e) {
       const files = unreachable(e) && this.inVault(r, path) && (await this.files(r));
       if (!files) throw e;
-      return { sha: await this.wait(r, files, path, text, base, message, sha), commit: null, parent: null, waiting: true };
+      return { sha: await this.wait(r, files, path, text, base, message, opened, combined), commit: null, parent: null, waiting: true };
     }
-    await this.written(r, path, text, res.sha).catch(() => {});
+    this.accepted(r, path, res.sha);
+    await this.inTime(this.written(r, path, text, res.sha, opened).catch(() => {}));
     return res;
   }
 
   /** Upload the attachment online first, then keep a local copy of its exact bytes. */
   async writeBytes(github, r, path, bytes, message) {
     const res = await github.writeBytes(r, path, bytes, message);
-    await this.written(r, path, bytes, res.sha).catch(() => {});
+    this.accepted(r, path, res.sha);
+    await this.inTime(this.written(r, path, bytes, res.sha).catch(() => {}));
     return res;
   }
 
@@ -645,14 +742,21 @@ export class Mirror {
       // Older batch callers omit revisions: check the latest tree's local version in that case.
       // Explicit revisions retain stronger protection across background reads and refreshes.
       const revisions = list.map((f) => f.sha ?? this.state(r).local.get(f.path) ?? null);
-      for (let i = 0; i < list.length; i++) await this.checkLocal(r, files, list[i].path, revisions[i]);
+      const checked = await this.inTime((async () => {
+        for (let i = 0; i < list.length; i++) await this.checkLocal(r, files, list[i].path, revisions[i]);
+        return true;
+      })(), false);
+      if (!checked) throw new GitHubError(423, "This vault's copy didn't answer, so nothing was saved. Try again.");
       for (let i = 0; i < list.length; i++) {
         const f = list[i];
         shas[f.path] = await this.wait(r, files, f.path, f.text, this.state(r).bases.get(f.path) ?? null, message, revisions[i]);
       }
       return { commit: null, parent: null, shas, waiting: true };
     }
-    for (const f of list) await this.written(r, f.path, f.text, res.shas?.[f.path]).catch(() => {});
+    for (const f of list) this.accepted(r, f.path, res.shas?.[f.path]);
+    await this.inTime((async () => {
+      for (const f of list) await this.written(r, f.path, f.text, res.shas?.[f.path], f.sha).catch(() => {});
+    })());
     return res;
   }
 
@@ -672,7 +776,7 @@ export class Mirror {
       let uploaded = 0;
       if (!files || !github) return { uploaded, waiting: st.pending.size };
       if (!st.bases) await this.load(r, files);
-      const list = [...st.pending].filter(([, p]) => !p.state).sort((a, b) => a[1].at - b[1].at);
+      const list = [...st.pending].filter(([, p]) => !p.state).sort((a, b) => a[1].at - b[1].at).map(([path]) => path);
       if (list.length && !st.remoteKnown) {
         try {
           const data = await github.tree(r, r.branch);
@@ -682,9 +786,36 @@ export class Mirror {
           if (unreachable(e)) return { uploaded, waiting: st.pending.size };
         }
       }
-      for (const [path, p] of list) {
+      for (const path of list) {
+        const p = st.pending.get(path); // as it is now: saved again, or settled, since the list was made
+        if (!p || p.state) continue;
+        if (!this.live(r, st)) break;
+        delete p.error;
         let bytes;
-        try { bytes = await files.read(path); } catch { st.pending.delete(path); continue; } // gone from the copy
+        try {
+          bytes = await this.inTime(files.read(path), null);
+          if (!bytes) throw new Error("the disk doesn't answer");
+        } catch (e) {
+          if (e?.status === 404 || e?.name === "NotFoundError") st.pending.delete(path); // gone from the copy
+          else p.error = "Its file can't be read on this device right now.";
+          continue;
+        }
+        const sha = await blobSha(bytes);
+        if (st.pending.get(path) === p && sha === st.remote.get(path)) {
+          // GitHub has this text already (another tool sent or fetched it): nothing to upload.
+          st.pending.delete(path);
+          st.bases.set(path, sha);
+          this.has(st, path, sha, true);
+          st.changed.delete(path);
+          continue;
+        }
+        if (p.sha && p.sha !== sha) {
+          // Not the text that was saved: only the person sends another tool's text to GitHub (upload()).
+          if (st.pending.get(path) === p) p.error = "Another tool changed this file after you saved it. Open it, then save or upload it.";
+          else list.push(path); // saved again just now
+          continue;
+        }
+        p.sha ??= sha; // what the person chose to upload: a later try sends only that
         if (p.base && st.remoteKnown && !st.remote.has(path)) { p.state = "gone"; continue; }
         try {
           await github.writeText(r, path, dec(bytes), p.base, p.message);
@@ -695,15 +826,29 @@ export class Mirror {
           else p.error = e.message;
           continue;
         }
-        const sha = await blobSha(bytes);
-        st.pending.delete(path);
-        st.bases.set(path, sha);
-        st.remote.set(path, sha);
-        this.has(st, path, sha, true);
-        st.changed.delete(path);
         st.offline = false;
         uploaded++;
+        await this.inTime(this.turn(r, path, async () => {
+          const now = st.pending.get(path);
+          if (!now) return; // a save that went straight to GitHub, or GitHub's version, came after this one
+          st.bases.set(path, sha);
+          st.remote.set(path, sha);
+          if (now !== p && now.sha !== sha) {
+            // Saved again during the upload: that text waits on, based on the one GitHub has now.
+            now.base = sha;
+            this.comesFrom(st, path, sha, sha);
+            st.revisions.get(path).set(now.sha, sha);
+            if (!now.state) list.push(path);
+            return;
+          }
+          st.pending.delete(path);
+          const here = await this.shaHere(files, path).catch(() => sha);
+          if (here != null && here !== sha) { st.changed.add(path); return; } // another tool changed it meanwhile
+          this.has(st, path, sha, true);
+          st.changed.delete(path);
+        }));
       }
+      if (!this.live(r, st)) return { uploaded, waiting: 0 };
       await this.saveBases(r);
       this.notify(r);
       return { uploaded, waiting: st.pending.size };
@@ -743,35 +888,59 @@ export class Mirror {
   async upload(r, path, message) {
     const st = this.state(r);
     if (!st.pending.has(path)) st.pending.set(path, { base: st.bases.get(path) ?? null, at: Date.now(), message, state: "" });
-    else st.pending.get(path).state = "";
+    else {
+      const p = st.pending.get(path);
+      p.state = "";
+      delete p.sha; // the file as it is now, whoever wrote it
+    }
     return this.flush(r);
   }
 
   /** A note deleted or moved on GitHub while its save waited: uploads it again, as a new note at the same path. */
   async recreate(r, path) {
     const p = this.state(r).pending.get(path);
-    if (p) Object.assign(p, { base: null, state: "" });
+    if (p) Object.assign(p, { base: null, state: "", sha: undefined }); // the file as it is now
     return this.flush(r);
   }
 
-  /** The person took GitHub's version over what waited here: the copy gets it, and nothing waits any more. */
-  async settle(r, path, text, sha) {
+  /**
+   * The person took GitHub's version over their own, made from the version `opened`: the copy gets it, and nothing
+   * waits any more. A file another tool changed since stays, marked. Resolves to whether the copy has GitHub's version.
+   */
+  async settle(r, path, text, sha, opened = this.state(r).pending.get(path)?.sha) {
     const files = await this.files(r);
     const st = this.state(r);
     st.pending.delete(path);
-    st.changed.delete(path);
+    st.remote.set(path, sha);
+    this.comesFrom(st, path, sha, sha);
+    let done = true, late = false;
     if (files && this.inVault(r, path)) {
       const bytes = enc(text);
-      await this.turn(r, path, async () => {
-        try { await files.write(path, bytes); } catch { /* the next sync tries again */ }
+      done = await this.inTime(this.turn(r, path, async () => {
+        const local = await blobSha(bytes);
+        try {
+          const now = await this.shaHere(files, path);
+          if (late || !this.live(r, st)) return false;
+          if (now != null && ![opened, this.lateSave(st, path, opened), st.bases.get(path), sha, local].includes(now)) throw new Error("changed by another tool");
+          if (now !== local) await files.write(path, bytes);
+        } catch {
+          st.changed.add(path);
+          return false;
+        }
         st.bases.set(path, sha);
-        this.has(st, path, await blobSha(bytes));
-        st.remote.set(path, sha);
-        st.changed.delete(path); // a look at the file before this turn may have marked it
-      });
-    }
+        this.has(st, path, local);
+        st.changed.delete(path);
+        return true;
+      }), null);
+      if (done === null) {
+        late = true; // the file stays as it is, also when the disk answers after all
+        done = false;
+        st.changed.add(path);
+      }
+    } else st.changed.delete(path);
     await this.saveBases(r);
     this.notify(r);
+    return done;
   }
 
   /** Whether "search inside notes" searches the copy (it's been brought up to date once, or GitHub can't be reached). */
@@ -787,7 +956,8 @@ export class Mirror {
     const items = [];
     for (const f of await files.list(false, prefixOf(r))) {
       if (!SEARCHED.test(f.path) || f.size > 2_000_000) continue;
-      const text = dec(await f.bytes()).toLowerCase();
+      let text;
+      try { text = dec(await f.bytes()).toLowerCase(); } catch { continue; } // one file that can't be read
       if (words.every((w) => text.includes(w))) items.push({ path: f.path });
       if (items.length >= 100) break;
     }

@@ -16,6 +16,48 @@ const resultText = page => page.$eval(".combined-text .cm-editor", async e => {
 const initial = "# Note\n\nFirst line\nSecond line\nLast line\n";
 const mine = initial.replace("First line", "My first line");
 const theirs = initial.replace("Last line", "Their last line");
+/** The vault's copy in a folder, with `fixtureDisk` (name -> bytes) for the other tool that edits it. */
+async function fakeFolder(page) {
+  // Use FolderFiles with a fake handle: the external writer changes the same bytes
+  // as the app, while preserving file metadata to ensure this checks contents.
+  await page.evaluate(async () => {
+    const { Mirror } = await import("/src/mirror.js");
+    const { BrowserFiles, FolderFiles } = await import("/src/local.js");
+    const original = Mirror.prototype.files;
+    const repo = JSON.parse(localStorage.getItem("commonplace:repos"))[0];
+    const browserFiles = new BrowserFiles("mirror:" + repo.id);
+    const disk = new Map();
+    for (const f of await browserFiles.list()) disk.set(f.path, await f.bytes());
+    if (!disk.has("Note.md")) throw Error("Mirror was not initialized");
+    const handle = {
+      name: "Fixture folder", kind: "directory",
+      async *entries() { for (const name of disk.keys()) yield [name, await this.getFileHandle(name)]; },
+      async getFileHandle(name, { create = false } = {}) {
+        if (!disk.has(name)) {
+          if (!create) throw new DOMException("Missing", "NotFoundError");
+          disk.set(name, new Uint8Array());
+        }
+        return {
+          kind: "file", name,
+          async getFile() { return new File([disk.get(name)], name, { lastModified: 1 }); },
+          async createWritable() {
+            let next;
+            return { async write(bytes) { next = bytes; }, async close() { disk.set(name, next); } };
+          },
+        };
+      },
+    };
+    const folder = new FolderFiles(handle);
+    Mirror.prototype.files = async function(r) {
+      if (r.id !== repo.id) return original.call(this, r);
+      this.state(r).files = folder;
+      return folder;
+    };
+    window.fixtureDisk = disk;
+  });
+}
+const diskText = page => page.evaluate(() => new TextDecoder().decode(window.fixtureDisk.get("Note.md")));
+const setDisk = (page, text) => page.evaluate(text => { window.fixtureDisk.set("Note.md", new TextEncoder().encode(text)); }, text);
 async function fixture({ draft = null, baseAvailable = true, initialText = initial, draftRemote = theirs } = {}) {
   const context = await browser.createBrowserContext(), page = await context.newPage();
   await page.setBypassServiceWorker(true);
@@ -254,43 +296,7 @@ try {
   console.log("PASS local vaults combine without remote writes and generated navigation remains protected");
 
   f = await fixture();
-  // Use FolderFiles with a fake handle: the external writer changes the same bytes
-  // as the app, while preserving file metadata to ensure this checks contents.
-  await f.page.evaluate(async () => {
-    const { Mirror } = await import("/src/mirror.js");
-    const { BrowserFiles, FolderFiles } = await import("/src/local.js");
-    const original = Mirror.prototype.files;
-    const repo = JSON.parse(localStorage.getItem("commonplace:repos"))[0];
-    const browserFiles = new BrowserFiles("mirror:" + repo.id);
-    const disk = new Map();
-    for (const f of await browserFiles.list()) disk.set(f.path, await f.bytes());
-    if (!disk.has("Note.md")) throw Error("Mirror was not initialized");
-    const handle = {
-      name: "Fixture folder", kind: "directory",
-      async *entries() { for (const name of disk.keys()) yield [name, await this.getFileHandle(name)]; },
-      async getFileHandle(name, { create = false } = {}) {
-        if (!disk.has(name)) {
-          if (!create) throw new DOMException("Missing", "NotFoundError");
-          disk.set(name, new Uint8Array());
-        }
-        return {
-          kind: "file", name,
-          async getFile() { return new File([disk.get(name)], name, { lastModified: 1 }); },
-          async createWritable() {
-            let next;
-            return { async write(bytes) { next = bytes; }, async close() { disk.set(name, next); } };
-          },
-        };
-      },
-    };
-    const folder = new FolderFiles(handle);
-    Mirror.prototype.files = async function(r) {
-      if (r.id !== repo.id) return original.call(this, r);
-      this.state(r).files = folder;
-      return folder;
-    };
-    window.fixtureDisk = disk;
-  });
+  await fakeFolder(f.page);
   await f.edit(mine);
   await f.page.evaluate(text => window.fixtureDisk.set("Note.md", new TextEncoder().encode(text)), theirs);
   f.setOffline(true);
@@ -341,4 +347,68 @@ try {
   assert.deepEqual(f.errors, []);
   await f.context.close();
   console.log("PASS offline folder changes stop saves, preserve external bytes and recover the original draft");
+
+  // Another tool's edit made while the choice is on the screen stays in the folder, and the app says so.
+  f = await fixture(); await fakeFolder(f.page); await f.conflict(clash);
+  await setDisk(f.page, initial + "Added by another tool\n");
+  await f.button("Use the GitHub version");
+  await f.page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("was not replaced"));
+  assert.equal(await diskText(f.page), initial + "Added by another tool\n");
+  assert.equal(await editorText(f.page), clash);
+  assert.equal(f.writes.length, 1, "only the refused save"); assert.deepEqual(f.errors, []); await f.context.close();
+  console.log("PASS taking GitHub's version leaves another tool's newer edit in the folder and says so");
+
+  // Text that isn't on GitHub yet, from another tool or a save made offline, is part of the combined note.
+  const second = text => text.replace("Second line", "Second line, not on GitHub yet");
+  for (const [from, choose] of [["another tool", false], ["another tool", true], ["an offline save", false], ["an offline save", true]]) {
+    f = await fixture(); await fakeFolder(f.page);
+    if (from === "another tool") {
+      await setDisk(f.page, second(initial));
+      await f.page.click("#reload-btn");
+      await f.page.waitForFunction(() => document.querySelector(".doc")?.textContent.includes("not on GitHub yet"));
+    } else {
+      f.setOffline(true); await f.edit(second(initial)); await f.page.click("#save-btn");
+      await f.page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("Saved on this device"));
+      f.setOffline(false);
+    }
+    await f.edit(second(mine));
+    const other = choose ? clash : theirs;
+    f.setRemote(other); await f.page.click("#save-btn");
+    if (choose) {
+      await f.page.waitForSelector("dialog[open] .cm-mergeView"); await f.combine();
+      await f.page.click(".merge-overlap button");
+      assert.equal(await resultText(f.page), second(mine).replace("Last line", "Their last line"));
+      await f.button("Save combined version");
+    }
+    await saved(f.page);
+    const all = second(mine).replace("Last line", "Their last line");
+    assert.equal(f.docs["Note.md"], all, from); assert.equal(await diskText(f.page), all, from);
+    assert.equal(await f.page.evaluate(() => document.body.textContent.includes("Not on GitHub")), false);
+    assert.deepEqual(f.errors, []); await f.context.close();
+  }
+  console.log("PASS combining keeps text that wasn't on GitHub yet, and the folder gets the combined note");
+
+  // Combining, refused once more, kept as a draft and taken up later: the folder still gets the note.
+  f = await fixture(); await fakeFolder(f.page);
+  f.setOffline(true); await f.edit(second(initial)); await f.page.click("#save-btn");
+  await f.page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("Saved on this device"));
+  f.setOffline(false); await f.edit(second(mine)); f.setRemote(clash); await f.page.click("#save-btn");
+  await f.page.waitForSelector("dialog[open] .cm-mergeView"); await f.combine(); await f.page.click(".merge-overlap button");
+  const before = f.writes.length;
+  f.setWriteHook(async (_write, n) => { if (n === before + 1) f.setRemote(clash.replace("Their first", "Their other first")); });
+  await f.button("Save combined version");
+  await f.page.waitForFunction(() => document.querySelector("dialog[open] .cm-mergeView")); await f.button("Decide later");
+  await f.page.evaluate(() => { location.hash = "#/conflicts/Other.md"; });
+  await f.page.waitForFunction(() => [...document.querySelectorAll("dialog[open] button")].some(b => b.textContent.trim() === "Keep as a draft"));
+  await f.button("Keep as a draft");
+  await f.page.waitForFunction(() => document.querySelector(".doc")?.textContent.includes("Other"));
+  await f.page.evaluate(() => { location.hash = "#/conflicts/Note.md"; });
+  await f.page.waitForFunction(() => [...document.querySelectorAll(".banner button")].some(b => b.textContent.startsWith("Restore")));
+  await f.page.evaluate(() => [...document.querySelectorAll(".banner button")].find(b => b.textContent.startsWith("Restore")).click());
+  await f.page.click("#save-btn"); await f.page.waitForSelector("dialog[open] .cm-mergeView"); await f.button("Save my version");
+  await saved(f.page);
+  assert.equal(f.docs["Note.md"], second(mine).replace("Last line", "Their last line"));
+  assert.equal(await diskText(f.page), f.docs["Note.md"]);
+  assert.deepEqual(f.errors, []); await f.context.close();
+  console.log("PASS a combined note kept as a draft still reaches the folder when it's saved later");
 } finally { await browser.close(); }

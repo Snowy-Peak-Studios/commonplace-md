@@ -244,7 +244,7 @@ test("a waiting save whose note changed on GitHub keeps waiting, and the person 
   const { gh, mem, m } = await synced({ "Wiki/Home.md": "home\n" });
   gh.online = false;
   const home = await m.readText(gh, repo, "Wiki/Home.md");
-  await m.writeText(gh, repo, "Wiki/Home.md", "mine\n", home.sha, "Edit");
+  const waits = await m.writeText(gh, repo, "Wiki/Home.md", "mine\n", home.sha, "Edit");
   gh.online = true;
   await gh.set("Wiki/Home.md", "theirs\n");
   // The next open: the copy keeps the waiting save, and GitHub refuses the upload.
@@ -254,9 +254,9 @@ test("a waiting save whose note changed on GitHub keeps waiting, and the person 
   assert.equal(m.status(repo, "Wiki/Home.md"), "conflict");
   assert.equal(dec(mem.files.get("Wiki/Home.md").bytes), "mine\n");
   assert.equal(gh.files.get("Wiki/Home.md").text, "theirs\n");
-  // The merge view: GitHub's own version, then the person saves over it (the app saves with GitHub's sha).
+  // The merge view: GitHub's own version, then the person saves over it (the app saves with GitHub's sha, and says which version was open).
   const latest = await m.readText(gh, repo, "Wiki/Home.md", { fresh: true });
-  await m.writeText(gh, repo, "Wiki/Home.md", "mine and theirs\n", latest.sha, "Edit");
+  await m.writeText(gh, repo, "Wiki/Home.md", "mine and theirs\n", latest.sha, "Edit", waits.sha);
   assert.equal(m.status(repo, "Wiki/Home.md"), "");
   assert.equal(dec(mem.files.get("Wiki/Home.md").bytes), "mine and theirs\n");
 });
@@ -802,4 +802,363 @@ test("a save leaves the copy's file alone when it can't be read", async () => {
   await m.writeText(gh, repo, "Wiki/A.md", "a2\n", gh.files.get("Wiki/A.md").sha, "Edit");
   mem.read = read;
   assert.equal(dec(mem.files.get("Wiki/A.md").bytes), "edited elsewhere\n");
+});
+
+// ---- a save never replaces what another tool wrote ----
+
+const HOME = "Wiki/Home.md";
+const textOf = (mem, path = HOME) => dec(mem.files.get(path).bytes);
+const reload = async (gh, m) => { await m.tree(gh, repo, "main"); await m.state(repo).syncing; };
+
+test("a save after a reload keeps another tool's edit in the folder, online and offline", async () => {
+  for (const online of [true, false]) {
+    const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+    const opened = await m.readText(gh, repo, HOME);
+    mem.edit(HOME, "edited elsewhere\n");
+    await reload(gh, m);
+    gh.online = online;
+    const saving = m.writeText(gh, repo, HOME, "home, saved here\n", opened.sha, "Edit");
+    if (online) await saving;
+    else await assert.rejects(saving, (e) => e.status === 409);
+    assert.equal(textOf(mem), "edited elsewhere\n");
+    assert.equal(m.status(repo, HOME), "changed");
+    assert.equal(gh.files.get(HOME).text, online ? "home, saved here\n" : "home\n");
+    // Uploading what stayed is checked against the version it came from, so it can't undo the save.
+    if (!online) continue;
+    await m.upload(repo, HOME, "Upload");
+    assert.equal(m.status(repo, HOME), "conflict");
+    assert.equal(gh.files.get(HOME).text, "home, saved here\n");
+  }
+});
+
+test("a new note doesn't replace a file another tool made at the same place", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  mem.edit("Wiki/New.md", "made elsewhere\n");
+  await m.writeText(gh, repo, "Wiki/New.md", "made here\n", null, "Add");
+  assert.equal(textOf(mem, "Wiki/New.md"), "made elsewhere\n");
+  assert.equal(m.status(repo, "Wiki/New.md"), "changed");
+});
+
+test("a note combined after an outside edit reaches the file, online and offline", async () => {
+  for (const online of [true, false]) {
+    const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+    mem.edit(HOME, "edited elsewhere\n");
+    await gh.set(HOME, "theirs\n");
+    await reload(gh, m);
+    const opened = await m.readText(gh, repo, HOME); // the other tool's text, as the person sees it
+    assert.equal(opened.text, "edited elsewhere\n");
+    await assert.rejects(m.writeText(gh, repo, HOME, "mine\n", opened.sha, "Edit"), (e) => e.status === 409);
+    const latest = await m.readText(gh, repo, HOME, { fresh: true });
+    gh.online = online;
+    await m.writeText(gh, repo, HOME, "both\n", latest.sha, "Edit", opened.sha);
+    assert.equal(textOf(mem), "both\n");
+    if (!online) {
+      assert.equal(m.status(repo, HOME), "waiting");
+      gh.online = true;
+      await m.flush(repo);
+    }
+    assert.equal(m.status(repo, HOME), "");
+    assert.equal(gh.files.get(HOME).text, "both\n", "it's based on the GitHub version it was combined with");
+  }
+});
+
+test("a combined note doesn't replace an edit the person didn't see", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const opened = await m.readText(gh, repo, HOME);
+  mem.edit(HOME, "edited elsewhere\n");
+  await gh.set(HOME, "theirs\n");
+  await reload(gh, m);
+  const latest = await m.readText(gh, repo, HOME, { fresh: true });
+  await m.writeText(gh, repo, HOME, "both\n", latest.sha, "Edit", opened.sha);
+  assert.equal(textOf(mem), "edited elsewhere\n");
+  assert.equal(m.status(repo, HOME), "changed");
+});
+
+test("a combined save made offline also fits a file that got GitHub's version meanwhile", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const opened = await m.readText(gh, repo, HOME);
+  await gh.set(HOME, "theirs\n");
+  await reload(gh, m);
+  assert.equal(textOf(mem), "theirs\n");
+  gh.online = false;
+  await m.writeText(gh, repo, HOME, "both\n", gh.files.get(HOME).sha, "Edit", opened.sha);
+  assert.equal(textOf(mem), "both\n");
+});
+
+test("taking GitHub's version doesn't replace an edit made after the choice was shown, and says so", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const opened = await m.readText(gh, repo, HOME);
+  await gh.set(HOME, "theirs\n");
+  const latest = await m.readText(gh, repo, HOME, { fresh: true });
+  await new Promise((done) => setTimeout(done, 20)); // that read is kept in the copy
+  mem.edit(HOME, "edited elsewhere\n");
+  assert.equal(await m.settle(repo, HOME, latest.text, latest.sha, opened.sha), false);
+  assert.equal(textOf(mem), "edited elsewhere\n");
+  assert.equal(m.status(repo, HOME), "changed");
+  mem.edit(HOME, "home\n"); // the version that was open: replaced as chosen
+  assert.equal(await m.settle(repo, HOME, latest.text, latest.sha, opened.sha), true);
+  assert.equal(textOf(mem), "theirs\n");
+  assert.equal(m.status(repo, HOME), "");
+});
+
+test("a waiting save stays when its file can't be read once, and goes with the next upload", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const { sha } = await m.readText(gh, repo, HOME), { read } = mem;
+  gh.online = false;
+  await m.writeText(gh, repo, HOME, "mine\n", sha, "Edit");
+  gh.online = true;
+  mem.read = async () => { throw new Error("the file is locked"); };
+  assert.deepEqual(await m.flush(repo), { uploaded: 0, waiting: 1 });
+  assert.match((await m.waitingList(repo))[0].error, /can't be read/);
+  mem.read = read;
+  assert.deepEqual(await m.flush(repo), { uploaded: 1, waiting: 0 });
+  assert.equal(gh.files.get(HOME).text, "mine\n");
+});
+
+test("a save made while the one before uploads is kept and uploaded after it", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const { sha } = await m.readText(gh, repo, HOME), { writeText } = gh;
+  gh.online = false;
+  const first = await m.writeText(gh, repo, HOME, "one\n", sha, "First");
+  gh.online = true;
+  const sent = [];
+  gh.writeText = async function (r, path, text, base, message) {
+    const res = await writeText.call(this, r, path, text, base, message);
+    sent.push(text);
+    if (sent.length === 1) { // on GitHub already, its answer still on the way
+      gh.writeText = async () => { throw new GitHubError(0, "offline"); };
+      await m.writeText(gh, repo, HOME, "two\n", first.sha, "Second");
+      gh.writeText = send;
+    }
+    return res;
+  };
+  const send = gh.writeText;
+  assert.deepEqual(await m.flush(repo), { uploaded: 2, waiting: 0 });
+  assert.deepEqual(sent, ["one\n", "two\n"]);
+  const two = await blobSha("two\n");
+  assert.equal(m.baseOf(repo, HOME, two), two, "uploaded: a GitHub version of its own");
+  assert.equal(textOf(mem), "two\n");
+  assert.equal(m.status(repo, HOME), "");
+});
+
+test("a file another tool changes during its upload is marked", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const { sha } = await m.readText(gh, repo, HOME), { writeText } = gh;
+  gh.online = false;
+  await m.writeText(gh, repo, HOME, "mine\n", sha, "Edit");
+  gh.online = true;
+  gh.writeText = async (...args) => { mem.edit(HOME, "edited elsewhere\n"); return writeText.apply(gh, args); };
+  await m.flush(repo);
+  assert.equal(gh.files.get(HOME).text, "mine\n");
+  assert.equal(textOf(mem), "edited elsewhere\n");
+  assert.equal(m.status(repo, HOME), "changed");
+});
+
+test("one file that can't be read leaves the rest of the copy working", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n", "Wiki/A.md": "a\n", "Wiki/Gone.md": "gone\n" });
+  const { list, read } = mem, locked = async () => { throw new Error("the file is locked"); };
+  for (const p of [HOME, "Wiki/Gone.md"]) mem.edit(p, "edited elsewhere\n");
+  mem.list = async (...args) => (await list.apply(mem, args)).map((f) => (f.path === "Wiki/A.md" ? f : { ...f, bytes: locked }));
+  mem.read = async (path) => (path === "Wiki/A.md" ? read(path) : locked());
+  gh.files.delete("Wiki/Gone.md");
+  await gh.set("Wiki/A.md", "a2\n");
+  await reload(gh, m);
+  assert.equal(m.info(repo).where !== undefined && m.state(repo).files, mem, "the copy is still used");
+  assert.equal(textOf(mem, "Wiki/A.md"), "a2\n");
+  assert.equal(textOf(mem, "Wiki/Gone.md"), "edited elsewhere\n", "never removed unseen");
+  gh.online = false;
+  const t = await m.tree(gh, repo, "main");
+  assert.ok(t.offline && t.tree.some((e) => e.path === HOME), "still in the list with no connection");
+  Object.assign(mem, { list, read });
+  gh.online = true;
+  await reload(gh, m);
+  assert.equal(m.status(repo, HOME), "changed");
+  assert.equal(textOf(mem), "edited elsewhere\n");
+});
+
+test("a disk that doesn't answer doesn't hold up a save GitHub has", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const { sha } = await m.readText(gh, repo, HOME), { read } = mem;
+  let answer;
+  const waits = new Promise((resolve) => { answer = resolve; });
+  mem.read = async (path) => { await waits; return read(path); };
+  m.diskWait = 20;
+  const saved = m.writeText(gh, repo, HOME, "mine\n", sha, "Edit");
+  assert.ok(await Promise.race([saved, new Promise((done) => setTimeout(done, 1000, null))]), "the save ends");
+  assert.equal(gh.files.get(HOME).text, "mine\n");
+  assert.equal((await m.readText(gh, repo, HOME)).text, "mine\n", "read from GitHub, not from the older file");
+  answer();
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(textOf(mem), "mine\n", "the file follows once the disk answers");
+});
+
+test("a note opened while a reload brings a newer version never replaces that version", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const { read } = mem;
+  let go;
+  const slow = new Promise((resolve) => { go = resolve; });
+  mem.read = async (path) => { const bytes = await read(path); mem.read = read; await slow; return bytes; };
+  const opening = m.readText(gh, repo, HOME);
+  await gh.set(HOME, "home, theirs\n");
+  await reload(gh, m);
+  go();
+  const opened = await opening;
+  assert.equal(opened.text, "home, theirs\n", "read again: the file moved on meanwhile");
+  assert.equal(m.baseOf(repo, HOME, opened.sha), gh.files.get(HOME).sha);
+  assert.equal(m.baseOf(repo, HOME, await blobSha("home\n")), await blobSha("home\n"), "the older text isn't based on the newer one");
+});
+
+test("a note stays savable when another tool sends the text that is open to GitHub", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  mem.edit(HOME, "agent\n");
+  await reload(gh, m);
+  const opened = await m.readText(gh, repo, HOME);
+  await gh.set(HOME, "agent\n");
+  mem.edit(HOME, "agent, again\n");
+  await assert.rejects(m.writeText(gh, repo, HOME, "mine\n", opened.sha, "Edit"), (e) => e.status === 409);
+  const latest = await m.readText(gh, repo, HOME, { fresh: true });
+  await m.writeText(gh, repo, HOME, "mine\n", latest.sha, "Edit", opened.sha);
+  assert.equal(gh.files.get(HOME).text, "mine\n");
+  assert.equal(textOf(mem), "agent, again\n");
+});
+
+test("a text saved again after another one is still a version of its own", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const { sha } = await m.readText(gh, repo, HOME);
+  gh.online = false;
+  let last = await m.writeText(gh, repo, HOME, "one\n", sha, "Edit");
+  mem.edit(HOME, "edited elsewhere\n");
+  gh.online = true;
+  for (const text of ["two\n", "one\n", "three\n"]) last = await m.writeText(gh, repo, HOME, text, last.sha, "Edit");
+  assert.equal(gh.files.get(HOME).text, "three\n");
+  assert.equal(textOf(mem), "edited elsewhere\n");
+  assert.equal(m.status(repo, HOME), "changed");
+});
+
+test("another tool's text over a waiting save goes to GitHub only when the person uploads it", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const { sha } = await m.readText(gh, repo, HOME);
+  gh.online = false;
+  await m.writeText(gh, repo, HOME, "mine\n", sha, "Edit");
+  mem.edit(HOME, "written by another tool\n");
+  gh.online = true;
+  await reload(gh, m);
+  assert.equal(gh.files.get(HOME).text, "home\n");
+  assert.equal(m.status(repo, HOME), "waiting");
+  assert.match((await m.waitingList(repo))[0].error, /Another tool changed this file/);
+  await m.upload(repo, HOME, "Upload");
+  assert.equal(gh.files.get(HOME).text, "written by another tool\n");
+  assert.equal(m.status(repo, HOME), "");
+});
+
+test("one file that never answers doesn't hold up the other uploads, nor an offline save", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n", "Wiki/A.md": "a\n" });
+  const { read } = mem, a = await m.readText(gh, repo, "Wiki/A.md"), home = await m.readText(gh, repo, HOME);
+  gh.online = false;
+  const first = await m.writeText(gh, repo, HOME, "mine\n", home.sha, "Edit");
+  await m.writeText(gh, repo, "Wiki/A.md", "a, mine\n", a.sha, "Edit");
+  let answer;
+  const waits = new Promise((resolve) => { answer = resolve; });
+  mem.read = async (path) => { if (path === HOME) await waits; return read(path); };
+  m.diskWait = 20;
+  await assert.rejects(m.writeText(gh, repo, HOME, "mine, more\n", first.sha, "Edit"), (e) => e.status === 423);
+  gh.online = true;
+  assert.deepEqual(await m.flush(repo), { uploaded: 1, waiting: 1 });
+  assert.equal(gh.files.get("Wiki/A.md").text, "a, mine\n");
+  answer();
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(textOf(mem), "mine\n", "a save the person was told failed isn't written later");
+  assert.deepEqual(await m.flush(repo), { uploaded: 1, waiting: 0 });
+});
+
+test("a choice or an offline save on a slow disk never lands in a place the copy has left", async () => {
+  for (const act of ["settle", "wait"]) {
+    const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+    const { sha } = await m.readText(gh, repo, HOME), { read } = mem;
+    let answer;
+    const waits = new Promise((resolve) => { answer = resolve; });
+    mem.read = async (path) => { await waits; return read(path); };
+    gh.online = false;
+    const step = act === "settle" ? m.settle(repo, HOME, "theirs\n", await blobSha("theirs\n"), sha)
+      : m.writeText(gh, repo, HOME, "mine\n", sha, "Edit");
+    const ended = step.then((x) => x, (e) => e.status);
+    await new Promise((done) => setTimeout(done, 5));
+    m.reset(repo);
+    answer();
+    assert.equal(await ended, act === "settle" ? false : 423);
+    assert.equal(textOf(mem), "home\n");
+  }
+});
+
+test("GitHub's version isn't written later when the person was told the file stayed", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const { sha } = await m.readText(gh, repo, HOME), { read } = mem;
+  let answer;
+  const waits = new Promise((resolve) => { answer = resolve; });
+  mem.read = async (path) => { await waits; return read(path); };
+  m.diskWait = 20;
+  assert.equal(await m.settle(repo, HOME, "theirs\n", await blobSha("theirs\n"), sha), false);
+  assert.equal(m.status(repo, HOME), "changed");
+  answer();
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(textOf(mem), "home\n");
+});
+
+test("a waiting save ends when another tool brings the file to GitHub's text", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const { sha } = await m.readText(gh, repo, HOME);
+  gh.online = false;
+  await m.writeText(gh, repo, HOME, "one\n", sha, "Edit");
+  gh.online = true;
+  await gh.set(HOME, "one and more\n");
+  mem.edit(HOME, "one and more\n");
+  await reload(gh, m);
+  assert.equal(m.status(repo, HOME), "");
+  assert.deepEqual(await m.waitingList(repo), []);
+});
+
+test("an offline save whose write ends too late waits all the same, and saving again works", async () => {
+  for (const online of [false, true]) {
+    const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+    const { sha } = await m.readText(gh, repo, HOME), { write } = mem;
+    let answer, kept = 0;
+    const waits = new Promise((resolve) => { answer = resolve; });
+    mem.write = async (...args) => { await waits; return write.apply(mem, args); };
+    m.saveBases = async () => { kept++; };
+    m.diskWait = 20;
+    gh.online = false;
+    await assert.rejects(m.writeText(gh, repo, HOME, "one\n", sha, "Edit"), (e) => e.status === 423);
+    answer();
+    await new Promise((done) => setTimeout(done, 20));
+    assert.equal(m.status(repo, HOME), "waiting");
+    assert.equal(kept, 1, "kept on the device");
+    gh.online = online;
+    await m.writeText(gh, repo, HOME, "one, two\n", sha, "Edit");
+    assert.equal(textOf(mem), "one, two\n");
+    gh.online = true;
+    await m.flush(repo);
+    assert.equal(gh.files.get(HOME).text, "one, two\n");
+    assert.equal(m.status(repo, HOME), "");
+  }
+});
+
+test("a file uploaded by choice while offline is sent as it was then", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  mem.edit(HOME, "by a tool\n");
+  await reload(gh, m);
+  gh.online = false;
+  await m.upload(repo, HOME, "Upload");
+  mem.edit(HOME, "by a tool, half done\n");
+  gh.online = true;
+  await m.flush(repo);
+  assert.equal(gh.files.get(HOME).text, "home\n");
+});
+
+test("a sprint started offline doesn't hang on a disk that never answers", async () => {
+  const { gh, mem, m } = await synced({ [HOME]: "home\n" });
+  const { sha } = await m.readText(gh, repo, HOME);
+  gh.commitFiles = async () => { throw new GitHubError(0, "offline"); };
+  mem.read = () => new Promise(() => {});
+  m.diskWait = 20;
+  await assert.rejects(m.commitFiles(gh, repo, [{ path: HOME, text: "x\n", sha }], "Start"), (e) => e.status === 423);
 });

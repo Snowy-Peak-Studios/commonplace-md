@@ -2389,11 +2389,11 @@ async function startNextSprint(f, setup, current, open, tasks, sprintList) {
             ["start", start.value], ["end", end.value], ["goal", goal.value.trim()]];
           const files = [{ path: pathOf(), text: withProps(withBlocks(defaultNote(title), SPRINT_BLOCKS), props) }];
           for (const box of boxes.filter((b) => b.checked)) {
-            const { text } = await gh.readText(repo, fullPath(repo, box.value));
-            files.push({ path: box.value, text: withProps(text, [[field.prop, `[[${title}]]`]]) });
+            const { text, sha } = await gh.readText(repo, fullPath(repo, box.value));
+            files.push({ path: box.value, sha, text: withProps(text, [[field.prop, `[[${title}]]`]]) });
           }
           const moved = files.length - 1;
-          const res = await gh.commitFiles(repo, files.map((x) => ({ path: fullPath(repo, x.path), text: x.text })),
+          const res = await gh.commitFiles(repo, files.map((x) => ({ path: fullPath(repo, x.path), text: x.text, sha: x.sha })),
             `Start ${title}${moved ? `, with ${moved} unfinished task${moved === 1 ? "" : "s"} from ${current.name}` : ""} from ${APP_NAME}`);
           wroteCommit(repo, res);
           for (const x of files) {
@@ -5125,8 +5125,13 @@ function renderTable() {
 // Saving
 // ================================================================
 
-/** Recover only a verified original, including the original SHA of a restored or offline draft. */
+/**
+ * Recover only a verified original, including the original SHA of a restored or offline draft. A text that isn't on
+ * GitHub yet (a waiting save, another tool's edit) counts as the person's side: its original is the GitHub version it
+ * came from, else combining would take it for something GitHub removed.
+ */
 async function mergeBaseText(client, f, sha, saved) {
+  if (sha && !isLocal(f.repo)) sha = mirror.baseOf(f.repo, fullPath(f.repo, f.path), sha);
   if (!sha) return null;
   if (await blobSha(saved) === sha) return saved;
   if (!isLocal(f.repo)) {
@@ -5138,13 +5143,17 @@ async function mergeBaseText(client, f, sha, saved) {
   return null;
 }
 
+/** The version this note was opened from. After combining, `sha` is GitHub's version instead, and the copy's file still the opened one. */
+const openedSha = (f) => (f.combined?.sha === f.sha ? f.combined.opened : f.sha);
+
 /** Retry at most twice against freshly read revisions, and never write again after the open draft changes. */
 async function writeWithMerge(client, f, text, current) {
+  const opened = openedSha(f);
   let sha = f.sha, saved = f.saved, merged = false;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (!current()) return null;
     try {
-      const res = await client.writeText(f.repo, fullPath(f.repo, f.path), text, sha, `Edit ${f.path} from ${APP_NAME}`);
+      const res = await client.writeText(f.repo, fullPath(f.repo, f.path), text, sha, `Edit ${f.path} from ${APP_NAME}`, opened);
       return { res, text, merged };
     } catch (e) {
       if (!e.isConflict || attempt === 2) throw e;
@@ -5155,6 +5164,8 @@ async function writeWithMerge(client, f, text, current) {
       if (result.conflicts || result.limited) throw e;
       text = result.parts.map(p => p.text).join("");
       sha = latest.sha; saved = latest.text; merged = true;
+      // GitHub has all of it already: the copy gets that, and nothing waits any more.
+      if (text === latest.text && !isLocal(f.repo)) await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha, opened);
       if (text === latest.text) return { res: { sha, commit: null, parent: null }, text, merged };
     }
   }
@@ -5304,13 +5315,17 @@ async function resolveConflict(f) {
       choice = await combineConflict(base, choice.combine, latest.text, f);
       if (!choice || !current()) return;
     }
+    const opened = openedSha(f);
     f.sha = latest.sha;
+    f.combined = { sha: latest.sha, opened };
     if (choice === "theirs") {
       f.saved = f.text = latest.text;
       store.remove(draftKey(f));
-      if (!isLocal(f.repo)) await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha);
+      const kept = isLocal(f.repo) || await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha, opened);
       afterOutsideChange(f);
-      toast(`Showing the version from ${savedOn(f.repo)}`, "ok");
+      if (kept) f.combined = null; // the copy has GitHub's version too
+      if (kept) toast(`Showing the version from ${savedOn(f.repo)}`, "ok");
+      else toast("Showing the version from GitHub. The file on this device was not replaced: another tool may have changed it. It's marked as not on GitHub.", "info", 9000);
     } else {
       f.saved = latest.text;
       f.text = choice.mine;
@@ -5342,7 +5357,7 @@ const saveDraftLater = debounce(() => flushDraft(), 400);
 function flushDraft() {
   const f = app.file;
   if (!f || f.text == null) return;
-  if (f.dirty) store.set(draftKey(f), { text: f.text, sha: f.sha, at: Date.now() });
+  if (f.dirty) store.set(draftKey(f), { text: f.text, sha: f.sha, at: Date.now(), ...(openedSha(f) !== f.sha ? { opened: openedSha(f) } : {}) });
   else store.remove(draftKey(f));
 }
 
@@ -5364,6 +5379,7 @@ function checkDraft() {
       h("button", { class: "btn small primary", onclick: () => {
         f.text = d.text;
         f.sha = d.sha;
+        f.combined = d.opened ? { sha: d.sha, opened: d.opened } : null;
         banner.remove();
         afterOutsideChange(f);
       } }, "Restore them")));
@@ -6028,7 +6044,9 @@ function renderLocalNote() {
   const upload = async () => {
     const { uploaded, waiting } = await mirror.flush(r);
     if (uploaded) toast(`Uploaded ${uploaded} ${uploaded === 1 ? "save" : "saves"} to GitHub.`, "ok");
-    else if (waiting) toast("Not uploaded: GitHub can't be reached yet, or it refused. They keep waiting here.", "error");
+    const held = waiting ? (await mirror.waitingList(r)).find((w) => w.error) : null;
+    if (held) toast(`${shownName(held.path)} still waits here. ${held.error}`, "error", 9000);
+    else if (!uploaded && waiting) toast("Not uploaded: GitHub can't be reached yet, or it refused. They keep waiting here.", "error");
   };
   if (kind === "conflict") {
     return fill(el, h("span", {}, icon("warning"), h("span", {}, h("b", {}, "Changed on GitHub too: "),
