@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blobSha, GitHubError } from "../src/github.js";
-import { plan, keptAtOnce, unreachable, Mirror, eachAtMost, keptShas, HASH_AT_ONCE } from "../src/mirror.js";
+import { plan, keptAtOnce, unreachable, Mirror, eachAtMost, keptShas, changedList, HASH_AT_ONCE } from "../src/mirror.js";
 
 const enc = (s) => new TextEncoder().encode(s);
 const dec = (b) => new TextDecoder().decode(b);
@@ -462,4 +462,173 @@ test("online saves still work when local storage is unavailable", async () => {
   assert.equal(m.state(repo).bases, null);
   await m.writeText(gh, repo, "Wiki/Home.md", "saved\n", opened.sha, "Edit");
   assert.equal(gh.files.get("Wiki/Home.md").text, "saved\n");
+});
+
+// ---- the app closes while the copy is being downloaded ----
+
+/** Sessions over the same files and the same kept record, as on a real device. */
+function device(mem) {
+  let record = null, arriving = null;
+  return {
+    get arriving() { return arriving; },
+    session() {
+      const m = new Mirror();
+      m.files = async (r) => { m.state(r).files = mem; return mem; };
+      m.readRecord = async () => structuredClone(record);
+      m.writeRecord = async (r, next) => { record = structuredClone(next); };
+      m.readArriving = async () => structuredClone(arriving);
+      m.changeArriving = async (r, change) => { arriving = structuredClone(changedList(arriving, change)); };
+      return m;
+    },
+    /** A session that closes for good after `writes` files: later writes and records never happen. */
+    async closedAfter(gh, writes) {
+      const m = this.session(), write = mem.write;
+      let left = writes, closed;
+      const gone = new Promise((resolve) => { closed = resolve; });
+      mem.write = async (path, bytes) => {
+        if (left-- > 0) return write(path, bytes);
+        closed();
+        return new Promise(() => {});
+      };
+      await m.tree(gh, repo, "main");
+      await gone;
+      mem.write = write;
+    },
+  };
+}
+
+test("closing during a first download leaves no note marked as changed, offline or after GitHub moves on", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n", "Wiki/B.md": "b1\n", "Wiki/C.md": "c1\n" });
+  const mem = memoryFiles(), dev = device(mem);
+  await dev.closedAfter(gh, 2);
+  assert.equal(mem.files.size, 2, "the app closed part of the way");
+  gh.online = false;
+  const offline = await dev.session().tree(gh, repo, "main");
+  assert.deepEqual([...offline.changed], [], "opened offline, the notes that arrived are GitHub's");
+  gh.online = true;
+  for (const n of ["A", "B", "C"]) await gh.set(`Wiki/${n}.md`, `${n} 2\n`);
+  const m = dev.session(), t = await m.tree(gh, repo, "main");
+  assert.deepEqual([...t.changed], []);
+  await m.state(repo).syncing;
+  assert.deepEqual([...mem.files].map(([p, f]) => [p, dec(f.bytes)]).sort(), [["Wiki/A.md", "A 2\n"], ["Wiki/B.md", "B 2\n"], ["Wiki/C.md", "C 2\n"]]);
+  assert.deepEqual(dev.arriving, {}, "nothing is left to arrive after a full download");
+});
+
+test("closing during an update, twice, keeps every note's GitHub version known", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n", "Wiki/B.md": "b1\n", "Wiki/C.md": "c1\n" });
+  const mem = memoryFiles(), dev = device(mem), first = dev.session();
+  await first.tree(gh, repo, "main");
+  await first.state(repo).syncing;
+  for (const n of ["A", "B", "C"]) await gh.set(`Wiki/${n}.md`, `${n} 2\n`);
+  await dev.closedAfter(gh, 1);
+  for (const n of ["A", "B", "C"]) await gh.set(`Wiki/${n}.md`, `${n} 3\n`);
+  await dev.closedAfter(gh, 1);
+  for (const n of ["A", "B", "C"]) await gh.set(`Wiki/${n}.md`, `${n} 4\n`);
+  const m = dev.session(), t = await m.tree(gh, repo, "main");
+  assert.deepEqual([...t.changed], []);
+  await m.state(repo).syncing;
+  assert.deepEqual([...mem.files.values()].map((f) => dec(f.bytes)).sort(), ["A 4\n", "B 4\n", "C 4\n"]);
+});
+
+test("a note edited here after an unfinished download is still shown as changed and never overwritten", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n", "Wiki/B.md": "b1\n" });
+  const mem = memoryFiles(), dev = device(mem);
+  await dev.closedAfter(gh, 1);
+  const [arrived] = [...mem.files.keys()];
+  mem.edit(arrived, "edited by an agent\n");
+  mem.edit("Wiki/New.md", "made here\n");
+  for (const n of ["A", "B"]) await gh.set(`Wiki/${n}.md`, `${n} 2\n`);
+  const m = dev.session(), t = await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  assert.deepEqual([...t.changed].sort(), [arrived, "Wiki/New.md"].sort());
+  assert.equal(dec(mem.files.get(arrived).bytes), "edited by an agent\n");
+  assert.equal(dec(mem.files.get("Wiki/New.md").bytes), "made here\n");
+});
+
+test("a note or image kept when it's opened is known as GitHub's in the next session", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n", "Wiki/pic.png": "png1" });
+  const mem = memoryFiles(), dev = device(mem), m = dev.session();
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  await m.readBlobText(gh, repo, gh.files.get("Wiki/pic.png").sha);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(mem.files.has("Wiki/pic.png"));
+  await gh.set("Wiki/pic.png", "png2");
+  const t = await dev.session().tree(gh, repo, "main");
+  assert.deepEqual([...t.changed], []);
+});
+
+test("a save made while an opened note is being kept is never overwritten by GitHub's older text", async () => {
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  for (const kind of ["waiting", "saved"]) for (const after of [0, 2, 5, 9, 14, 25]) {
+    const mem = memoryFiles({ "Wiki/A.md": "v1" }), write = mem.write, m = device(mem).session();
+    mem.write = async (path, bytes) => { await pause(12); return write(path, bytes); };
+    m.changeArriving = m.writeRecord = () => pause(8);
+    const [v1, v2, mine] = await Promise.all(["v1", "v2", "mine"].map(blobSha)), st = m.state(repo);
+    Object.assign(st, { files: mem, bases: new Map([["Wiki/A.md", v1]]), local: new Map([["Wiki/A.md", v1]]) });
+    const keeping = m.keep(repo, mem, "Wiki/A.md", v2, enc("v2"));
+    await pause(after);
+    const save = await (kind === "waiting" ? m.wait(repo, mem, "Wiki/A.md", "mine", v1, "Edit", v1) : m.written(repo, "Wiki/A.md", "mine", mine)).then(() => "ok", (e) => e.status);
+    await keeping;
+    if (save === "ok" && st.local.get("Wiki/A.md") === mine) assert.equal(dec(mem.files.get("Wiki/A.md").bytes), "mine", `${kind}, ${after} ms after`);
+    if (st.pending.has("Wiki/A.md")) assert.equal(dec(mem.files.get("Wiki/A.md").bytes), "mine", `what waits to upload is the person's text (${after} ms after)`);
+  }
+});
+
+test("a second tab that only opens a picture doesn't undo what another tab noted", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n", "Wiki/pic.png": "png1" });
+  const mem = memoryFiles(), dev = device(mem), idle = dev.session();
+  await idle.tree(gh, repo, "main");
+  await idle.state(repo).syncing;
+  await gh.set("Wiki/A.md", "a2\n");
+  const busy = dev.session();
+  await busy.tree(gh, repo, "main");
+  await busy.state(repo).syncing;
+  await idle.readBlobText(gh, repo, gh.files.get("Wiki/pic.png").sha);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await gh.set("Wiki/A.md", "a3\n");
+  const t = await dev.session().tree(gh, repo, "main");
+  assert.deepEqual([...t.changed], []);
+});
+
+test("an older GitHub version put back on the disk by another tool counts as a change, also after a save", async () => {
+  for (const between of [false, true]) {
+    const gh = await fakeGitHub({ "Wiki/A.md": "v1\n" });
+    const mem = memoryFiles(), dev = device(mem), m = dev.session();
+    await m.tree(gh, repo, "main");
+    await m.state(repo).syncing;
+    await gh.set("Wiki/A.md", "v2\n");
+    const { sha } = await m.readText(gh, repo, "Wiki/A.md", { fresh: true });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await m.writeText(gh, repo, "Wiki/A.md", "v3\n", sha, "Edit");
+    if (between) { const next = dev.session(); await next.tree(gh, repo, "main"); await next.state(repo).syncing; }
+    mem.edit("Wiki/A.md", "v2\n");
+    const last = dev.session(), t = await last.tree(gh, repo, "main");
+    await last.state(repo).syncing;
+    assert.deepEqual([...t.changed], ["Wiki/A.md"]);
+    assert.equal(dec(mem.files.get("Wiki/A.md").bytes), "v2\n");
+  }
+});
+
+test("after an unfinished download, reads that overlap at the start or fail once still know GitHub's notes", async () => {
+  for (const kind of ["overlap", "failed"]) {
+    const gh = await fakeGitHub({ "Wiki/A.md": "a1\n", "Wiki/B.md": "b1\n" });
+    const mem = memoryFiles(), dev = device(mem), list = mem.list;
+    await dev.closedAfter(gh, 1);
+    for (const n of ["A", "B"]) await gh.set(`Wiki/${n}.md`, `${n} 2\n`);
+    const m = dev.session();
+    let first = null, calls = 0;
+    mem.list = async (...args) => {
+      if (calls++ === 0) {
+        if (kind === "failed") throw Error("the folder didn't answer");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return list(...args);
+    };
+    if (kind === "overlap") first = m.tree(gh, repo, "main", { readOnly: true });
+    else await m.load(repo, mem).catch(() => {});
+    const t = await m.tree(gh, repo, "main");
+    assert.deepEqual([...t.changed], [], kind);
+    if (first) assert.deepEqual([...(await first).changed], []);
+  }
 });

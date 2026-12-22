@@ -78,6 +78,13 @@ export function keptShas(cache, keys) {
   return new Map([...cache].filter(([key]) => keys.has(key)));
 }
 
+/** A kept { path: value } object after `change` has worked on it as a Map. */
+export function changedList(kept, change) {
+  const list = new Map(Object.entries(kept || {}));
+  change(list);
+  return Object.fromEntries(list);
+}
+
 let persisted = false;
 /** Asks the browser to keep this site's storage when it needs room, once. */
 function persist() {
@@ -104,6 +111,8 @@ export class Mirror {
         folder: "", // the folder's name, when it's a folder
         needsAllow: "", // the folder's name, while the browser waits for the person's OK
         bases: null, // path -> sha it last had from GitHub
+        arrived: [], // [path, sha] pairs an earlier session was writing, until a load has looked at them
+        handled: [], // [path, sha] pairs on the kept arriving list that the next saved bases make needless
         syncedAt: null,
         revisions: new Map(), // path -> Map(local content hash -> original remote base)
         local: new Map(), // path -> sha, as last looked at
@@ -154,10 +163,14 @@ export class Mirror {
   async load(r, files) {
     const st = this.state(r);
     if (!st.bases) {
-      const meta = await idb("meta", "readonly", (s) => s.get(`bases:${mirrorId(r)}`)).catch(() => null);
-      st.bases = new Map(Object.entries(meta?.bases || {}));
-      st.syncedAt = meta?.syncedAt ?? null;
-      st.pending = new Map(Object.entries(meta?.pending || {}));
+      const meta = await this.readRecord(r).catch(() => null);
+      const arriving = await this.readArriving(r).catch(() => null);
+      if (!st.bases) { // two loads can start together
+        st.bases = new Map(Object.entries(meta?.bases || {}));
+        st.syncedAt = meta?.syncedAt ?? null;
+        st.pending = new Map(Object.entries(meta?.pending || {}));
+        st.arrived = Object.entries(arriving || {}).flatMap(([path, shas]) => shas.map((sha) => [path, sha]));
+      }
     }
     // The shas worked out in earlier sessions, kept on the device by "path|mtime|size": only a file that changed (or
     // is new) is read and hashed again, so opening a big vault doesn't read every file each time.
@@ -184,6 +197,9 @@ export class Mirror {
       st.local.set(f.path, sha);
       st.bySha.set(sha, f.path);
     });
+    // The app closed before it noted what it had downloaded: a file that is exactly a version GitHub sent is GitHub's.
+    for (const [path, sha] of st.arrived) if (!st.pending.has(path) && st.local.get(path) === sha) st.bases.set(path, sha);
+    st.handled.push(...st.arrived.splice(0));
     const kept = keptShas(st.shaCache, keys);
     if (hashed || kept.size !== st.shaCache.size) {
       st.shaCache = kept;
@@ -201,11 +217,67 @@ export class Mirror {
     return idb("meta", "readwrite", (s) => s.put(shas, `shas:${mirrorId(r)}`));
   }
 
+  /** What the device keeps about a copy between sessions ({ bases, syncedAt, pending }), or null. */
+  readRecord(r) {
+    return idb("meta", "readonly", (s) => s.get(`bases:${mirrorId(r)}`));
+  }
+
+  writeRecord(r, record) {
+    return idb("meta", "readwrite", (s) => s.put(record, `bases:${mirrorId(r)}`));
+  }
+
   async saveBases(r) {
     const st = this.state(r);
-    await idb("meta", "readwrite", (s) => s.put({
-      bases: Object.fromEntries(st.bases), syncedAt: st.syncedAt, pending: Object.fromEntries(st.pending),
-    }, `bases:${mirrorId(r)}`)).catch(() => {});
+    const handled = st.handled;
+    st.handled = [];
+    try {
+      await this.writeRecord(r, {
+        bases: Object.fromEntries(st.bases), syncedAt: st.syncedAt, pending: Object.fromEntries(st.pending),
+      });
+    } catch {
+      st.handled.push(...handled);
+      return;
+    }
+    if (handled.length) await this.arrived(r, handled);
+  }
+
+  /**
+   * GitHub's versions being written into the copy ({ path: [sha, ...] }), noted before the files are. The bases are
+   * only saved when a download is done; if the app closes before that, the next open knows these files by this list.
+   */
+  readArriving(r) {
+    return idb("meta", "readonly", (s) => s.get(`arriving:${mirrorId(r)}`));
+  }
+
+  /** Changes the list in one step (`change` gets a Map), so two tabs on one vault don't undo each other's. */
+  changeArriving(r, change) {
+    const key = `arriving:${mirrorId(r)}`;
+    return idb("meta", "readwrite", (s) => {
+      const req = s.get(key);
+      req.addEventListener("success", () => s.put(changedList(req.result, change), key));
+      return req;
+    });
+  }
+
+  /** Notes versions about to be written, as [path, sha] pairs. */
+  arriving(r, pairs) {
+    return this.changeArriving(r, (list) => {
+      for (const [path, sha] of pairs) if (!list.get(path)?.includes(sha)) list.set(path, [...(list.get(path) ?? []), sha]);
+    }).catch(() => {});
+  }
+
+  /**
+   * Takes versions off the list once the bases are saved, so an old one put back on the disk later still counts as a
+   * change made here. Another tab's own are left.
+   */
+  arrived(r, pairs) {
+    return this.changeArriving(r, (list) => {
+      for (const [path, sha] of pairs) {
+        const left = (list.get(path) ?? []).filter((x) => x !== sha);
+        if (left.length) list.set(path, left);
+        else list.delete(path);
+      }
+    }).catch(() => {});
   }
 
   /** GitHub's tree with the copy's changes in it; with no connection, the copy's own tree (`offline: true`). */
@@ -263,6 +335,7 @@ export class Mirror {
       st.bases.delete(path);
       st.local.delete(path);
     }
+    if (p.download.length) await this.arriving(r, p.download.map((path) => [path, remote.get(path).sha]));
     const texts = await this.fetchTexts(github, r, p.download.filter((path) => keptAtOnce(remote.get(path))));
     for (const path of p.download) {
       const sha = remote.get(path).sha;
@@ -270,9 +343,10 @@ export class Mirror {
       if (!bytes || (await blobSha(bytes)) !== sha) {
         try { bytes = new Uint8Array(await (await github.readBlob(r, sha)).arrayBuffer()); } catch { continue; }
       }
-      await this.keep(r, files, path, sha, bytes);
+      await this.keep(r, files, path, sha, bytes, true);
     }
     for (const path of [...st.bases.keys()]) if (!remote.has(path) && !st.local.has(path)) st.bases.delete(path);
+    for (const path of p.download) st.handled.push([path, remote.get(path).sha]);
     st.syncedAt = Date.now();
     await this.saveBases(r);
   }
@@ -298,17 +372,26 @@ export class Mirror {
     return out;
   }
 
-  /** Writes GitHub's version of a file into the copy, unless the file there changed since its base. */
-  async keep(r, files, path, sha, bytes) {
+  /**
+   * Writes GitHub's version of a file into the copy, unless the file there changed since its base. `noted`: it's on
+   * the arriving list already.
+   */
+  async keep(r, files, path, sha, bytes, noted = false) {
     const st = this.state(r);
     const prefix = prefixOf(r);
     if (!path.startsWith(prefix) || hidden(path.slice(prefix.length))) return;
     const here = st.local.get(path);
     if (here != null && here !== st.bases.get(path) && here !== sha) return;
+    // Asked for first but not waited for: a wait between the check above and the write could let a save slip in
+    // between, and be overwritten.
+    const note = !noted && st.bases.get(path) !== sha;
+    if (note) this.arriving(r, [[path, sha]]);
     try {
       await files.write(path, bytes);
     } catch {
       return;
+    } finally {
+      if (note) st.handled.push([path, sha]);
     }
     st.bases.set(path, sha);
     st.local.set(path, sha);
@@ -626,25 +709,30 @@ export class Mirror {
     this.repos.delete(r.id);
   }
 
+  /** Drops what the device keeps about a copy's versions. */
+  async forget(r) {
+    for (const key of ["bases", "arriving"]) await idb("meta", "readwrite", (s) => s.delete(`${key}:${mirrorId(r)}`)).catch(() => {});
+  }
+
   /** Keeps the copy in a folder from now on (the browser's copy is dropped); the folder's files are used as they are. */
   async useFolder(r, handle) {
     await keepFolder(mirrorId(r), handle);
     await new BrowserFiles(mirrorId(r)).clear().catch(() => {});
-    await idb("meta", "readwrite", (s) => s.delete(`bases:${mirrorId(r)}`)).catch(() => {});
+    await this.forget(r);
     this.reset(r);
   }
 
   /** Back to a copy in the browser: the folder and its files stay on the disk, the app forgets it. */
   async useBrowser(r) {
     await forgetFolder(mirrorId(r));
-    await idb("meta", "readwrite", (s) => s.delete(`bases:${mirrorId(r)}`)).catch(() => {});
+    await this.forget(r);
     this.reset(r);
   }
 
   /** Drops the browser's copy (it's downloaded again on the next open). */
   async drop(r) {
     await new BrowserFiles(mirrorId(r)).clear().catch(() => {});
-    await idb("meta", "readwrite", (s) => s.delete(`bases:${mirrorId(r)}`)).catch(() => {});
+    await this.forget(r);
     this.reset(r);
   }
 
