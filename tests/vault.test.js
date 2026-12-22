@@ -1662,3 +1662,22 @@ test("combined task history remains prose for links and mentions but cannot bloc
   assert(findMentions(text).some(x => x.login === 'example-agent'));
   assert.equal(taskState(text).state, 'ready');
 });
+
+
+test("shared fence scanning keeps full-note positions and examples opaque", async () => {
+  const { fencedBlocks, taskReview } = await import("../src/vault.js");
+  const lines = ["---", "sample: |", "  ~~~assets", "  hidden", "  ~~~", "---",
+    "````markdown", "```assets", "example", "```", "````", "~~~assets", "real", "~~~~", "```review", "changed:", "- Saved"];
+  const source = lines.join("\r\n");
+  assert.deepEqual(fencedBlocks(source).map(({ language, start, close, closed }) => ({ language, start, close, closed })), [
+    { language: "markdown", start: 6, close: 10, closed: true },
+    { language: "assets", start: 11, close: 13, closed: true },
+    { language: "review", start: 14, close: 17, closed: false },
+  ]);
+  assert.deepEqual(blockContents(source, "assets"), ["real"]);
+  assert.deepEqual(blockContents(source, "review"), []);
+  assert.deepEqual(taskReview(source), { changed: ["Saved"], test: [] });
+  assert.equal(hasBlock(lines.slice(0, 11).join("\n"), "assets"), false);
+  assert.deepEqual(fencedBlocks("```bad`info\n~~~assets\nreal\n~~~").map(b => b.language), ["assets"]);
+  assert.deepEqual(blockContents("~~~assets extra\nignored\n~~~", "assets"), []);
+});

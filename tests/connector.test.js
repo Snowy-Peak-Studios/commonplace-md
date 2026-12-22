@@ -310,3 +310,18 @@ test("every locked connector dependency admits Node 20", () => {
   }
   assert.deepEqual(floors, [], "these locked packages do not admit Node 20");
 });
+
+
+test("shared block ranges keep connector writes outside frontmatter and examples", async () => {
+  const prefix = "---\nowner: Ada Example\nexample: |\n  ~~~new-tasks\n  - hidden\n  ~~~\n---\n````markdown\n```new-tasks\n- example\n```\n````\n";
+  await writeFile(join(root, "Wiki/Notes/Inbox.md"), (prefix + "~~~new-tasks\n- real\n~~~~\n").replace(/\n/g, "\r\n"));
+  assert.deepEqual((await run("my_inbox")).new_task_lines[0].items, ["real"]);
+  await run("add_to_inbox", { lines: ["added"] });
+  assert.equal(await read("Wiki/Notes/Inbox.md"), prefix + "~~~new-tasks\n- real\n- added\n~~~~\n");
+  const taskPrefix = "---\nid: T-3\nstatus: To Do\n---\n````markdown\n```comments\nexample\n```\n````\n";
+  await writeFile(join(root, "Wiki/Tasks/Free one.md"), taskPrefix + "~~~comments\nkept\n~~~~\n");
+  await run("comment_on_task", { task: "T-3", comment: "Actual comment" });
+  const posted = await read("Wiki/Tasks/Free one.md");
+  assert.ok(posted.startsWith(taskPrefix + "~~~comments\nkept\n"));
+  assert.match(posted, /    Actual comment\n~~~~\n$/);
+});

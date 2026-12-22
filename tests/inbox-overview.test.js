@@ -115,3 +115,16 @@ test('overview labels disambiguate all selected sources and preserve unique fall
  assert.deepEqual(overviewSourceLabels([a,c],repos),[{name:'Team notes',detail:''},{name:'Personal',detail:''}]);
  assert.deepEqual(overviewSourceLabels([a,c],[]),[{name:'alpha-example/journal',detail:''},{name:'device-one',detail:''}]);
 });
+
+
+test('shared scanner preserves section capture lines, ordinals and open captures',()=>{
+ const lines=['---','example: |','  ~~~new-tasks','  owner: Ana Lee','  hidden','  ~~~','---',
+  '````markdown','```new-tasks','owner: Ana Lee','example','```','````',
+  '~~~~description','~~~new-tasks','owner: Someone Else','- other','~~~',
+  '~~~new-tasks','owner: Ana Lee','- first','~~~','~~~~',
+  '~~~new-tasks','owner: Ana Lee','- last'];
+ assert.deepEqual(overviewCaptures(lines.join('\r\n'),'Ana Lee'),[
+  {text:'first',line:21,block:2,occurrence:0},
+  {text:'last',line:26,block:3,occurrence:0},
+ ]);
+});

@@ -1,5 +1,5 @@
 // Everything third-party the app uses, bundled into vendor/vendor.js.
-export { EditorState, EditorSelection, StateField, RangeSetBuilder, Compartment } from "@codemirror/state";
+export { EditorState, EditorSelection, StateField, Compartment } from "@codemirror/state";
 export {
   EditorView, keymap, Decoration, ViewPlugin, WidgetType, MatchDecorator,
   drawSelection, highlightActiveLine, placeholder, lineNumbers,

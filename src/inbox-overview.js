@@ -1,8 +1,8 @@
 // Private, selected-source inbox overview: parsing and row selection, without DOM or network.
 import { yamlLoad } from "../vendor/vendor.js";
 import { reviewTasks, assignmentTasks, sortAssignments, findMentions, sortMentions, assigneeMatches,
-  fieldProp, isSetupTask, isDoneStatus, taskAnswer, foldName, newTasksBlock, splitFrontMatter, toLf,
-  NOTE_SECTIONS, fenceLanguage, taskReview, vaultAgents } from "./vault.js";
+  fieldProp, isSetupTask, isDoneStatus, taskAnswer, foldName, newTasksBlock, toLf,
+  fencedBlocks, taskReview, vaultAgents } from "./vault.js";
 
 export const OVERVIEW_KINDS = ["reviews", "questions", "assignments", "mentions", "new-tasks"];
 const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
@@ -84,18 +84,10 @@ export function overviewBlock(options) {
 }
 
 function overviewRanges(lines) {
-  const blocks = []; let fence = "", start = -1, isOverview = false;
-  for (let i = 0; i < lines.length; i++) {
-    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[i]);
-    if (!m) continue;
-    if (!fence) { fence = m[1]; start = i; isOverview = fenceLanguage(m[2]) === "inbox-overview"; }
-    else if (m[1][0] === fence[0] && m[1].length >= fence.length && !m[2].trim()) {
-      if (isOverview) blocks.push([start, i]); fence = "";
-    }
-  }
-  if (fence && isOverview) throw new Error("Close the overview fence before using setup.");
+  const blocks = fencedBlocks(lines.join("\n")).filter((block) => block.language === "inbox-overview");
+  if (blocks.some((block) => !block.closed)) throw new Error("Close the overview fence before using setup.");
   if (blocks.length > 1) throw new Error("Keep one overview block per dashboard note; use separate notes for separate contexts.");
-  return blocks;
+  return blocks.map((block) => [block.start, block.close]);
 }
 
 export function overviewContents(original) {
@@ -115,32 +107,14 @@ export function writeOverviewNote(original, options) {
 
 /** Owned capture fences outside code examples, including fences inside named prose sections. */
 export function overviewCaptures(textValue, owner) {
-  const src = toLf(textValue); const fm = splitFrontMatter(src); const lines = src.split("\n");
-  let section = "", code = "", capture = "", body = [], start = 0, ordinal = 0;
   const out = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (fm && i < src.slice(0, fm.length).split("\n").length - 1) continue;
-    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[i]);
-    const closes = (f) => m && f && m[1][0] === f[0] && m[1].length >= f.length && !m[2].trim();
-    if (capture) {
-      if (closes(capture)) {
-        const parsed = newTasksBlock(body.join("\n"));
-        if (foldName(parsed.owner) === foldName(owner)) parsed.items.forEach((text, n) => out.push({ text, line: start + parsed.lines[n] + 1, block: ordinal, occurrence: n }));
-        capture = ""; body = [];
-      } else body.push(lines[i]);
-    } else if (code) { if (closes(code)) code = ""; }
-    else if (closes(section)) section = "";
-    else if (m) {
-      const lang = fenceLanguage(m[2]);
-      if (!section && Object.hasOwn(NOTE_SECTIONS, lang)) section = m[1];
-      else if (lang === "new-tasks") { capture = m[1]; body = []; start = i + 1; ordinal++; }
-      else code = m[1];
-    }
-  }
-  if (capture) {
-    const parsed = newTasksBlock(body.join("\n"));
-    if (foldName(parsed.owner) === foldName(owner)) parsed.items.forEach((text, n) => out.push({ text, line: start + parsed.lines[n] + 1, block: ordinal, occurrence: n }));
-  }
+  const blocks = fencedBlocks(textValue, { sections: true }).filter((block) => block.language === "new-tasks");
+  blocks.forEach((block, ordinal) => {
+    const parsed = newTasksBlock(block.body);
+    if (foldName(parsed.owner) === foldName(owner)) parsed.items.forEach((text, n) => out.push({
+      text, line: block.start + parsed.lines[n] + 2, block: ordinal + 1, occurrence: n,
+    }));
+  });
   return out;
 }
 

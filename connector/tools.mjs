@@ -4,7 +4,7 @@
 
 import { noteProps } from "../src/bases.js";
 import {
-  addComment, addNewTask, assetConflicts, assigneeMatches, backlogTasks, claimedTasks, fenceLanguage, fieldProp, foldName,
+  addComment, addNewTask, assetConflicts, assigneeMatches, backlogTasks, claimedTasks, fencedBlocks, fieldProp, foldName,
   inboxCandidates, isDoneStatus, isSetupTask, isoDate, newTasksBlock, questionTasks, reviewTasks, setProps,
   splitAssignee, sprints, suggestTasks, taskAssets, taskSetup, toLf, withProps, workAssigneeProps, workSprintProps,
 } from "../src/vault.js";
@@ -15,23 +15,8 @@ const MARKER = ".commonplace.json";
 const noteName = (path) => path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
 const text = (v) => (Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") : String(v ?? "").trim());
 
-/** A fenced block's start and closing lines (an open block runs to the end), for blocks of one language. */
-function fences(src, language) {
-  const lines = toLf(src).split("\n"), out = [];
-  for (let i = 0; i < lines.length; i++) {
-    const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[i]);
-    if (!open) continue;
-    let close = i + 1;
-    while (close < lines.length) {
-      const end = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(lines[close]);
-      if (end && end[1][0] === open[1][0] && end[1].length >= open[1].length) break;
-      close++;
-    }
-    if (fenceLanguage(open[2]) === language) out.push({ start: i, close, body: lines.slice(i + 1, close).join("\n") });
-    i = close;
-  }
-  return out;
-}
+/** Actual blocks of one language; unclosed blocks run to the end of the note. */
+const fences = (src, language) => fencedBlocks(src).filter((block) => block.language === language);
 
 /**
  * The vault the connector works on: its settings from `.commonplace.json` (like the app reads them) and its

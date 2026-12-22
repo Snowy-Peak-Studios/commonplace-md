@@ -68,6 +68,8 @@ Keep each project view on a page of its own, together in one folder: the example
 
 Board blocks can group cards into assignee, area, type or epic swimlanes and show advisory per-column work limits. Drag between lanes or use a card’s lane selector; status and lane changes save together ([options](blocks.md#board)). A delivery plan puts the tasks on a timeline of sprints: drag a card to another sprint, or use its sprint menu, to plan it. Long titles wrap, so the sprints stay narrow and side by side; done tasks have a check mark ([options](blocks.md#delivery-plan)).
 
+Blocks inside a larger fenced code example or YAML properties are examples, so block lookup and connector edits leave them alone. Tilde fences and longer closing fences work too.
+
 Each block's options, with examples: the [block reference](blocks.md).
 
 ## What it does

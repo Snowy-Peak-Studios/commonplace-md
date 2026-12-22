@@ -172,6 +172,40 @@ export const NOTE_SECTIONS = Object.freeze({
 
 export const fenceLanguage = (info) => info.trim().split(/\s+/, 1)[0].toLowerCase();
 
+/**
+ * Actual fences with zero-based lines in the complete LF-normalized note. Frontmatter and code
+ * examples are opaque. An unclosed block ends at lines.length. With sections enabled, named prose
+ * sections are also traversed, so blocks inside them retain their original positions.
+ */
+export function fencedBlocks(text, { sections = false } = {}) {
+  const src = toLf(String(text ?? "")), lines = src.split("\n");
+  const fm = splitFrontMatter(src);
+  const first = fm ? src.slice(0, fm.length).split("\n").length - 1 : 0;
+  const blocks = [];
+  let open = null, section = null;
+  const finish = (block, close, closed) => blocks.push({
+    language: fenceLanguage(block.info), info: block.info.trim(), start: block.start,
+    close, closed, body: lines.slice(block.start + 1, close).join("\n"), section: block.section,
+  });
+  for (let i = first; i < lines.length; i++) {
+    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[i]);
+    const closes = (block) => mark && mark[1][0] === block.marker[0]
+      && mark[1].length >= block.marker.length && !mark[2].trim();
+    if (open) {
+      if (closes(open)) { finish(open, i, true); open = null; }
+    } else if (section && closes(section)) {
+      finish(section, i, true); section = null;
+    } else if (mark && !(mark[1][0] === "`" && mark[2].includes("`"))) {
+      const block = { marker: mark[1], info: mark[2], start: i, section: section ? fenceLanguage(section.info) : "" };
+      if (sections && !section && Object.hasOwn(NOTE_SECTIONS, fenceLanguage(mark[2]))) section = block;
+      else open = block;
+    }
+  }
+  if (open) finish(open, lines.length, false);
+  if (section) finish(section, lines.length, false);
+  return blocks.sort((a, b) => a.start - b.start);
+}
+
 /** Markdown prose and section boundaries, with their original line numbers. Code fences keep their contents out. */
 function* proseLines(lines) {
   let section = "", sectionFence = "", codeFence = "";
@@ -437,21 +471,8 @@ const REVIEW_LABELS = { changed: "changed", "what changed": "changed", test: "te
  *     ```
  */
 export function taskReview(text) {
-  // Only a top-level block counts: an example of one inside another fence (````markdown) is just text.
-  let open = null, body = null;
-  for (const line of toLf(String(text ?? "")).split("\n")) {
-    if (open) {
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
-      if (close && close[1][0] === open[0] && close[1].length >= open.length) {
-        if (body) return reviewLists(body.join("\n"));
-        open = null;
-      } else body?.push(line);
-      continue;
-    }
-    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (f && !(f[1][0] === "`" && f[2].includes("`"))) { open = f[1]; body = fenceLanguage(f[2]) === "review" ? [] : null; }
-  }
-  return body ? reviewLists(body.join("\n")) : null;
+  const block = fencedBlocks(text).find((block) => block.language === "review");
+  return block ? reviewLists(block.body) : null;
 }
 
 /** The two lists of a ```review block's contents (`taskReview`): { changed, test }. */
@@ -546,24 +567,13 @@ export function assetConflicts(task, tasks, setup = null) {
 
 /** Whether the note has a fenced block of this name: ```name (or ~~~name) on a line of its own. */
 export function hasBlock(text, name) {
-  return new RegExp(`^ {0,3}(?:\`{3,}|~{3,})[ \\t]*${name}[ \\t]*$`, "mi").test(toLf(text));
+  return fencedBlocks(text).some((block) => block.info.toLowerCase() === name.toLowerCase());
 }
 
-/** What is written inside each fenced block of this name (```name ... ```), in order: one string per block. */
+/** Contents of closed, actual blocks whose whole info string is this name, in source order. */
 export function blockContents(text, name) {
-  const out = [];
-  let open = null, body = [];
-  for (const line of toLf(text).split("\n")) {
-    if (open) {
-      const f = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
-      if (f && f[1][0] === open[0] && f[1].length >= open.length) { out.push(body.join("\n")); open = null; }
-      else body.push(line);
-      continue;
-    }
-    const f = new RegExp(`^ {0,3}(\`{3,}|~{3,})[ \t]*${name}[ \t]*$`, "i").exec(line);
-    if (f) { open = f[1]; body = []; }
-  }
-  return out;
+  return fencedBlocks(text).filter((block) => block.closed && block.info.toLowerCase() === name.toLowerCase())
+    .map((block) => block.body);
 }
 
 /**
