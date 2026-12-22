@@ -632,3 +632,174 @@ test("after an unfinished download, reads that overlap at the start or fail once
     if (first) assert.deepEqual([...(await first).changed], []);
   }
 });
+
+test("a file another tool changes while a download runs is never overwritten or removed", async () => {
+  // `at`: the step of the download during which the other tool saves; with `reload`, the vault is read again then too.
+  for (const reload of [false, true]) for (const at of ["removing", "asking", "last file"]) {
+    const said = `${at}, ${reload ? "with" : "without"} a reload`;
+    const gh = await fakeGitHub({ "Wiki/A.md": "a1\n", "Wiki/Gone.md": "g1\n", "Wiki/Z.md": "z1\n" });
+    const mem = memoryFiles(), m = mirrorWith(mem), { read } = mem, { readBlob } = gh;
+    await m.tree(gh, repo, "main");
+    await m.state(repo).syncing;
+    await gh.set("Wiki/A.md", "a2\n");
+    await gh.set("Wiki/Z.md", "z2\n");
+    gh.files.delete("Wiki/Gone.md");
+    const edited = at === "removing" ? "Wiki/Gone.md" : "Wiki/Z.md";
+    let again = null, done = false;
+    const edit = async () => {
+      if (done) return;
+      done = true;
+      mem.edit(edited, "edited elsewhere\n");
+      if (reload) again = m.tree(gh, repo, "main");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    mem.read = async (path) => { if (at === "removing" && path === edited) await edit(); return read(path); };
+    gh.graphql = async () => { if (at === "asking") await edit(); throw new GitHubError(500, "no"); }; // so: one by one
+    gh.readBlob = async (r, sha) => { if (at === "last file" && sha === gh.files.get("Wiki/Z.md").sha) await edit(); return readBlob.call(gh, r, sha); };
+    await m.tree(gh, repo, "main");
+    await m.state(repo).syncing;
+    await again;
+    await m.state(repo).syncing;
+    assert.equal(done, true);
+    assert.equal(dec(mem.files.get(edited)?.bytes ?? enc("removed")), "edited elsewhere\n", said);
+    assert.equal(m.status(repo, edited), "changed", `it's marked: ${said}`);
+    assert.equal(dec(mem.files.get("Wiki/A.md").bytes), "a2\n", `the rest still arrives: ${said}`);
+    assert.deepEqual([...(await m.tree(gh, repo, "main")).changed], [edited], said);
+  }
+});
+
+test("a reload while notes arrive doesn't take them for changes made here", async () => {
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n", "Wiki/B.md": "b1\n" });
+  const mem = memoryFiles(), m = mirrorWith(mem), list = mem.list;
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  await gh.set("Wiki/A.md", "a2\n");
+  await gh.set("Wiki/B.md", "b2\n");
+  await m.tree(gh, repo, "main");
+  const syncing = m.state(repo).syncing;
+  mem.list = async (...args) => { const out = await list(...args); await pause(25); return out; }; // listed before they arrive
+  const t = await m.tree(gh, repo, "main");
+  assert.deepEqual([...t.changed], []);
+  await syncing;
+  await m.state(repo).syncing;
+  assert.equal(dec(mem.files.get("Wiki/B.md").bytes), "b2\n");
+});
+
+test("a download that began before a save doesn't bring the older text back", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n" });
+  const mem = memoryFiles(), m = mirrorWith(mem), { graphql } = gh;
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  await gh.set("Wiki/A.md", "a2\n");
+  gh.graphql = async (...args) => {
+    const answer = await graphql.apply(gh, args);
+    const { sha } = gh.files.get("Wiki/A.md");
+    await m.writeText(gh, repo, "Wiki/A.md", "a3, saved here\n", sha, "Edit");
+    return answer;
+  };
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  assert.equal(dec(mem.files.get("Wiki/A.md").bytes), "a3, saved here\n");
+  assert.equal(m.status(repo, "Wiki/A.md"), "");
+});
+
+test("a save of a note opened earlier doesn't replace another tool's edit that a download came across", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n", "Wiki/B.md": "b1\n" });
+  const mem = memoryFiles(), m = mirrorWith(mem), { graphql } = gh;
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  await gh.set("Wiki/A.md", "a2\n");
+  gh.graphql = (...args) => { mem.edit("Wiki/A.md", "edited elsewhere\n"); return graphql.apply(gh, args); };
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  assert.equal(m.status(repo, "Wiki/A.md"), "changed");
+  await m.written(repo, "Wiki/A.md", "a3, saved here\n", await blobSha("a3, saved here\n"));
+  assert.equal(dec(mem.files.get("Wiki/A.md").bytes), "edited elsewhere\n");
+});
+
+test("a download into the old place says nothing about the folder picked meanwhile", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a2\n", "Wiki/B.md": "b2\n" });
+  const browser = memoryFiles(), clone = memoryFiles({ "Wiki/A.md": "a1, an older clone\n" });
+  const m = mirrorWith(browser), saved = [], { graphql } = gh;
+  const place = (mem) => { m.files = async (r) => { m.state(r).files = mem; return mem; }; };
+  const move = () => { m.reset(repo); m.state(repo).bases = new Map(); place(clone); };
+  m.saveBases = async (r) => { saved.push([...m.state(r).bases.keys()]); };
+  let moved = false;
+  gh.graphql = async (...args) => { const answer = await graphql.apply(gh, args); if (!moved) { moved = true; move(); } return answer; };
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(m.state(repo).bases.get("Wiki/A.md"), undefined);
+  assert.deepEqual(saved.filter((paths) => paths.length), []);
+  assert.deepEqual([...(await m.tree(gh, repo, "main")).changed], ["Wiki/A.md"], "a file of unknown age counts as changed here");
+  await m.state(repo).syncing;
+  assert.equal(dec(clone.files.get("Wiki/A.md").bytes), "a1, an older clone\n");
+  // Moved while GitHub's list was on its way: the new place is read, not the old one.
+  const again = mirrorWith(memoryFiles()), { tree } = gh;
+  const folder = memoryFiles({ "Wiki/A.md": "a1, an older clone\n" });
+  gh.tree = async (...args) => {
+    const data = await tree.apply(gh, args);
+    gh.tree = tree;
+    again.reset(repo);
+    again.state(repo).bases = new Map();
+    again.files = async (r) => { again.state(r).files = folder; return folder; };
+    return data;
+  };
+  assert.deepEqual([...(await again.tree(gh, repo, "main")).changed], ["Wiki/A.md"]);
+});
+
+test("notes saved while the vault is read again stay in the copy and in the list", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n" });
+  for (const at of ["asking GitHub", "reading the copy"]) {
+    await gh.set("Wiki/A.md", "a1\n");
+    gh.files.delete("Wiki/New.md");
+    const mem = memoryFiles(), m = mirrorWith(mem), { list } = mem, { tree } = gh;
+    await m.tree(gh, repo, "main");
+    await m.state(repo).syncing;
+    const save = async () => {
+      await m.writeText(gh, repo, "Wiki/A.md", "a2, saved here\n", gh.files.get("Wiki/A.md").sha, "Edit");
+      await m.writeText(gh, repo, "Wiki/New.md", "new\n", null, "New note");
+    };
+    if (at === "asking GitHub") gh.tree = async (...args) => { const data = await tree.apply(gh, args); gh.tree = tree; await save(); return data; };
+    else mem.list = async (...args) => { const out = await list(...args); mem.list = list; await save(); return out; };
+    const t = await m.tree(gh, repo, "main");
+    await m.state(repo).syncing;
+    assert.deepEqual([...t.changed], [], at);
+    assert.deepEqual(Object.fromEntries(t.tree.map((e) => [e.path, e.sha])), { "Wiki/A.md": gh.files.get("Wiki/A.md").sha, "Wiki/New.md": gh.files.get("Wiki/New.md").sha }, at);
+    assert.equal(dec(mem.files.get("Wiki/A.md").bytes), "a2, saved here\n", at);
+    assert.equal(dec(mem.files.get("Wiki/New.md")?.bytes ?? enc("gone")), "new\n", at);
+  }
+});
+
+test("a note saved again is not removed, and a slow read doesn't bring its older text back", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n", "Wiki/Gone.md": "g1\n" });
+  const mem = memoryFiles(), m = mirrorWith(mem), { readText } = gh;
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  // Deleted on GitHub; before the copy drops it, it's saved here as a new note.
+  gh.files.delete("Wiki/Gone.md");
+  gh.files.delete("Wiki/A.md");
+  const { remove } = mem;
+  mem.remove = async (path) => { await remove(path); if (path === "Wiki/A.md") await m.writeText(gh, repo, "Wiki/Gone.md", "g2\n", null, "New note"); };
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  assert.equal(dec(mem.files.get("Wiki/Gone.md")?.bytes ?? enc("gone")), "g2\n");
+  // GitHub answers a read slowly, and the note is saved before the answer.
+  gh.readText = async (...args) => { const old = await readText.apply(gh, args); gh.readText = readText; await m.writeText(gh, repo, "Wiki/Gone.md", "g3\n", old.sha, "Edit"); return old; };
+  await m.readText(gh, repo, "Wiki/Gone.md", { fresh: true });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(dec(mem.files.get("Wiki/Gone.md").bytes), "g3\n");
+});
+
+test("a save leaves the copy's file alone when it can't be read", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a1\n" });
+  const mem = memoryFiles(), m = mirrorWith(mem), { read } = mem;
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  mem.edit("Wiki/A.md", "edited elsewhere\n");
+  mem.read = async () => { throw new Error("the file is locked"); };
+  await m.writeText(gh, repo, "Wiki/A.md", "a2\n", gh.files.get("Wiki/A.md").sha, "Edit");
+  mem.read = read;
+  assert.equal(dec(mem.files.get("Wiki/A.md").bytes), "edited elsewhere\n");
+});

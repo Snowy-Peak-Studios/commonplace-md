@@ -112,6 +112,9 @@ export class Mirror {
         needsAllow: "", // the folder's name, while the browser waits for the person's OK
         bases: null, // path -> sha it last had from GitHub
         arrived: [], // [path, sha] pairs an earlier session was writing, until a load has looked at them
+        turns: new Map(), // path -> the last step on that file, see turn()
+        steps: 0, // how many files the app wrote or removed in this session, the `n` below
+        seen: new Map(), // path -> { n, sha, up }: the last of those per file (`up`: GitHub got it from here)
         handled: [], // [path, sha] pairs on the kept arriving list that the next saved bases make needless
         syncedAt: null,
         revisions: new Map(), // path -> Map(local content hash -> original remote base)
@@ -179,9 +182,9 @@ export class Mirror {
       for (const [key, sha] of Object.entries(saved || {})) if (!st.shaCache.has(key)) st.shaCache.set(key, sha);
       st.shasRead = true;
     }
+    const began = st.steps;
     const list = (await files.list(false, prefixOf(r))).filter((f) => !hidden(f.path.slice(prefixOf(r).length)));
-    st.local = new Map();
-    st.bySha = new Map();
+    const local = new Map();
     let hashed = 0;
     const keys = new Set();
     // A few at a time, not all at once: reading every file together could stall the browser and the disk.
@@ -194,9 +197,16 @@ export class Mirror {
         st.shaCache.set(key, sha);
         hashed++;
       }
-      st.local.set(f.path, sha);
-      st.bySha.set(sha, f.path);
+      local.set(f.path, sha);
     });
+    // A download or a save may have gone on meanwhile: what it wrote is newer than this look.
+    for (const [path, { n, sha }] of st.seen) {
+      if (n <= began) continue;
+      if (sha == null) local.delete(path);
+      else local.set(path, sha);
+    }
+    st.local = local;
+    st.bySha = new Map([...local].map(([path, sha]) => [sha, path]));
     // The app closed before it noted what it had downloaded: a file that is exactly a version GitHub sent is GitHub's.
     for (const [path, sha] of st.arrived) if (!st.pending.has(path) && st.local.get(path) === sha) st.bases.set(path, sha);
     st.handled.push(...st.arrived.splice(0));
@@ -215,6 +225,46 @@ export class Mirror {
 
   saveShas(r, shas) {
     return idb("meta", "readwrite", (s) => s.put(shas, `shas:${mirrorId(r)}`));
+  }
+
+  /**
+   * Runs the app's steps on one file (look at it, then write or remove it) one after another, so a download and a
+   * save never mix. `fn` must not take another turn on the same file.
+   */
+  turn(r, path, fn) {
+    const { turns } = this.state(r);
+    const run = (turns.get(path) ?? Promise.resolve()).then(fn);
+    const last = run.catch(() => {}).then(() => { if (turns.get(path) === last) turns.delete(path); });
+    turns.set(path, last);
+    return run;
+  }
+
+  /** The sha of a file as it is on the device right now, or null when it isn't there. */
+  async shaHere(files, path) {
+    try {
+      return await blobSha(await files.read(path));
+    } catch (e) {
+      if (e?.status === 404 || e?.name === "NotFoundError") return null;
+      throw e;
+    }
+  }
+
+  /** Whether `st` is still this vault's state: picking another place for the copy starts a new one (reset()). */
+  live(r, st) {
+    return this.repos.get(r.id) === st;
+  }
+
+  /**
+   * The copy has this version of a file now (null: none). A load that began earlier keeps this over its own look.
+   * `up`: GitHub has it from here too, so a list or a version asked for earlier is older.
+   */
+  has(st, path, sha, up = false) {
+    st.seen.set(path, { n: ++st.steps, sha, up });
+    if (sha == null) st.local.delete(path);
+    else {
+      st.local.set(path, sha);
+      st.bySha.set(sha, path);
+    }
   }
 
   /** What the device keeps about a copy between sessions ({ bases, syncedAt, pending }), or null. */
@@ -282,10 +332,13 @@ export class Mirror {
 
   /** GitHub's tree with the copy's changes in it; with no connection, the copy's own tree (`offline: true`). */
   async tree(github, r, ref, { readOnly = false, current = () => true } = {}) {
+    const st = this.state(r);
     const files = await this.files(r);
     if (!files) return github.tree(r, ref);
-    const st = this.state(r);
+    const again = () => this.tree(github, r, ref, { readOnly, current }); // the copy moved to another place meanwhile
+    if (!this.live(r, st)) return again();
     st.github = github;
+    const asked = st.steps;
     let data;
     try {
       data = await github.tree(r, ref);
@@ -300,6 +353,7 @@ export class Mirror {
         offline: true, syncedAt: st.syncedAt, changed: st.changed,
       };
     }
+    if (!this.live(r, st)) return again();
     st.offline = false;
     try {
       await this.load(r, files);
@@ -308,10 +362,18 @@ export class Mirror {
       st.files = null;
       return data;
     }
+    if (!this.live(r, st)) return again();
     const prefix = prefixOf(r);
     const remote = new Map(data.tree
       .filter((e) => e.type === "blob" && e.path.startsWith(prefix) && !hidden(e.path.slice(prefix.length)))
       .map((e) => [e.path, e]));
+    // Saved from here since GitHub was asked: its list may be from before that.
+    const added = [];
+    for (const [path, { n, sha, up }] of st.seen) {
+      if (!up || n <= asked) continue;
+      if (!remote.has(path)) added.push({ path, type: "blob", sha });
+      remote.set(path, { ...remote.get(path), path, type: "blob", sha });
+    }
     const p = plan(remote, st.local, st.bases);
     st.remote = new Map([...remote].map(([path, e]) => [path, e.sha]));
     st.remoteKnown = true;
@@ -319,6 +381,7 @@ export class Mirror {
     st.changed = p.changed;
     if (!readOnly) for (const [path, sha] of p.adopt) st.bases.set(path, sha);
     const tree = data.tree.map((e) => (p.shas.has(e.path) ? { ...e, sha: p.shas.get(e.path) } : e));
+    tree.push(...added.map((e) => ({ ...e, sha: p.shas.get(e.path) })));
     for (const path of p.changed) if (!remote.has(path)) tree.push({ path, type: "blob", sha: p.shas.get(path) });
     // A combined overview must never start downloads, removals or queued uploads at its sources.
     if (!readOnly && current()) st.syncing = this.sync(github, r, files, p, remote).catch(() => {}).then(() => this.flush(r)).catch(() => {});
@@ -330,11 +393,16 @@ export class Mirror {
     const st = this.state(r);
     persist();
     for (const path of p.remove) {
-      if (st.local.get(path) !== st.bases.get(path)) continue;
-      await files.remove(path);
-      st.bases.delete(path);
-      st.local.delete(path);
+      await this.turn(r, path, async () => {
+        if (!this.live(r, st) || st.remote.has(path) || st.pending.has(path)) return; // saved again from here meanwhile
+        const here = await this.shaHere(files, path);
+        if (here != null && here !== st.bases.get(path)) return this.changedHere(r, path);
+        if (here != null) await files.remove(path);
+        st.bases.delete(path);
+        this.has(st, path, null);
+      }).catch(() => {});
     }
+    if (!this.live(r, st)) return;
     if (p.download.length) await this.arriving(r, p.download.map((path) => [path, remote.get(path).sha]));
     const texts = await this.fetchTexts(github, r, p.download.filter((path) => keptAtOnce(remote.get(path))));
     for (const path of p.download) {
@@ -343,8 +411,10 @@ export class Mirror {
       if (!bytes || (await blobSha(bytes)) !== sha) {
         try { bytes = new Uint8Array(await (await github.readBlob(r, sha)).arrayBuffer()); } catch { continue; }
       }
-      await this.keep(r, files, path, sha, bytes, true);
+      if (!this.live(r, st)) return;
+      await this.keep(r, files, path, sha, bytes, { noted: true, st });
     }
+    if (!this.live(r, st)) return;
     for (const path of [...st.bases.keys()]) if (!remote.has(path) && !st.local.has(path)) st.bases.delete(path);
     for (const path of p.download) st.handled.push([path, remote.get(path).sha]);
     st.syncedAt = Date.now();
@@ -355,7 +425,7 @@ export class Mirror {
   async fetchTexts(github, r, paths) {
     const st = this.state(r);
     const out = new Map();
-    for (let i = 0; i < paths.length; i += 100) {
+    for (let i = 0; i < paths.length && this.live(r, st); i += 100) {
       const batch = paths.slice(i, i + 100);
       const fields = batch.map((p, n) => `b${n}: object(oid: "${st.remote.get(p)}") { ... on Blob { text isBinary } }`).join("\n");
       try {
@@ -373,29 +443,42 @@ export class Mirror {
   }
 
   /**
-   * Writes GitHub's version of a file into the copy, unless the file there changed since its base. `noted`: it's on
-   * the arriving list already.
+   * Another tool changed a file since the vault was read: it's marked, and left as it is. What the app last knew of
+   * the file (`local`) stays too, so a save of a note opened before that still sees the difference (written()).
    */
-  async keep(r, files, path, sha, bytes, noted = false) {
+  changedHere(r, path) {
     const st = this.state(r);
-    const prefix = prefixOf(r);
-    if (!path.startsWith(prefix) || hidden(path.slice(prefix.length))) return;
-    const here = st.local.get(path);
-    if (here != null && here !== st.bases.get(path) && here !== sha) return;
-    // Asked for first but not waited for: a wait between the check above and the write could let a save slip in
-    // between, and be overwritten.
-    const note = !noted && st.bases.get(path) !== sha;
-    if (note) this.arriving(r, [[path, sha]]);
-    try {
-      await files.write(path, bytes);
-    } catch {
-      return;
-    } finally {
-      if (note) st.handled.push([path, sha]);
-    }
-    st.bases.set(path, sha);
-    st.local.set(path, sha);
-    st.bySha.set(sha, path);
+    if (st.changed.has(path)) return;
+    st.changed.add(path);
+    this.notify(r);
+  }
+
+  /**
+   * Writes GitHub's version of a file into the copy, unless the file there changed since its base. It looks at the
+   * file itself right before: another tool may have changed it since the vault was read. `noted`: it's on the
+   * arriving list already. `st` and `since`: the vault's state and its `steps` when GitHub was asked for this version.
+   */
+  async keep(r, files, path, sha, bytes, { noted = false, st = this.state(r), since = st.steps } = {}) {
+    if (!this.inVault(r, path)) return;
+    await this.turn(r, path, async () => {
+      if (!this.live(r, st)) return; // these files aren't the copy any more
+      const last = st.seen.get(path);
+      // A save, or a newer look at GitHub, went ahead of this version.
+      if (noted ? st.remote.get(path) !== sha : last?.up && last.n > since) return;
+      const here = await this.shaHere(files, path);
+      if (here != null && here !== st.bases.get(path) && here !== sha) return this.changedHere(r, path);
+      if (here !== sha) {
+        const note = !noted;
+        if (note) this.arriving(r, [[path, sha]]); // asked for before the write, with no need to wait for it
+        try {
+          await files.write(path, bytes);
+        } finally {
+          if (note) st.handled.push([path, sha]);
+        }
+      }
+      st.bases.set(path, sha);
+      this.has(st, path, sha);
+    }).catch(() => {}); // the next sync tries again
   }
 
   /** The copy's text and immutable content hash; its remote upload base is tracked separately. */
@@ -425,9 +508,10 @@ export class Mirror {
         } catch { /* read it from GitHub */ }
       }
     }
+    const since = st.steps;
     try {
       const res = await github.readText(r, path);
-      if (!opts.readOnly) this.keep(r, files, path, res.sha, enc(res.text)).catch(() => {});
+      if (!opts.readOnly) this.keep(r, files, path, res.sha, enc(res.text), { st, since }).catch(() => {});
       return res;
     } catch (e) {
       if (!unreachable(e) || opts.fresh || !st.local.has(path)) throw e;
@@ -443,9 +527,10 @@ export class Mirror {
     if (here) {
       try { return await files.read(here); } catch { /* read it from GitHub */ }
     }
+    const since = st.steps;
     const bytes = new Uint8Array(await (await github.readBlob(r, sha)).arrayBuffer());
     const path = st.remoteBySha.get(sha);
-    if (files && path) this.keep(r, files, path, sha, bytes).catch(() => {});
+    if (files && path) this.keep(r, files, path, sha, bytes, { st, since }).catch(() => {});
     return bytes;
   }
 
@@ -462,22 +547,24 @@ export class Mirror {
     const files = await this.files(r);
     if (!files) return;
     const st = this.state(r);
-    const prefix = prefixOf(r);
-    if (!path.startsWith(prefix) || hidden(path.slice(prefix.length))) return;
+    if (!this.inVault(r, path)) return;
     const bytes = typeof text === "string" ? enc(text) : text;
-    let now = null;
-    try { now = await blobSha(await files.read(path)); } catch { /* not there yet */ }
-    if (now != null && now !== st.local.get(path)) return; // changed on the disk since the app read it
-    try { await files.write(path, bytes); } catch { return; }
-    // The sha of what was saved, as git gives it (GitHub's is the same): if GitHub ends up with something else,
-    // the next sync brings that, since this copy then simply looks behind.
-    const local = await blobSha(bytes);
-    st.bases.set(path, local);
-    st.local.set(path, local);
-    st.bySha.set(local, path);
-    st.remote.set(path, local);
-    st.changed.delete(path);
-    st.pending.delete(path);
+    const done = await this.turn(r, path, async () => {
+      let now;
+      try { now = await this.shaHere(files, path); } catch { return false; } // can't tell what's there: left alone
+      if (now != null && now !== st.local.get(path)) return false; // changed on the disk since the app read it
+      try { await files.write(path, bytes); } catch { return false; }
+      // The sha of what was saved, as git gives it (GitHub's is the same): if GitHub ends up with something else,
+      // the next sync brings that, since this copy then simply looks behind.
+      const local = await blobSha(bytes);
+      st.bases.set(path, local);
+      this.has(st, path, local, true);
+      st.remote.set(path, local);
+      st.changed.delete(path);
+      st.pending.delete(path);
+      return true;
+    });
+    if (!done) return;
     await this.saveBases(r);
     this.notify(r);
   }
@@ -502,15 +589,17 @@ export class Mirror {
   }
 
   async wait(r, files, path, text, base, message, revision = base) {
-    await this.checkLocal(r, files, path, revision);
     const st = this.state(r);
-    const bytes = enc(text);
-    await files.write(path, bytes);
-    const sha = await blobSha(bytes);
+    const sha = await this.turn(r, path, async () => {
+      await this.checkLocal(r, files, path, revision);
+      const bytes = enc(text);
+      await files.write(path, bytes);
+      const written = await blobSha(bytes);
+      this.has(st, path, written);
+      return written;
+    });
     if (!st.revisions.has(path)) st.revisions.set(path, new Map());
     if (!st.revisions.get(path).has(sha)) st.revisions.get(path).set(sha, base ?? null);
-    st.local.set(path, sha);
-    st.bySha.set(sha, path);
     st.changed.add(path);
     const before = st.pending.get(path);
     // Saved again before it went: one commit, with each different message (a claim, then an edit) kept.
@@ -610,7 +699,7 @@ export class Mirror {
         st.pending.delete(path);
         st.bases.set(path, sha);
         st.remote.set(path, sha);
-        st.local.set(path, sha);
+        this.has(st, path, sha, true);
         st.changed.delete(path);
         st.offline = false;
         uploaded++;
@@ -673,10 +762,13 @@ export class Mirror {
     st.changed.delete(path);
     if (files && this.inVault(r, path)) {
       const bytes = enc(text);
-      try { await files.write(path, bytes); } catch { /* the next sync tries again */ }
-      st.bases.set(path, sha);
-      st.local.set(path, await blobSha(bytes));
-      st.remote.set(path, sha);
+      await this.turn(r, path, async () => {
+        try { await files.write(path, bytes); } catch { /* the next sync tries again */ }
+        st.bases.set(path, sha);
+        this.has(st, path, await blobSha(bytes));
+        st.remote.set(path, sha);
+        st.changed.delete(path); // a look at the file before this turn may have marked it
+      });
     }
     await this.saveBases(r);
     this.notify(r);
@@ -717,6 +809,7 @@ export class Mirror {
   /** Keeps the copy in a folder from now on (the browser's copy is dropped); the folder's files are used as they are. */
   async useFolder(r, handle) {
     await keepFolder(mirrorId(r), handle);
+    this.reset(r); // a download into the old place must not write its records again
     await new BrowserFiles(mirrorId(r)).clear().catch(() => {});
     await this.forget(r);
     this.reset(r);
@@ -725,12 +818,14 @@ export class Mirror {
   /** Back to a copy in the browser: the folder and its files stay on the disk, the app forgets it. */
   async useBrowser(r) {
     await forgetFolder(mirrorId(r));
+    this.reset(r);
     await this.forget(r);
     this.reset(r);
   }
 
   /** Drops the browser's copy (it's downloaded again on the next open). */
   async drop(r) {
+    this.reset(r);
     await new BrowserFiles(mirrorId(r)).clear().catch(() => {});
     await this.forget(r);
     this.reset(r);
