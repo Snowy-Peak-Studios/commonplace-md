@@ -59,16 +59,13 @@ async function fakeFolder(page) {
 const diskText = page => page.evaluate(() => new TextDecoder().decode(window.fixtureDisk.get("Note.md")));
 const setDisk = (page, text) => page.evaluate(text => { window.fixtureDisk.set("Note.md", new TextEncoder().encode(text)); }, text);
 async function fixture({ draft = null, baseAvailable = true, initialText = initial, draftRemote = theirs } = {}) {
-  const context = await browser.createBrowserContext(), page = await context.newPage();
-  await page.setBypassServiceWorker(true);
+  const context = await browser.createBrowserContext();
   const docs = { ".commonplace.json": "{}", "Note.md": initialText, "Other.md": "# Other\n" };
   const blobs = new Map([[hash(initialText), initialText]]), writes = [], errors = [];
   let writeHook = null, offline = false;
   const setRemote = text => { docs["Note.md"] = text; blobs.set(hash(text), text); };
   if (draft) setRemote(draftRemote);
-  page.on("pageerror", e => errors.push(e.message));
-  await page.setRequestInterception(true);
-  page.on("request", async r => {
+  const answer = async r => {
     try {
       const u = new URL(r.url());
       if (u.origin === new URL(BASE).origin || ["data:", "blob:"].includes(u.protocol)) return r.continue();
@@ -79,8 +76,9 @@ async function fixture({ draft = null, baseAvailable = true, initialText = initi
         const body = JSON.parse(r.postData()), text = Buffer.from(body.content, "base64").toString("utf8");
         writes.push({ body, text });
         if ((await writeHook?.(writes.at(-1), writes.length))?.abort) return r.abort("internetdisconnected");
-        if (body.sha !== hash(docs["Note.md"])) return r.respond(json({ message: "Changed since opened" }, 409));
-        setRemote(text);
+        const path = decodeURIComponent(u.pathname.split("/contents/")[1]);
+        if (body.sha !== hash(docs[path])) return r.respond(json({ message: "Changed since opened" }, 409));
+        if (path === "Note.md") setRemote(text); else docs[path] = text;
         return r.respond(json({ content: { sha: hash(text) }, commit: { sha: "saved" + writes.length, parents: [] } }));
       }
       const body = r.postData() ? JSON.parse(r.postData()) : {};
@@ -108,7 +106,17 @@ async function fixture({ draft = null, baseAvailable = true, initialText = initi
       }
       return r.respond(json({}, 404));
     } catch (e) { errors.push(e.message); if (!r.isInterceptResolutionHandled()) await r.abort(); }
-  });
+  };
+  /** One more tab of the same browser, with the same GitHub. */
+  const tab = async () => {
+    const page = await context.newPage();
+    await page.setBypassServiceWorker(true);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.setRequestInterception(true);
+    page.on("request", answer);
+    return page;
+  };
+  const page = await tab();
   await page.goto(BASE, { waitUntil: "networkidle0" });
   await page.evaluate(({ draft, originalSha }) => {
     localStorage.clear();
@@ -129,7 +137,8 @@ async function fixture({ draft = null, baseAvailable = true, initialText = initi
       button.click();
     }, label);
   };
-  const edit = async text => {
+  const edit = async (text, at = page) => {
+    const page = at;
     await page.evaluate(() => document.querySelectorAll("#mode button")[1].click());
     await page.waitForSelector(".cm-content[contenteditable=true]");
     await page.click(".cm-content[contenteditable=true]");
@@ -142,7 +151,7 @@ async function fixture({ draft = null, baseAvailable = true, initialText = initi
     await page.waitForSelector("dialog[open] .cm-mergeView");
   };
   const combine = async () => { await button("Combine"); await page.waitForSelector(".combine-modal[open]"); };
-  return { page, context, docs, writes, errors, setRemote, button, edit, conflict, combine, setWriteHook: hook => { writeHook = hook; }, setOffline: value => { offline = value; } };
+  return { page, tab, context, docs, writes, errors, setRemote, button, edit, conflict, combine, setWriteHook: hook => { writeHook = hook; }, setOffline: value => { offline = value; } };
 }
 const clash = initial.replace("First line", "Their first line").replace("Last line", "Their last line");
 const saved = page => page.waitForFunction(() => document.querySelector("#save-btn .label")?.textContent === "Saved");
@@ -439,4 +448,37 @@ try {
     assert.equal(await f.page.$("dialog[open]"), null, name); assert.deepEqual(f.errors, []); await f.context.close();
   }
   console.log("PASS a note saved offline and then again online keeps both edits, also after the app was reopened or GitHub changed");
+
+  // Two tabs on one vault, both with no connection: each one's save stays in the queue, whichever tab writes last.
+  f = await fixture();
+  const other = await f.tab();
+  await other.goto(BASE + "#/conflicts/Other.md", { waitUntil: "networkidle0" });
+  await other.waitForFunction(() => document.querySelector(".doc .note-body")?.textContent.includes("Other"));
+  f.setOffline(true);
+  const onDevice = page => page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("Saved on this device"));
+  for (const [page, text] of [[f.page, mine], [other, "# Other\n\nFrom the second tab\n"]]) {
+    await page.bringToFront(); await f.edit(text, page); await page.click("#save-btn"); await onDevice(page);
+  }
+  const queue = page => page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open("commonplace");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const get = open.result.transaction("meta").objectStore("meta").get("bases:mirror:conflicts");
+      get.onsuccess = () => { open.result.close(); resolve(Object.keys(get.result.pending).sort()); };
+      get.onerror = () => reject(get.error);
+    };
+  }));
+  assert.deepEqual(await queue(other), ["Note.md", "Other.md"], "both saves wait");
+  assert.equal(f.writes.length, 0);
+  // Both tabs are closed; the app opened later uploads both.
+  const last = await f.tab();
+  await f.page.close(); await other.close();
+  f.setOffline(false);
+  await last.goto(BASE + "#/conflicts/Note.md", { waitUntil: "networkidle0" });
+  for (let i = 0; i < 50 && (await queue(last)).length; i++) await new Promise(done => setTimeout(done, 100));
+  assert.deepEqual(await queue(last), [], "nothing waits any more");
+  assert.equal(f.docs["Note.md"], mine); assert.equal(f.docs["Other.md"], "# Other\n\nFrom the second tab\n");
+  assert.equal(f.writes.length, 2); assert.equal(await last.$("dialog[open]"), null);
+  assert.deepEqual(f.errors, []); await f.context.close();
+  console.log("PASS notes saved offline in two tabs both wait, and both reach GitHub once it's back");
 } finally { await browser.close(); }

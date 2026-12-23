@@ -104,6 +104,55 @@ function persist() {
 }
 
 /** Leaving a copy would lose these saves ([{ path, sha }]), and the person hasn't agreed to that. */
+const alike = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Brings what another tab kept (`stored`) into `mine`, one path at a time, by what both had before (`was`): the side
+ * that changed counts, and `both(mine, stored, was)` picks when both did (undefined: nothing). Returns the paths taken
+ * from the other tab.
+ */
+export function mergeKept(mine, stored, was, both) {
+  const taken = [];
+  for (const path of new Set([...mine.keys(), ...stored.keys()])) {
+    const m = mine.get(path), s = stored.get(path), w = was.get(path);
+    if (alike(s, w) || alike(m, s)) continue;
+    const next = alike(m, w) ? s : both(m, s, w);
+    if (next === m) continue;
+    if (next === undefined) mine.delete(path);
+    else mine.set(path, next);
+    taken.push(path);
+  }
+  return taken;
+}
+
+/** For a note whose waiting save changed in two tabs: a newer text always stays in the queue. */
+export function mergeWaiting(mine, stored, was) {
+  if (!mine) return stored.sha === was?.sha ? undefined : stored; // uploaded here; there it may be saved again
+  if (!stored) return mine.sha === was?.sha ? undefined : mine;
+  const newer = mine.sha === stored.sha ? mine : mine.sha === was?.sha ? stored : stored.sha === was?.sha ? mine
+    : (stored.saved ?? 0) > (mine.saved ?? 0) ? stored : mine;
+  const older = newer === mine ? stored : mine;
+  // What either tab may have sent without an answer is ours, so it's no conflict when GitHub has it.
+  const sent = [...new Set([...older.sent ?? [], ...newer.sent ?? []].filter((x) => x !== newer.sha))];
+  if (newer.sent?.includes(newer.sha) || older.sent?.includes(newer.sha)) sent.push(newer.sha);
+  if (sent.length) newer.sent = sent;
+  newer.at = Math.min(newer.at, older.at);
+  return newer;
+}
+
+/** Whether a copy's place is still there: a drive that's away, or a folder moved for a while, has none of its files. */
+async function stillThere(r, files) {
+  try {
+    if (files instanceof FolderFiles) {
+      for await (const _ of files.handle.keys()) break;
+      return true;
+    }
+    return (await files.list(false, prefixOf(r))).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export class UnsentError extends Error {
   /** `folder`: the name of the folder the copy is in, "" for the browser. */
   constructor(saves, folder = "") {
@@ -150,8 +199,9 @@ export class Mirror {
         syncing: null,
         github: null, // the GitHub client last used, to upload with later
         remoteKnown: false, // `remote` comes from GitHub's tree this session
-        pending: new Map(), // path -> { base, sha, at, message, state: "" | "conflict" | "gone", error, sent, to }: saves waiting to upload (`sha`: the text saved; `to`: the repo it was saved for; `sent`: shas GitHub may have got although no answer came)
+        pending: new Map(), // path -> { base, sha, at, message, state: "" | "conflict" | "gone", error, sent, saved, to }: saves waiting to upload (`sha`: the text saved; `saved`: when, last; `to`: the repo it was saved for; `sent`: shas GitHub may have got although no answer came)
         flushing: null,
+        kept: { bases: new Map(), pending: new Map() }, // as the device's record was last seen, to tell another tab's changes
         late: new Map(), // path -> { sha, opened }: a save the person was told failed, whose write had begun
       });
     }
@@ -195,9 +245,10 @@ export class Mirror {
         st.syncedAt = meta?.syncedAt ?? null;
         st.pending = new Map(Object.entries(meta?.pending || {}));
         for (const p of st.pending.values()) p.to ??= goesTo(r); // kept by an older version, which didn't say
+        this.seenRecord(st, meta);
         st.arrived = Object.entries(arriving || {}).flatMap(([path, shas]) => shas.map((sha) => [path, sha]));
       }
-    }
+    } else await this.catchUp(r);
     // The shas worked out in earlier sessions, kept on the device by "path|mtime|size": only a file that changed (or
     // is new) is read and hashed again, so opening a big vault doesn't read every file each time.
     if (!st.shasRead) {
@@ -305,8 +356,50 @@ export class Mirror {
     return idb("meta", "readonly", (s) => s.get(`bases:${mirrorId(r)}`));
   }
 
-  writeRecord(r, record) {
-    return idb("meta", "readwrite", (s) => s.put(record, `bases:${mirrorId(r)}`));
+  /** Changes the record in one step (`change` gets it, and returns the new one), so two tabs don't undo each other's. */
+  changeRecord(r, change) {
+    const key = `bases:${mirrorId(r)}`;
+    return idb("meta", "readwrite", (s) => {
+      const both = {}, get = s.get(key);
+      const failed = (error) => { both.error = error; both.onerror(); };
+      get.onerror = () => failed(get.error);
+      get.onsuccess = () => {
+        try {
+          const put = s.put(change(get.result), key);
+          put.onsuccess = () => both.onsuccess();
+          put.onerror = () => failed(put.error);
+        } catch (e) { failed(e); }
+      };
+      return both;
+    });
+  }
+
+  /** Remembers the record as it is on the device now. */
+  seenRecord(st, record) {
+    const { bases, pending } = structuredClone({ bases: record?.bases ?? {}, pending: record?.pending ?? {} });
+    st.kept = { bases: new Map(Object.entries(bases)), pending: new Map(Object.entries(pending)) };
+  }
+
+  /** Takes in what another tab on this vault changed in the record since it was last seen: its saves, and its uploads. */
+  mergeRecord(r, st, record) {
+    const stored = { bases: new Map(Object.entries(record?.bases ?? {})), pending: new Map(Object.entries(record?.pending ?? {})) };
+    mergeKept(st.bases, stored.bases, st.kept.bases, (mine) => mine);
+    for (const path of mergeKept(st.pending, stored.pending, st.kept.pending, mergeWaiting)) {
+      if (st.pending.has(path)) {
+        st.pending.get(path).to ??= goesTo(r);
+        st.changed.add(path);
+      } else st.changed.delete(path);
+    }
+    if (record?.syncedAt > (st.syncedAt ?? 0)) st.syncedAt = record.syncedAt;
+    this.seenRecord(st, record);
+  }
+
+  /** Reads what other tabs kept meanwhile; when it can't be read, this tab goes on with what it knows. */
+  async catchUp(r) {
+    const st = this.state(r);
+    let record;
+    try { record = await this.readRecord(r); } catch { return; }
+    if (this.live(r, st)) this.mergeRecord(r, st, record);
   }
 
   async saveBases(r) {
@@ -314,9 +407,13 @@ export class Mirror {
     const handled = st.handled;
     st.handled = [];
     try {
-      await this.writeRecord(r, {
-        bases: Object.fromEntries(st.bases), syncedAt: st.syncedAt, pending: Object.fromEntries(st.pending),
+      let next;
+      await this.changeRecord(r, (record) => {
+        this.mergeRecord(r, st, record);
+        next = structuredClone({ bases: Object.fromEntries(st.bases), syncedAt: st.syncedAt, pending: Object.fromEntries(st.pending) });
+        return next;
       });
+      this.seenRecord(st, next);
     } catch {
       st.handled.push(...handled);
       return;
@@ -704,7 +801,7 @@ export class Mirror {
       // Saved again before it went: one commit, with each different message (a claim, then an edit) kept.
       const said = before && !before.message.split("; ").includes(message) ? `${before.message}; ${message}` : before?.message ?? message;
       // Every save waits because an upload got no answer, and GitHub may have it all the same.
-      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "", to: goesTo(r), sent: [...(before?.sent ?? []).filter((x) => x !== sha), sha] });
+      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "", to: goesTo(r), saved: Date.now(), sent: [...(before?.sent ?? []).filter((x) => x !== sha), sha] });
       return sha;
     });
     const sha = await this.inTime(step, null);
@@ -745,22 +842,24 @@ export class Mirror {
   }
 
   /**
-   * Uploads a text. When GitHub refuses it because the note changed there, but what it has is a save of ours it got
-   * without the answer reaching us (`sent`), that's no conflict: it is the version this text goes on. `still`: whether
-   * this text is still the one to upload, asked again before the second try.
+   * Uploads a text. When GitHub refuses it because the note changed there, it's no conflict if what GitHub has is this
+   * same text, or the version this text goes on: the one it's based on (two uploads at the same moment), or a save of
+   * ours it got without the answer reaching us (`sent`). `still`: whether this text is still the one to upload, asked
+   * again before the second try.
    */
   async send(github, r, path, text, base, message, sent = [], still = () => true) {
     try {
       return await github.writeText(r, path, text, base, message);
     } catch (e) {
-      const sha = await this.sentThere(github, r, path, sent, e);
-      if (sha === base || !still()) throw e;
-      if (sha === await blobSha(text)) return { sha, commit: null, parent: null };
+      const own = await blobSha(text);
+      const sha = await this.sentThere(github, r, path, [...sent, own, base], e);
+      if (!still()) throw e;
+      if (sha === own) return { sha, commit: null, parent: null };
       return github.writeText(r, path, text, sha, message);
     }
   }
 
-  /** Which of our saves without an answer (`sent`) GitHub has now, after it refused with `e`; throws `e` when none. */
+  /** Which of the versions `sent` GitHub has now, after it refused with `e`; throws `e` when none. */
   async sentThere(github, r, path, sent, e) {
     if (!e.isConflict || !sent.length) throw e;
     const { sha } = await github.readText(r, path).catch((late) => { throw unreachable(late) ? late : e; });
@@ -852,9 +951,13 @@ export class Mirror {
       let uploaded = 0;
       if (!files || !github) return { uploaded, waiting: st.pending.size };
       if (!st.bases) await this.load(r, files);
+      else await this.catchUp(r); // another tab may have saved, or uploaded, meanwhile
       // Never to another repo than the one it was saved for, unless the person uploads it there (upload()).
       const elsewhere = (p) => heldFor(r, p);
       for (const p of st.pending.values()) if (elsewhere(p)) p.error = heldText(r, p);
+      // A conflict that is none any more: GitHub has this same text by now, or the version it's based on again.
+      const solved = (path, p) => p.sha && st.remoteKnown && [p.sha, p.base].includes(st.remote.get(path) ?? null);
+      for (const [path, p] of st.pending) if (p.state && solved(path, p)) p.state = "";
       const list = [...st.pending].filter(([, p]) => !p.state && !elsewhere(p)).sort((a, b) => a[1].at - b[1].at).map(([path]) => path);
       // What the person chose to upload is the file as it is now, whatever another tool writes before it goes.
       for (const path of list) {
@@ -880,7 +983,8 @@ export class Mirror {
           bytes = await this.inTime(files.read(path), null);
           if (!bytes) throw new Error("the disk doesn't answer");
         } catch (e) {
-          if (e?.status === 404 || e?.name === "NotFoundError") st.pending.delete(path); // gone from the copy
+          const gone = e?.status === 404 || e?.name === "NotFoundError";
+          if (gone && await this.inTime(stillThere(r, files), false)) st.pending.delete(path); // removed from the copy
           else p.error = "Its file can't be read on this device right now.";
           continue;
         }
@@ -1088,7 +1192,7 @@ export class Mirror {
   /**
    * What GitHub doesn't have yet and leaving the copy would lose: { saves: [{ path, sha }], folder }. The browser's
    * files are deleted, so each is compared with the versions known to be GitHub's: the list of what waits can miss one
-   * (two tabs that save offline write over each other's list). A folder keeps its files: there it's the saves that wait.
+   * (the app closed before it was written). A folder keeps its files: there it's the saves that wait.
    */
   async unsent(r) {
     const st = this.state(r), folder = await folderOf(mirrorId(r));
