@@ -96,6 +96,14 @@ function persist() {
   try { navigator.storage?.persist?.().catch(() => {}); } catch { /* not offered */ }
 }
 
+/** Leaving a copy would lose these saves (`paths`), and the person hasn't agreed to that. */
+export class UnsentError extends Error {
+  constructor(paths) {
+    super("Some notes in this copy aren't on GitHub yet.");
+    this.paths = paths;
+  }
+}
+
 export class Mirror {
   constructor() {
     this.repos = new Map(); // repo id -> state, below
@@ -977,8 +985,28 @@ export class Mirror {
     for (const key of ["bases", "arriving"]) await idb("meta", "readwrite", (s) => s.delete(`${key}:${mirrorId(r)}`)).catch(() => {});
   }
 
-  /** Keeps the copy in a folder from now on (the browser's copy is dropped); the folder's files are used as they are. */
-  async useFolder(r, handle) {
+  /**
+   * What GitHub doesn't have yet and leaving the copy would lose, as full paths: the saves that wait, and in the
+   * browser also files changed there (a folder keeps its files). The kept list is read too: this session may not have
+   * opened the vault, another tab may have saved, and a folder that waits for an OK can't be looked into.
+   */
+  async unsent(r) {
+    const kept = await this.readRecord(r), folder = await folderOf(mirrorId(r)), st = this.state(r);
+    return [...new Set([...Object.keys(kept?.pending || {}), ...st.pending.keys(), ...(folder ? [] : st.changed)])].sort();
+  }
+
+  /** Throws an UnsentError when leaving the copy would lose a save that isn't in `agreed`. */
+  async mayLeave(r, agreed) {
+    const paths = await this.unsent(r);
+    if (paths.some((p) => !agreed.includes(p))) throw new UnsentError(paths);
+  }
+
+  /**
+   * Keeps the copy in a folder from now on (the browser's copy is dropped); the folder's files are used as they are.
+   * This, `useBrowser` and `drop` refuse while saves wait, except those the person agreed to lose (`agreed`, paths).
+   */
+  async useFolder(r, handle, agreed = []) {
+    await this.mayLeave(r, agreed);
     await keepFolder(mirrorId(r), handle);
     this.reset(r); // a download into the old place must not write its records again
     await new BrowserFiles(mirrorId(r)).clear().catch(() => {});
@@ -987,7 +1015,8 @@ export class Mirror {
   }
 
   /** Back to a copy in the browser: the folder and its files stay on the disk, the app forgets it. */
-  async useBrowser(r) {
+  async useBrowser(r, agreed = []) {
+    await this.mayLeave(r, agreed);
     await forgetFolder(mirrorId(r));
     this.reset(r);
     await this.forget(r);
@@ -995,7 +1024,8 @@ export class Mirror {
   }
 
   /** Drops the browser's copy (it's downloaded again on the next open). */
-  async drop(r) {
+  async drop(r, agreed = []) {
+    await this.mayLeave(r, agreed);
     this.reset(r);
     await new BrowserFiles(mirrorId(r)).clear().catch(() => {});
     await this.forget(r);

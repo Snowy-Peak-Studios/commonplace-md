@@ -60,4 +60,4 @@ When someone saves from another device, a quiet banner says there are newer note
 
 - If the note changed on GitHub meanwhile, the line above it says so: **Compare** shows both versions, as above.
 - If it was deleted or moved on GitHub, **Save it as a new note** puts it back.
-- Until it's uploaded it's only on this device: **Settings › This device** lists what waits.
+- Until it's uploaded it's only on this device: **Settings › This device** lists what waits. Dropping the vault's copy, or moving it, names those notes and asks first.

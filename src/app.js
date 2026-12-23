@@ -3,7 +3,7 @@
 import { DOMPurify, yamlLoad } from "../vendor/vendor.js";
 import { GitHub, newTokenUrl, blobSha } from "./github.js";
 import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, hasWorkLoop, withoutWorkLoop, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
-import { Mirror, unreachable } from "./mirror.js";
+import { Mirror, UnsentError, unreachable } from "./mirror.js";
 import { mergeLines, mergeNotes } from "./merge.js";
 import {
   LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
@@ -6337,6 +6337,42 @@ function renderLocalNote() {
 
 const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
+/**
+ * Drops or moves a repo's copy (`leave`, given the paths the person agreed to lose). When saves in it aren't on GitHub
+ * yet, it names them and asks first; `folder` is where the copy is now, "" for the browser. Resolves to whether it's done.
+ */
+async function leaveCopy(r, { title, ok, folder = "" }, leave) {
+  const SHOWN = 6;
+  for (let agreed = []; ;) {
+    try {
+      await leave(agreed);
+      return true;
+    } catch (e) {
+      if (!(e instanceof UnsentError)) { toast(e.message, "error"); return false; }
+      const n = e.paths.length, one = n === 1;
+      const sure = await modal({
+        title,
+        text: `${one ? "1 note is" : `${n} notes are`} saved only on this device, not on GitHub yet. ` + (folder
+          ? `${one ? "Its file stays" : "Their files stay"} in ${folder}, but the app will no longer upload ${one ? "it" : "them"}.`
+          : `If you go on, ${one ? "that save is" : "those saves are"} deleted and can't be brought back.`),
+        body: [
+          h("ul", {}, e.paths.slice(0, SHOWN).map((p) => h("li", {}, shownName(inRepo(r, p)))), n > SHOWN ? h("li", {}, `and ${n - SHOWN} more`) : null),
+          h("p", {}, `To keep ${one ? "it" : "them"}, press Cancel and upload first: Settings › This device lists what waits.`),
+        ],
+        buttons: [{ label: "Cancel", value: false }, { label: ok, kind: "danger", value: true }],
+      });
+      if (!sure) return false;
+      agreed = e.paths;
+    }
+  }
+}
+
+/** A repo's full path as the vault shows it: without the repo's own folder. */
+function inRepo(r, path) {
+  const folder = (r.folder || "").replace(/\/+$/, "");
+  return folder && path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : path;
+}
+
 /** A GitHub repo's copy on this device, on its card in Settings: where it's kept, and a folder instead of the browser. */
 function copyField(r) {
   const text = h("small", {}, "…");
@@ -6346,6 +6382,13 @@ function copyField(r) {
     if (app.repo?.id === r.id && !readingVault()) app.repo = null;
     refreshSettings();
   };
+  const toFolder = async (folder = "") => {
+    const handle = await pickCopyFolder(r);
+    if (!handle || !(await leaveCopy(r, { title: `Move the copy to ${handle.name}?`, ok: folder ? "Move it anyway" : "Move it and lose them", folder },
+      (agreed) => mirror.useFolder(r, handle, agreed)))) return;
+    toast(`The copy is kept in ${handle.name} now.`, "ok");
+    changed();
+  };
   (async () => {
     const { folder, clone } = await mirror.place(r);
     if (folder) {
@@ -6353,12 +6396,9 @@ function copyField(r) {
         clone ? h("span", {}, " It's a git clone: pull with ", h("code", {}, "git pull --rebase --autostash"),
           ", since the app's commits reach it as changed files until it pulls (a plain git pull can stop).") : null);
       fill(actions,
-        canPickFolder() ? h("button", { class: "btn small", type: "button", onclick: async () => {
-          const handle = await pickCopyFolder(r);
-          if (handle) { await mirror.useFolder(r, handle); toast(`The copy is kept in ${handle.name} now.`, "ok"); changed(); }
-        } }, icon("folder"), "Pick another folder") : null,
+        canPickFolder() ? h("button", { class: "btn small", type: "button", onclick: () => toFolder(folder) }, icon("folder"), "Pick another folder") : null,
         h("button", { class: "btn small", type: "button", onclick: async () => {
-          await mirror.useBrowser(r);
+          if (!(await leaveCopy(r, { title: "Keep the copy in this browser?", ok: "Move it anyway", folder }, (agreed) => mirror.useBrowser(r, agreed)))) return;
           toast(`The copy is kept in this browser now. ${folder} and its files stay on the disk.`, "ok", 6000);
           changed();
         } }, icon("device"), "Keep it in this browser instead"));
@@ -6366,10 +6406,7 @@ function copyField(r) {
       fill(text, "Kept in this browser, so the vault opens with no connection. ",
         canPickFolder() ? "It can be a folder on the disk instead, like the repo's clone: other tools and agents then read the same files, and each commit updates them."
           : isBrave() ? noFolderText("it stays in this browser. Once it's on, it can be a folder on the disk instead, like the repo's clone.") : null);
-      fill(actions, canPickFolder() ? h("button", { class: "btn small", type: "button", onclick: async () => {
-        const handle = await pickCopyFolder(r);
-        if (handle) { await mirror.useFolder(r, handle); toast(`The copy is kept in ${handle.name} now.`, "ok"); changed(); }
-      } }, icon("folder"), "Keep it in a folder") : null);
+      fill(actions, canPickFolder() ? h("button", { class: "btn small", type: "button", onclick: () => toFolder() }, icon("folder"), "Keep it in a folder") : null);
     }
   })();
   return h("div", { class: "field full copy-field" }, h("span", {}, "Copy on this device"), text, actions);
@@ -6974,7 +7011,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       fill(li, icon("device"), h("span", {}, h("b", {}, r.label), folder ? ` · in the folder ${folder}`
         : size?.files ? ` · in this browser, ${size.files} files, ${formatSize(size.bytes)}` : " · in this browser, nothing kept yet"),
       !folder && size?.files ? h("button", { class: "btn small", type: "button", title: "It's downloaded again the next time the vault opens", onclick: async () => {
-        await mirror.drop(r);
+        if (!(await leaveCopy(r, { title: `Drop the copy of ${r.label}?`, ok: "Drop it and lose them" }, (agreed) => mirror.drop(r, agreed)))) return;
         forgetTrees([r.id]);
         toast(`${r.label}'s copy is dropped from this browser.`, "ok");
         refreshSettings();
@@ -6989,7 +7026,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
   for (const r of copyRepos) {
     mirror.waitingList(r).then((items) => {
       for (const w of items) {
-        const rel = r.folder && w.path.startsWith(`${r.folder.replace(/\/+$/, "")}/`) ? w.path.slice(r.folder.replace(/\/+$/, "").length + 1) : w.path;
+        const rel = inRepo(r, w.path);
         waitingList.append(h("li", {}, icon(w.state === "waiting" || w.state === "changed" ? "upload" : "warning"),
           h("span", {}, h("a", { href: hrefFor(r, rel) }, `${r.label}: ${shownName(rel)}`), ` · ${WAIT_TEXT[w.state]}${w.error ? ` (${w.error})` : ""}`),
           w.state === "waiting" || w.state === "changed" ? h("button", { class: "btn small", type: "button", onclick: async (e) => {
@@ -7007,7 +7044,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     overviewSettings(),
     waitingBox,
     copyRepos.length ? h("div", { class: "field" }, h("span", {}, "Copies of the vaults"),
-      h("small", { class: "hint" }, "Each vault on GitHub is kept on this device too, so it opens with no connection. GitHub keeps the main copy: dropping one here loses nothing."),
+      h("small", { class: "hint" }, "Each vault on GitHub is kept on this device too, so it opens with no connection. GitHub keeps the main copy, so dropping one here loses nothing that is on GitHub; the app asks first when a save still waits to upload."),
       copies) : null,
     h("div", { class: "field" },
       h("span", {}, "App version"),

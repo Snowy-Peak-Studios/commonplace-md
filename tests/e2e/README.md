@@ -123,7 +123,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Calendar and the copy on this device
 
-`node calendar.mjs <screenshots-folder>` and `node device-copy.mjs <screenshots-folder>` use fictional vaults with every GitHub request answered in the script. The first checks the calendar block; the second closes the app part of the way through a download and checks what the next start shows. No real repository is changed.
+`node calendar.mjs <screenshots-folder>` and `node device-copy.mjs <screenshots-folder>` use fictional vaults with every GitHub request answered in the script. The first checks the calendar block; the second closes the app part of the way through a download and checks what the next start shows, and that dropping or moving a copy asks first while a save waits. No real repository is changed.
 
 ## Combining save conflicts
 

@@ -122,5 +122,84 @@ try {
   await later.waitForFunction(() => /Edited here/.test(document.querySelector(".preview")?.innerText ?? ""), { timeout: 15000 });
   assert(await marks(later) > 0, "a real change here is marked Not on GitHub");
   console.log("PASS a note changed on this device is still marked and never overwritten");
+
+  // A save made offline waits in the copy: dropping or moving the copy names it and asks first.
+  online = false;
+  const pending = () => later.evaluate(async () => {
+    const { idb } = await import("./src/local.js");
+    return Object.keys((await idb("meta", "readonly", (s) => s.get("bases:mirror:copy")))?.pending ?? {});
+  });
+  await later.goto(BASE + "#/copy/Bread.md");
+  await later.waitForFunction(() => /Version 3/.test(document.querySelector(".preview")?.innerText ?? "") && document.querySelector("#mode button")?.offsetParent);
+  await later.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Edit").click());
+  await later.waitForSelector(".editor-pane .cm-content");
+  await later.click(".editor-pane .cm-content");
+  await later.keyboard.type("Offline words. ");
+  await later.waitForFunction(() => !document.querySelector("#save-btn").disabled);
+  await later.click("#save-btn");
+  await later.waitForFunction(() => /Waiting to upload/.test(document.querySelector("#title").textContent));
+  assert.deepEqual(await pending(), ["Bread.md"]);
+
+  // A folder of the browser's own private file system stands in for the one the person picks.
+  // For every load: changing touch reloads the page.
+  await later.evaluateOnNewDocument(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true }); });
+  /** Opens Settings and presses the button with this text, by a key or a tap. */
+  const press = async (text, tap = false) => {
+    await later.evaluate(() => { location.hash = "#/"; });
+    await later.evaluate(() => { location.hash = "#/settings"; });
+    const button = await later.waitForFunction((text) => {
+      const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim() === text);
+      for (let up = b?.parentElement; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true;
+      return b;
+    }, {}, text);
+    const tab = await later.evaluate((b) => { // the tab of Settings that holds it
+      const tabs = [...document.querySelectorAll(".settings-tab")];
+      for (const t of tabs) { if (b.offsetParent) break; t.click(); }
+      return !!b.offsetParent;
+    }, button);
+    assert(tab, `${text} can be reached`);
+    await button.evaluate((b) => b.scrollIntoView({ block: "center", behavior: "instant" }));
+    if (tap) await button.tap(); else { await button.focus(); await later.keyboard.press("Enter"); }
+  };
+  const asked = async () => {
+    await later.waitForSelector("dialog[open]");
+    await later.$eval("dialog[open]", (d) => Promise.allSettled(d.getAnimations({ subtree: true }).map((a) => a.finished)));
+    return later.$eval("dialog[open]", (d) => ({ text: d.innerText, focus: document.activeElement.textContent.trim(), fits: d.getBoundingClientRect().left >= 0 && d.getBoundingClientRect().right <= innerWidth }));
+  };
+  const gone = () => later.waitForFunction(() => !document.querySelector("dialog[open]"));
+  for (const [view, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]]) {
+    await later.setViewport({ width, height, hasTouch: true });
+    for (const theme of ["light", "dark"]) {
+      await later.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
+      await press("Drop the copy", view === "phone");
+      const q = await asked();
+      assert.match(q.text, /Bread/); assert.match(q.text, /Eggs/); assert.match(q.text, /can't be brought back/);
+      assert.equal(q.focus, "Cancel"); assert(q.fits, `the question fits a ${view}`);
+      await later.screenshot({ path: `${OUT}/device-copy-drop-${view}-${theme}.png` });
+      if (view === "phone") await (await later.$("dialog[open] .modal-foot .btn")).tap(); else await later.keyboard.press("Escape");
+      await gone();
+      assert.match((await kept(later))["Bread.md"], /Offline words/);
+      assert.deepEqual(await pending(), ["Bread.md"]);
+    }
+  }
+  await later.setViewport({ width: 1280, height: 800, hasTouch: true });
+  await press("Keep it in a folder");
+  assert.match((await asked()).text, /Move the copy to Picked[^]*Bread/);
+  await later.keyboard.press("Enter"); // Cancel has the focus
+  await gone();
+  assert.match((await kept(later))["Bread.md"], /Offline words/);
+  assert.deepEqual(await pending(), ["Bread.md"]);
+  console.log("PASS dropping or moving a copy names the save that waits; Cancel keeps it");
+
+  await press("Drop the copy");
+  await asked();
+  await later.evaluate(() => document.querySelector("dialog[open] .btn.danger").click());
+  await later.waitForFunction(() => /nothing kept yet/.test(document.querySelector("main").textContent));
+  assert.deepEqual(await kept(later), {}); assert.deepEqual(await pending(), []);
+  // With nothing waiting there's no question.
+  await press("Keep it in a folder");
+  await later.waitForFunction(() => /Kept in the folder Picked/.test(document.querySelector("main").textContent));
+  assert.equal(await later.$("dialog[open]"), null);
+  console.log("PASS once agreed the copy is dropped, and with nothing waiting nothing is asked");
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
 } finally { await browser.close(); }

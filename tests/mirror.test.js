@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blobSha, GitHubError } from "../src/github.js";
-import { plan, keptAtOnce, unreachable, Mirror, eachAtMost, keptShas, changedList, HASH_AT_ONCE } from "../src/mirror.js";
+import { plan, keptAtOnce, unreachable, Mirror, UnsentError, eachAtMost, keptShas, changedList, HASH_AT_ONCE } from "../src/mirror.js";
 
 const enc = (s) => new TextEncoder().encode(s);
 const dec = (b) => new TextDecoder().decode(b);
@@ -1188,4 +1188,30 @@ test("a new file in an offline batch doesn't replace one that's there", async ()
   gh.commitFiles = async () => { throw new GitHubError(0, "offline"); };
   await assert.rejects(m.commitFiles(gh, repo, [{ path: HOME, text: "new\n", sha: null }], "Start"), (e) => e.status === 409 && e.onDevice && e.paths.join() === HOME);
   assert.equal(textOf(mem), "home\n");
+});
+
+test("a copy with saves that wait isn't dropped or moved until the person agrees to lose exactly those", async () => {
+  const m = mirrorWith(memoryFiles());
+  let kept = { pending: { "Wiki/From another tab.md": { base: null, at: 1 } } };
+  m.readRecord = async () => kept;
+  m.state(repo).pending.set("Wiki/A.md", { base: null, at: 2 });
+  m.state(repo).changed.add("Wiki/Changed.md");
+  const all = ["Wiki/A.md", "Wiki/Changed.md", "Wiki/From another tab.md"];
+  const refused = (e) => e instanceof UnsentError && assert.deepEqual(e.paths, all) === undefined;
+  await assert.rejects(m.drop(repo), refused);
+  await assert.rejects(m.useBrowser(repo), refused);
+  await assert.rejects(m.useFolder(repo, { name: "clone" }), refused);
+  await assert.rejects(m.drop(repo, ["Wiki/A.md"]), refused, "a save that came after the question is asked about too");
+  assert.equal(m.state(repo).pending.size, 1, "a refusal changes nothing");
+  await m.drop(repo, all);
+  assert.equal(m.state(repo).pending.size, 0);
+  // Nothing opened in this session: the kept list alone says what waits.
+  const fresh = new Mirror();
+  fresh.readRecord = async () => kept;
+  await assert.rejects(fresh.drop(repo), UnsentError);
+  kept = null;
+  await fresh.drop(repo);
+  // A list that can't be read is no reason to go on.
+  fresh.readRecord = async () => { throw new GitHubError(0, "storage refused"); };
+  await assert.rejects(fresh.drop(repo), GitHubError);
 });
