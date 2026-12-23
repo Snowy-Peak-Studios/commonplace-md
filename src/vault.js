@@ -610,18 +610,37 @@ export function fillTemplate(text, { title = "", date = "" } = {}) {
 }
 
 /**
- * Where typing starts in a new note: an empty line under its title (its first `# ` heading), and under the navigation
- * box when that comes next. With nothing below, that's after one blank line. Without a title, it's the top of the body.
+ * The place under a note's title (its first `# ` heading outside code; without one, the top of its body), and under the
+ * navigation box when that comes next: `from` is its first line, `to` the first line after it with text.
  */
-export function writingStart(text) {
-  const top = splitFrontMatter(text)?.length ?? 0;
-  const head = /^# .*$/m.exec(text.slice(top));
-  let at = head ? top + head.index + head[0].length + 1 : top;
+function underTitle(text) {
+  const lines = text.split("\n"), lineOf = (at) => text.slice(0, at).split("\n").length - 1;
+  const top = lineOf(splitFrontMatter(text)?.length ?? 0);
+  const code = fencedBlocks(text);
+  let from = lines.findIndex((line, i) => i >= top && /^#[ \t]/.test(line) && !code.some((b) => i > b.start && i < b.close)) + 1 || top;
   const nav = findNavBlock(text);
-  if (nav && nav.from >= at && !text.slice(at, nav.from).trim()) at = nav.to + 1;
-  if (at >= text.length) return text.length;
-  const empty = /^\n*/.exec(text.slice(at))[0].length;
-  return at + (at + empty === text.length || empty > 2 ? 1 : 0);
+  if (nav && lineOf(nav.from) >= from && lines.slice(from, lineOf(nav.from)).every((line) => !line.trim())) from = lineOf(nav.to) + 1;
+  let to = from;
+  while (to < lines.length && !lines[to].trim()) to++;
+  return { lines, from, to };
+}
+
+/**
+ * A new note with an empty line under its title to type on. Text that comes next, from a note template, stays a
+ * paragraph of its own: there's an empty line on both sides. A block needs only the one line.
+ */
+export function withWritingRoom(text) {
+  const { lines, from, to } = underTitle(text);
+  const needed = to === lines.length || /^ {0,3}(`{3,}|~{3,})/.test(lines[to]) ? 1 : from ? 3 : 2;
+  lines.splice(to, 0, ...Array(Math.max(0, needed - (to - from))).fill(""));
+  return lines.join("\n");
+}
+
+/** Where typing starts in a new note: on its empty line under the title, after a blank one when there's room. */
+export function writingStart(text) {
+  const { lines, from, to } = underTitle(text);
+  const line = from + (to - from > (to === lines.length ? 1 : 2) ? 1 : 0);
+  return Math.min(text.length, lines.slice(0, line).join("\n").length + (line ? 1 : 0));
 }
 
 /** A date as YYYY-MM-DD, in local time. */

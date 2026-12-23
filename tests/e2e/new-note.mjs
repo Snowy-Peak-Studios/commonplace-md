@@ -63,7 +63,7 @@ try {
   await setup({ template: "Templates/Note.md" }, { "Templates/Note.md": "---\nparent: Home\n---\n\n# {{title}}\n\nText from the template.\n" });
   await create("From a template"); await ready();
   await page.keyboard.type("Mine.");
-  assert.equal(await text(), "---\nparent: Home\n---\n\n# From a template\nMine.\nText from the template.\n");
+  assert.equal(await text(), "---\nparent: Home\n---\n\n# From a template\n\nMine.\n\nText from the template.\n");
   await setup({ template: "Templates/Note.md" }, { "Templates/Note.md": "# {{title}}" });
   await create("Short template"); await ready();
   await page.keyboard.type("Mine.");
@@ -94,6 +94,33 @@ try {
   assert.equal(await page.$eval("#filter", (i) => i.value), "oth");
   assert.equal(await text(), "# Slow one\n");
   console.log("PASS typing in another box while the new note opens stays there");
+
+  // Staying on a changed note drops the plan to type in the new one: opened later, it opens like any other.
+  await setup();
+  await create("First"); await ready();
+  await page.keyboard.type("Not saved.");
+  await page.evaluate(() => document.querySelector("#side-new").click());
+  await page.waitForSelector("dialog.modal[open] input");
+  await page.type("dialog.modal[open] input", "Second"); await page.keyboard.press("Enter");
+  const leave = async (label) => {
+    await page.waitForFunction((label) => { const b = [...document.querySelectorAll("dialog.modal[open] button")].find((b) => b.textContent.trim() === label); b?.click(); return !!b; }, {}, label);
+    await page.waitForFunction(() => !document.querySelector("dialog.modal[open]"));
+  };
+  await leave("Stay");
+  await page.waitForFunction(() => decodeURIComponent(location.hash).endsWith("/First.md"));
+  await page.evaluate(() => { location.hash = location.hash.replace(/[^/]*$/, "Second.md"); });
+  await leave("Discard"); await opened("Second");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!(await page.evaluate(() => document.activeElement?.classList.contains("cm-content"))));
+  console.log("PASS after Stay, the new note opens later without taking the focus");
+
+  // Making the note whose address is already open, saying there's no such file, opens it.
+  await page.evaluate(() => { location.hash = location.hash.replace(/[^/]*$/, "Gone.md"); });
+  await page.waitForFunction(() => /No such file/.test(document.querySelector("#main").textContent));
+  await create("Gone"); await ready();
+  await page.keyboard.type("Here now.");
+  assert.equal(await text(), "# Gone\n\nHere now.");
+  console.log("PASS making the missing note whose address is open shows it");
 
   // A task, and its subtask: under the title too, above the task's own boxes.
   await setup({ notes: "Tasks" }, {
