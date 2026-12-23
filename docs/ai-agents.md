@@ -44,10 +44,10 @@ Not using the example vault? Copy the `.agents` and `.claude` folders and [`AGEN
 3. Set the agent's git `user.name` (`git config user.name`) to the inbox's `owner`, so the agent finds its person's inbox.
 4. Optional: fill in the **Areas** table on the Task Board, so each person's agents pick only their own tasks.
 5. **The first time** an agent works in the vault, it asks one question: quick or advanced set-up?
-   - **Quick** keeps all the rules and [skills](#the-skills) as they are.
-   - **Advanced** asks six short questions in one message: which tasks the agent may start, who closes a finished task, when it pushes, how many agents work here, which extras you don't want, and any rules of your own. Each has a default, so "rest default" is a fine answer. A rule of your own can be **local** (this vault) or **global** (your agent's own user-level rules, for all your projects).
+   - **Quick** keeps all the rules and [skills](#the-skills) as they are, with no questions about them.
+   - **Advanced** asks up to six short questions in one message: which tasks the agent may start, who closes a finished task, when it pushes, how many agents work here, which extras you don't want, and any rules of your own. Each has a default, so "rest default" is a fine answer. A rule of your own can be **local** (this vault) or **global** (your agent's own user-level rules, for all your projects).
 
-   Then the agent removes the first-run section from `AGENTS.md`. You can change any rule later: ask your agent, or edit the file.
+   Your answers go in a short list at the top of `AGENTS.md`, **Our choices**, which wins over the rules and skills below it. No rule is deleted, so you can change your mind any time: ask your agent, or edit the list.
 
 ### Move in from another tool
 

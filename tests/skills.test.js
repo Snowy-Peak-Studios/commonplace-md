@@ -63,16 +63,17 @@ test("skills and pointers are LF", () => {
 
 test("the first run asks quick or advanced first, and advanced asks at most six questions", () => {
   const agents = read("AGENTS.md");
-  const run = /^## [^\n]*First run[^\n]*\n([\s\S]*?)(?=^## )/m.exec(agents)?.[1];
+  const run = /^## [^\n]*First run[^\n]*\n([\s\S]*?)(?=^## The vault is the hub$)/m.exec(agents)?.[1];
   assert.ok(run, "AGENTS.md has a First run section");
   assert.match(run.split("\n").find((line) => line.startsWith("> ")), /Quick or advanced/, "the first question");
-  const questions = run.match(/^\d+\. \*\*.*\?\*\*/gm) || [];
+  const asked = /^\*\*Advanced:\*\*[\s\S]*?(?=^\*\*Write the answers down)/m.exec(run)?.[0];
+  const questions = asked.match(/^\d+\. \*\*.*\?\*\*/gm) || [];
   assert.equal(questions.length, 6);
-  assert.equal(questions.length, (run.match(/^\d+\. /gm) || []).length, "every numbered line is a question");
-  for (const part of run.split(/^(?=\d+\. )/m).slice(1)) assert.match(part, /default/, `a default for: ${part.split("\n")[0]}`);
+  assert.equal(questions.length, (asked.match(/^\d+\. /gm) || []).length, "every numbered line is a question");
+  for (const part of asked.split(/^(?=\d+\. )/m).slice(1)) assert.match(part, /default/, `a default for: ${part.split("\n")[0]}`);
   for (const name of run.match(/`([a-z]+-[a-z]+(?:-[a-z]+)*)`/g).map((n) => n.slice(1, -1))) assert.ok(skills.includes(name), `${name} is a skill`);
-  // The parts an answer changes are named by their headings, so they must still be there.
-  for (const heading of ["Picking a task", "Done", "Commits", "Several agents at once", "Occupied assets", "The work loop", "Sibling vaults and routing"]) {
+  // The parts a choice turns off are named by their headings, so they must still be there.
+  for (const heading of ["Several agents at once", "Occupied assets", "Sibling vaults and routing"]) {
     assert.ok(run.includes(`*${heading}*`), `the first run names ${heading}`);
     assert.match(agents, new RegExp(`^#+ ${heading}$`, "m"), `${heading} is a part of AGENTS.md`);
   }

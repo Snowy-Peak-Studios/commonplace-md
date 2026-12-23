@@ -69,20 +69,21 @@ Every vault on GitHub is also kept on the device you open it on, so it opens wit
 > [!TIP]
 > Not sure yet? [Ask your agent first](using-commonplace.md#not-sure-its-for-you). Looking for one thing? The [How To](../example-vault/How%20To/How%20To.md) pages have short steps for each, and they open in the app too. See [Markdown and blocks](markdown-and-blocks.md) for syntax and live examples.
 
-Five steps, about ten minutes. Or let your AI agent do most of them. It asks one thing first: **quick** (the defaults and all the suggested rules, nothing more to choose) or **advanced** (where the notes go, and six short questions about the rules):
+Five steps, about ten minutes. Or let your AI agent do most of them. It asks one thing first: **quick** (the defaults and all the suggested rules, nothing more to choose) or **advanced** (where the notes go, and up to six short questions about the rules):
 
 ```text
 Set up Commonplace.md for me: a notes app that reads and edits Markdown notes kept in a GitHub repo,
 at https://snowy-peak-studios.github.io/commonplace-md/ (code: https://github.com/Snowy-Peak-Studios/commonplace-md).
 
 First ask me one question, and wait for my answer: quick or advanced set-up?
-- Quick (the default): use the default values below and all the suggested rules. Look up what you can
-  yourself (my name in git config user.name, my GitHub login with gh api user) and ask me only for what
-  you can't find. Tell me in one line what you'll make: a new private repo called "notes" under my own
-  GitHub account. If I already have a repo with that name, ask me for another name; never use that repo.
-- Advanced: ask me what step 1 says, in one message, and the six questions about the rules in step 7.
+- Quick (the default): use the default values below and all the suggested rules. Look up my name
+  (git config user.name) and my GitHub login (gh api user) yourself, and ask only for what you can't find.
+  Then show me one line, "I'll make the private repo <login>/notes for <name>. OK?", and wait for my yes.
+  If that repo already exists, ask me for another name; never use the one that's there.
+- Advanced: ask me what step 1 says now, in one message. A few short questions about the rules come later,
+  in step 5; they're in the notes' own AGENTS.md, so don't make up your own.
 
-1. Quick: take the defaults (a new repo). Advanced: ask me for my name, my GitHub login, and where the
+1. Quick: a new repo, with the defaults. Advanced: ask me for my name, my GitHub login, and where the
    notes go: a new repo, or a repo I already have.
    - A new repo: its GitHub owner (my user name, or an organization I name) and its name (default "notes").
      The notes go at the top of the repo, on the branch main.
@@ -92,7 +93,7 @@ First ask me one question, and wait for my answer: quick or advanced set-up?
 2. The repo:
    - New: make it private, with the GitHub CLI if it's installed and signed in
      (gh repo create <owner>/<repo> --private), otherwise ask me to make an empty private repo
-     at https://github.com/new and wait for me. Then clone it.
+     at https://github.com/new and wait for me. Check that it's private and empty. Then clone it.
    - Existing: clone it. Its branch is the one the clone is on (its default branch), unless I name another.
      Check that I can push to it: with the GitHub CLI, gh repo view <owner>/<repo> --json viewerPermission
      says WRITE, MAINTAIN or ADMIN; otherwise git push --dry-run works. If I can't, stop and tell me.
@@ -105,17 +106,17 @@ First ask me one question, and wait for my answer: quick or advanced set-up?
 4. Make the inbox mine: in Notes/Inbox.md (inside the notes folder) set owner to my name and github to my
    GitHub login, and rename Notes/Inboxes/Your name.md to my name with the same two properties. Then commit
    everything as "Start from the Commonplace.md example vault" and push to the branch. Delete the
-   commonplace-md clone.
-5. Tell me to make a token myself (you can't, and I must never paste it to you): at
+   commonplace-md clone you made.
+5. From now on, when you work in that repo, follow the AGENTS.md in the notes folder (its paths start
+   there), with git user.name set to my name in that repo only. If the repo already has its own AGENTS.md or
+   CLAUDE.md at its top, ask me before adding a line there that points to the notes' AGENTS.md.
+   Then do its "First run" section with the choice I made at the start; don't ask me quick or advanced again.
+6. Tell me to make a token myself (you can't, and I must never paste it to you): at
    https://github.com/settings/personal-access-tokens/new, Resource owner: <owner>,
    Repository access: Only select repositories: <repo>, Repository permissions: Contents: Read and write.
-6. Give me this link with <owner>, <repo> and <branch> filled in, to open and paste the token into. Put
+7. Give me this link with <owner>, <repo> and <branch> filled in, to open and paste the token into. Put
    &folder=<folder> after &label=My+notes when the notes are in a folder (with / written as %2F):
    https://snowy-peak-studios.github.io/commonplace-md/#/join?owner=<owner>&repo=<repo>&branch=<branch>&label=My+notes&vault=1&inbox=Notes%2FInbox.md&inboxes=Notes%2FInboxes&home=Home.md&notes=Notes&template=Templates%2FNote.md
-7. From now on, when you work in that repo, follow the AGENTS.md in the notes folder (its paths start
-   there), with git user.name set to my name. If the repo already has its own AGENTS.md or CLAUDE.md at
-   its top, ask me before adding a line there that points to the notes' AGENTS.md.
-   Then do its "First run" section with the choice I made at the start; don't ask me quick or advanced again.
 ```
 
 

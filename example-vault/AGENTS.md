@@ -11,37 +11,55 @@ The rules for any AI agent (and any person) working in these notes. Your person 
 **While this section is here, do this before anything else.** The rules below work as they are. Ask your person one question, and wait for the answer:
 
 > **Quick or advanced set-up?**
-> - **Quick** (the default): all the rules and skills stay as they are. Nothing more to answer.
-> - **Advanced**: six short questions about how we work together.
+> - **Quick** (the default): all the rules and skills stay as they are. No questions about them.
+> - **Advanced**: up to six short questions about how we work together.
 
 If they already chose, for example in the setup prompt, don't ask again. If they say the rules are already set up, just delete this section.
 
-**Quick:** change no rule and no skill. Go to *Finish*.
+**Quick:** go straight to *Finish*.
 
-**Advanced:** ask these six questions in **one message**, with the default marked. They can answer like "1b, 4b, rest default". Ask again only about an answer you can't understand. What an answer changes is in brackets; don't show that part.
+**Advanced:** ask these questions in **one message**, with the default marked. They can answer like "1b, 4b, rest default". A question they leave out keeps its default. Ask again only about an answer you can't understand.
 
 1. **Which tasks may I start?**
-   - a) The next free one, by priority (default).
-   - b) Only tasks you name or claim for me. (*Picking a task*, step 2 goes, and so does taking a free task wherever a skill says it.)
+   - a) The ones you claimed for me, then the next free one by priority (default).
+   - b) Only the ones you name or claim for me.
 2. **Who closes a finished task?**
    - a) I do, when everything on its list is met. Tasks you want to review wait for you in Testing (default).
-   - b) You do: every finished task waits for you in Testing. (*Done*: review is always required; the same in `wrap-up-task`.)
-3. **When do I push to GitHub?** (Leave this one out if the notes aren't in git.)
+   - b) You do: every finished task waits for you in Testing.
+3. **When do I push to GitHub?** (Not in git? Leave this one out, and keep the other numbers.)
    - a) After every commit, so your other devices and agents see it (default).
-   - b) I ask you first. (*Commits*, and every "push" in the rules and skills: ask before it. Tell them that others don't see a claim until it's pushed.)
+   - b) I ask you before each push. Others don't see a claim or a change until then.
 4. **How many agents work here at the same time?**
    - a) More than one, now or later (default).
-   - b) Only one. (*Several agents at once* and *Occupied assets* go, with the links to them.)
-5. **Which extras don't you want?** They stay unless you name them (default: keep all).
-   - The work loop: I take tasks one after another when you say so. (*The work loop*, the `work-loop` skill, *How To/Run a work loop*.)
-   - Moving notes in from another tool. (The `move-in` skill, *How To/Move in from another tool*.)
-   - Sending inbox items to your other vaults. (*Sibling vaults and routing*.)
-   - A check for private things before a public push. (The `public-check` skill.)
-6. **Any rules of your own?** Say what I must always do, never do, or ask about first (default: none). Say too if a rule is for all your projects, not only these notes. (A rule for these notes goes in this file. One for all projects goes in your own user-level rules, such as `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`: show the text and ask before you write outside this repo.)
+   - b) Only one.
+5. **Which extras don't you want?** The default keeps them all.
+   - The work loop: I take the tasks one after another, once you tell me to (`work-loop`). Starting it is also your OK for the pushes it makes.
+   - Moving notes in from another tool (`move-in`).
+   - Sending inbox items to your other vaults (*Sibling vaults and routing*).
+   - The check for private things before a push to a public repo (`public-check`). Keep it if any of your repos is public.
+6. **Any rules of your own?** What I must always do, never do, or ask about first (default: none). Say too if a rule is for all your projects, not only these notes.
 
-Then make the changes. A rule that goes takes everything that names it along: search this file, the skills and the How To pages for it, and leave no link to a page or a part that is gone. A dropped skill goes from `.agents/skills/`, `.claude/skills/` and the Skills table.
+**Write the answers down** as a section called *Our choices*, in place of this one: only the answers that aren't the default, one plain line each. Delete no rule and no skill for an answer; the choices win. For example:
 
-**Finish:** delete this whole section, commit as `Rules set up with <your person's name>`, and push (or ask first, if they chose that). If the notes aren't in git, just save. Tell your person in a few lines what you changed, and that they can change any rule later by asking you or by editing this file.
+```markdown
+## Our choices
+
+These win over the rules below and over the skills.
+
+- Tasks: start only the ones your person names or claims for you.
+- Push: ask before each push.
+- One agent works here: skip *Several agents at once* and *Occupied assets*.
+- Not used: `move-in`.
+```
+
+A rule for all their projects goes in your own user-level rules instead (such as `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`): show the text, and ask before you write anything outside this repo.
+
+**Finish**, for quick and advanced:
+
+1. If `Notes/Inbox.md` still has `owner: Your name`, put in your person's name (from `git config user.name`, or ask), and their GitHub login in `github` if they have one.
+2. If the notes aren't in git, add *Our choices* with the line "No git here: skip every pull, commit and push, and just save."
+3. Delete this whole section. Commit as `Rules set up with <your person's name>` and push, or ask first if they chose that.
+4. Tell your person in a few lines what you set up, and that they can change it any time: by asking you, or by editing *Our choices*. Then stop: start no task until they ask.
 
 ## The vault is the hub
 
