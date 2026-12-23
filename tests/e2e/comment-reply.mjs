@@ -12,6 +12,7 @@ fs.mkdirSync(OUT, { recursive: true });
 
 const inbox = '---\nowner: Ann Example\n---\n\n# Inbox\n\n```needs-attention\nshow: mentions\nowner: Ann Example\nlogin: ann-example\n```\n';
 const art = '# Art\n\n```comments\n- **bob-k** · 2026-11-18 19:22 UTC\n\n    @ann-example the first picture is up: does this style work?\n```\n';
+const quiet = '# Quiet\n\n```comments\n```\n';
 const other = '# Other\n\n@ann-example an unrelated question, still open.\n';
 
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true });
@@ -23,7 +24,7 @@ page.on('request', (r) => { if (r.url().startsWith('https://')) remote.push(r.ur
 
 const open = async (path) => {
   await page.evaluate((p) => { location.hash = `#/replies/${p.split('/').map(encodeURIComponent).join('/')}`; }, path);
-  await page.waitForFunction((p) => decodeURIComponent(location.hash).endsWith(p) && document.querySelector('.note-body h1'), { timeout: 20000 }, path);
+  await page.waitForFunction((p) => decodeURIComponent(location.hash).endsWith(p) && document.querySelector('.preview h1'), { timeout: 20000 }, path);
 };
 const mentions = async () => {
   await page.waitForFunction(() => /new mention/.test(document.querySelector('.note-body .attention .suggest-head small')?.textContent ?? ''), { timeout: 20000 });
@@ -42,13 +43,47 @@ try {
     const repo = { id: 'replies', label: 'Reply check', local: 'browser', owner: '', repo: '', branch: '', folder: '', home: 'Inbox.md', inbox: 'Inbox.md', inboxes: '', notes: 'Notes', template: '', vault: false };
     await new LocalSource().create(repo, { seed: Object.entries(files).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })) });
     localStorage.setItem('commonplace:repos', JSON.stringify([repo]));
-  }, { 'Inbox.md': inbox, 'Tasks/Art.md': art, 'Notes/Other.md': other });
+  }, { 'Inbox.md': inbox, 'Tasks/Art.md': art, 'Tasks/Quiet.md': quiet, 'Notes/Other.md': other });
   await page.evaluate(() => { history.replaceState(null, '', '#/replies/Inbox.md'); });
   await page.reload({ waitUntil: 'networkidle0' });
 
   let seen = await mentions();
   assert.deepEqual(seen.rows.sort(), ['Art', 'Other'], 'both mentions wait: ' + JSON.stringify(seen));
   console.log('PASS before the reply, both mentions wait');
+
+  // The box fits its text: one line when empty, a line more for each line, then it scrolls. The text keeps off the edge.
+  const box = () => page.evaluate(() => {
+    const input = document.querySelector('.comment-input'), line = input.querySelector('.cm-line'), scroller = input.querySelector('.cm-scroller');
+    const range = document.createRange(); range.selectNodeContents(line);
+    return { height: input.getBoundingClientRect().height, left: range.getBoundingClientRect().left - input.getBoundingClientRect().left,
+      button: document.querySelector('.comment-add button').getBoundingClientRect().height,
+      scrolls: scroller.scrollHeight > scroller.clientHeight + 1, wide: document.documentElement.scrollWidth > innerWidth };
+  });
+  for (const scheme of ['light', 'dark']) for (const [size, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]]) {
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+    await page.setViewport({ width, height, hasTouch: size === 'phone' });
+    await page.evaluate(() => { location.hash = '#/replies/Inbox.md'; });
+    await page.reload({ waitUntil: 'networkidle0' });
+    await open('Tasks/Quiet.md');
+    await page.waitForSelector('.comment-add .cm-content');
+    await new Promise((r) => setTimeout(r, 400));
+    const empty = await box();
+    assert.ok(empty.height >= empty.button && empty.height <= 44, `${size} ${scheme}: an empty box is one line high: ${JSON.stringify(empty)}`);
+    assert.ok(empty.left >= 8 && empty.left <= 16, `${size} ${scheme}: its text keeps off the edge: ${JSON.stringify(empty)}`);
+    assert.ok(!empty.scrolls && !empty.wide, JSON.stringify(empty));
+    await page.screenshot({ path: `${OUT}/comment-empty-${size}-${scheme}.png` });
+    if (size === 'phone') await page.tap('.comment-add .cm-content'); else await page.focus('.comment-add .cm-content');
+    await page.keyboard.type('One'); await page.keyboard.press('Enter'); await page.keyboard.type('Two'); await page.keyboard.press('Enter'); await page.keyboard.type('Three');
+    const three = await box();
+    assert.ok(three.height > empty.height + 40 && three.height < empty.height + 70 && !three.scrolls, `it grows with its text: ${JSON.stringify([empty, three])}`);
+    await page.screenshot({ path: `${OUT}/comment-text-${size}-${scheme}.png` });
+    for (let i = 0; i < 12; i++) { await page.keyboard.press('Enter'); await page.keyboard.type('More'); }
+    const full = await box();
+    assert.ok(full.height < 220 && full.scrolls, `a long comment scrolls inside the box: ${JSON.stringify(full)}`);
+  }
+  console.log('PASS the Comments box is one line when empty, grows with its text, then scrolls (desktop and phone, light and dark)');
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+  await page.setViewport({ width: 1440, height: 900 });
 
   // Reply in the Comments box: it suggests @bob-k, the last commenter.
   await open('Tasks/Art.md');

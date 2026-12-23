@@ -75,7 +75,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Comment reply check
 
-`node comment-reply.mjs <screenshots-folder>` makes a local browser vault with fictional people: a mention in a task's Comments and an unrelated one in another note. It replies with **Post** in the Comments box and checks the saved dated comment, that the answered mention leaves Needs attention while the other stays, and that the Inbox dot agrees, before and after a reload. No token or remote calls.
+`node comment-reply.mjs <screenshots-folder>` makes a local browser vault with fictional people: a mention in a task's Comments and an unrelated one in another note. It replies with **Post** in the Comments box and checks the saved dated comment, that the answered mention leaves Needs attention while the other stays, and that the Inbox dot agrees, before and after a reload. The Comments box must be one line high when empty, keep its text off the edge, grow with it and then scroll, on desktop and phone, light and dark. No token or remote calls.
 
 ## Task IDs in the file list
 
