@@ -4,17 +4,17 @@
 /* On a computer the room for the top bar is what the side panel leaves, so the bar's own width decides: first its words
    go, all but Save's, then its buttons get as narrow as on a phone, and last Save keeps its icon only. */
 @media (min-width: 861px) {
-  @container bar (max-width: 656px) {
+  @container bar (max-width: 680px) {
     .bar .label { display: none; }
     .bar .save .label { display: inline; }
   }
-  @container bar (max-width: 540px) {
+  @container bar (max-width: 570px) {
     .bar .icon-btn, .bar .btn.ghost { width: 30px; padding: 0; }
     .bar-actions { gap: 2px; }
     .seg button { padding: 0 7px; }
     .btn.save { min-width: 0; padding: 0 12px; }
   }
-  @container bar (max-width: 460px) {
+  @container bar (max-width: 480px) {
     .btn.save { position: relative; flex: none; width: 36px; padding: 0; }
     .bar .save .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   }

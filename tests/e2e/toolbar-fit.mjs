@@ -91,9 +91,10 @@ try {
     for (const width of BESIDE) {
       await page.setViewport({ width, height: 740, hasTouch: true });
       await new Promise((r) => setTimeout(r, 150)); // the panel is fitted to a new window a moment later
-      for (const side of [200, 280, 340, 400, 460, 520, 600]) {
-        if (side > 200 && side - 60 >= width / 2) continue;
-        const panel = Math.min(side, Math.round(width / 2));
+      // Also with the room just above each step where the buttons shrink (24px are the bar's own edges).
+      const half = Math.min(600, Math.round(width / 2));
+      for (const panel of new Set([200, 280, 340, half, ...[481, 571, 681].map((room) => width - 24 - room)])) {
+        if (panel < 200 || panel > half) continue;
         await page.evaluate((w) => document.documentElement.style.setProperty("--side-w", `${w}px`), panel);
         const needed = state === "changed" ? [...always, "save-btn"] : always;
         await still();
@@ -126,6 +127,10 @@ try {
   await page.mouse.up();
   await still();
   assert.equal(await page.$eval("#side", (e) => Math.round(e.getBoundingClientRect().width)), 450);
+  assert.ok(await page.evaluate(() => {
+    const box = document.querySelector("#side-resize").getBoundingClientRect();
+    return [20, 300].every((y) => [box.left + 1, box.right - 1].every((x) => document.elementFromPoint(x, y)?.id === "side-resize"));
+  }), "the panel's edge can be dragged beside the bar too");
   await extras(true);
   await fits("the panel dragged to half the window", [...always, "save-btn", ...EXTRA]);
   for (const scheme of ["light", "dark"]) {
@@ -139,10 +144,11 @@ try {
     return box.right <= innerWidth && b.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
   })), "the More menu opens over the page beside a wide panel");
   await page.screenshot({ path: `${OUT}/wide-panel-more.png` });
+  const names = async () => (await (await page.createCDPSession()).send("Accessibility.getFullAXTree")).nodes.filter((n) => n.role?.value === "button").map((n) => n.name?.value);
+  assert.ok((await names()).includes("Save"), "Save keeps its name beside a wide panel");
   await page.click("#more summary");
   await extras(false);
   console.log("PASS with the panel dragged to half the window, the bar fits and More opens over the page");
-  await extras(false);
   await page.setViewport({ width: 320, height: 740, hasTouch: true });
   assert.equal(await page.$eval("#save-btn", (b) => b.title), "Save");
   await still();

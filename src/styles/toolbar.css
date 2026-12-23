@@ -12,11 +12,11 @@
   padding-top: env(safe-area-inset-top);
   border-bottom: 1px solid var(--line);
   background: var(--bg);
-  /* Its buttons shrink with its own width (phone.css). Above the page, so the More menu opens over it. */
-  container: bar / inline-size;
+  container: bar / inline-size; /* its buttons shrink with its own width (phone.css) */
   position: relative;
-  z-index: 40;
 }
+/* Over the page while More is open; not always, or it would cover the edge that drags the side panel. */
+.bar:has(.more[open]) { z-index: 40; }
 .title {
   flex: 1;
   min-width: 0;
