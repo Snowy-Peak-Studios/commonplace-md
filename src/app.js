@@ -910,7 +910,7 @@ function forgetTrees(ids = [...app.trees.keys()]) {
 
 async function route() {
   // Only for this move: when it's refused or goes elsewhere, the note opens like any other later.
-  const newNote = app.newNote;
+  const made = app.newNote;
   app.newNote = null;
   if (skipRoute) {
     skipRoute = false;
@@ -1013,7 +1013,7 @@ async function route() {
       h("button", { class: "btn primary", onclick: newNote }, icon("plus"), "New note")));
   }
   await openFile(repo, tree, path, heading, nav);
-  if (nav === app.nav && newNote?.id === repo.id && newNote.path === path && app.file?.path === path) startWriting(app.file);
+  if (nav === app.nav && made?.id === repo.id && made.path === path && app.file?.path === path) startWriting(app.file);
 }
 
 /**

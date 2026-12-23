@@ -630,6 +630,7 @@ function underTitle(text) {
  * paragraph of its own: there's an empty line on both sides. A block needs only the one line.
  */
 export function withWritingRoom(text) {
+  if (text && !text.endsWith("\n")) text += "\n"; // also ends properties that are all there is
   const { lines, from, to } = underTitle(text);
   const needed = to === lines.length || /^ {0,3}(`{3,}|~{3,})/.test(lines[to]) ? 1 : from ? 3 : 2;
   lines.splice(to, 0, ...Array(Math.max(0, needed - (to - from))).fill(""));

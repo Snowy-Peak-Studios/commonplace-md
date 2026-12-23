@@ -102,6 +102,7 @@ test("typing in a new note starts under its title, apart from a template's own t
     ["---\nparent: x\n---\nNo title.\n", "---\nparent: x\n---\n\n|\n\nNo title.\n"],
     ["```bash\n# install\nnpm i\n```\n", "|\n```bash\n# install\nnpm i\n```\n"],
     ["No title.\n", "|\n\nNo title.\n"],
+    ["---\nparent: x\n---", "---\nparent: x\n---\n|"],
     ["", "|"],
   ]) {
     const made = withWritingRoom(template), at = writingStart(made);

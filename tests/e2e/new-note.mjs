@@ -15,19 +15,19 @@ await page.setBypassServiceWorker(true);
 await page.setRequestInterception(true);
 page.on("request", (r) => { if (r.url().startsWith("https://")) { remote.push(r.url()); return r.abort(); } return r.continue(); });
 
-const setup = async (extra = {}, files = {}) => {
+const setup = async (extra = {}, files = {}, start = "Home.md") => {
   await page.goto(BASE, { waitUntil: "networkidle0" });
-  await page.evaluate(async (extra, files) => {
+  await page.evaluate(async (extra, files, start) => {
     localStorage.clear();
     const { LocalSource } = await import("./src/local.js");
     const repo = { id: "new" + Math.random().toString(36).slice(2, 8), label: "New notes", local: "browser", owner: "", repo: "", branch: "", folder: "", home: "Home.md", notes: "Notes", vault: false, ...extra };
-    const all = { "Home.md": "# Home\n\nOne line.\n", "Other.md": "# Other\n\nText.\n", ...files };
+    const all = start ? { "Home.md": "# Home\n\nOne line.\n", "Other.md": "# Other\n\nText.\n", ...files } : files;
     await new LocalSource().create(repo, { seed: Object.entries(all).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })) });
     localStorage.setItem("commonplace:repos", JSON.stringify([repo]));
-    location.hash = `#/${repo.id}/Home.md`;
-  }, extra, files);
+    location.hash = `#/${repo.id}/${start}`;
+  }, extra, files, start);
   await page.reload({ waitUntil: "networkidle0" });
-  await page.waitForSelector(".preview h1");
+  await page.waitForSelector(start ? ".preview h1" : "#main .btn.primary");
 };
 const text = () => page.$eval(".cm-content", async (node) => {
   const { EditorView } = await import(new URL("vendor/vendor.js", location.href).href);
@@ -36,8 +36,8 @@ const text = () => page.$eval(".cm-content", async (node) => {
 const opened = (name) => page.waitForFunction((name) => decodeURIComponent(location.hash).endsWith(`/${name}.md`)
   && document.querySelector(".cm-content")?.textContent.includes(name), { timeout: 8000 }, name);
 const ready = () => page.waitForFunction(() => document.activeElement?.classList.contains("cm-content"), { timeout: 5000 });
-const create = async (name, how = "Enter") => {
-  await page.evaluate(() => document.querySelector("#side-new").click());
+const create = async (name, how = "Enter", button = "#side-new") => {
+  await page.evaluate((button) => document.querySelector(button).click(), button);
   await page.waitForSelector("dialog.modal[open] input");
   await page.type("dialog.modal[open] input", name);
   if (how === "tap") await page.tap("dialog.modal[open] .btn.primary"); else await page.keyboard.press("Enter");
@@ -121,6 +121,14 @@ try {
   await page.keyboard.type("Here now.");
   assert.equal(await text(), "# Gone\n\nHere now.");
   console.log("PASS making the missing note whose address is open shows it");
+
+  // An empty vault has a New note button of its own.
+  await setup({ home: "" }, {}, "");
+  assert.equal(await page.$eval("#main .btn.primary", (b) => b.textContent.trim()), "New note");
+  await create("Very first", "Enter", "#main .btn.primary"); await ready();
+  await page.keyboard.type("Hello.");
+  assert.equal(await text(), "# Very first\n\nHello.");
+  console.log("PASS the New note button of an empty vault makes a note to type in");
 
   // A task, and its subtask: under the title too, above the task's own boxes.
   await setup({ notes: "Tasks" }, {
