@@ -110,7 +110,7 @@ try {
 
   // Back online, with a field renamed on GitHub meanwhile: taken without a reload, on the page that is open.
   // Someone is typing in a field just then: it isn't taken away, and the half of a word isn't saved.
-  // The field is taken while GitHub is still out of reach: once it answers, the form may be drawn again at any time.
+  // A precaution: the field is taken once the form has stopped changing, and before GitHub can answer again.
   await steady(page, '.task-form input[placeholder="Who"]');
   const who = await page.$('.task-form input[placeholder="Who"]');
   await who.click();

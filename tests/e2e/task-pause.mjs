@@ -78,7 +78,7 @@ try{
  assert.equal(f.props().paused_since,'');assert.equal(f.props().paused_minutes,6.5);
  console.log('PASS board status moves use the same atomic pause accounting');
  await f.open('Tasks/Active.md');
- // The page is drawn again when the tasks are read, and a key pressed just then is lost: wait until the button stays the same.
+ // A precaution: were the button drawn again while it is being focused, the key would go nowhere. So wait until it stays the same.
  await f.page.waitForFunction(()=>{const now=document.querySelector('.task-pause-action'),last=window.lastButton;if(now&&last?.button===now)return performance.now()-last.since>500;window.lastButton={button:now,since:performance.now()};return false;},{polling:50});
 
  for(const scheme of ['light','dark']){
