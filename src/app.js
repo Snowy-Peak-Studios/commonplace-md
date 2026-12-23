@@ -14,7 +14,7 @@ import {
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
   isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
   sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, githubFileUrl, assetList, assetOptions,
-  taskAssets, assetConflicts, boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList,
+  taskAssets, assetConflicts, occupies, boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList,
   relationFields, taskRelations, blockedTasks, hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY,
   localOnlyLinks, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, addComment, commentReply,
   blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, mentionTaskIds, pickSprint, NOTE_SECTIONS, fenceLanguage,
@@ -3804,29 +3804,27 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
 /**
  * What the Claim dialog adds when the task's planned assets are occupied by other tasks in progress: who has which,
  * so the person (or their agent) can check before starting. A warning only: nothing is locked. "" when there's none.
- * Waits for the tasks as they are in the open version of the vault; throws when they can't be read.
+ * Reads what isn't known yet, and only the tasks that matter; throws when some couldn't be read and nothing was found.
  */
 async function claimWarning(repo, path) {
   const setup = await loadTaskSetup(repo);
-  await taskNotes(repo, setup).load;
-  const entry = taskAssetsOf(repo, setup);
-  await entry.load;
-  // A list that failed to load is dropped, so an older one isn't taken for the answer.
-  if (!entry.tasks || assetLoads.get(repo.id) !== entry) throw Error("The tasks couldn't be read.");
-  const me = entry.tasks.find((t) => t.path === path);
-  const conflicts = me ? assetConflicts(me, entry.tasks, setup) : [];
-  if (!conflicts.length) {
-    // A note that couldn't be read is left out of the caches: then "no conflict" isn't an answer.
-    const files = app.trees.get(repo.id).files;
-    const read = (t) => ["baseProps", "taskAssets"].every((name) => Object.hasOwn(baseCache(name, repo), files.get(t.path)));
-    if (me && read(me) && !me.assets?.items.length) return ""; // it plans no files, so none can be shared
-    if (!me || !entry.tasks.every(read)) throw Error("Some tasks couldn't be read.");
-    return "";
-  }
+  const tree = app.trees.get(repo.id) ?? await loadTree(repo);
+  // What could be read is in the caches, so a note that failed is tried again by the next Claim.
+  const known = (name, p) => Object.hasOwn(baseCache(name, repo), tree.files.get(p));
+  const own = (await readTaskAssets(repo, tree, [path])).get(path);
+  if (known("taskAssets", path) && !own?.items.length) return ""; // it plans no files, so none can be shared
+  const notes = (await baseNotes(repo, tree, [...tree.files.keys()].filter((p) => isSetupTask(setup, p))))
+    .filter((n) => n.path === path || occupies(n.props, setup) || !known("baseProps", n.path));
+  const assets = await readTaskAssets(repo, tree, notes.map((n) => n.path));
+  const tasks = notes.map((n) => ({ ...n, assets: ownRepoAssets(repo, assets.get(n.path)) }));
+  const conflicts = assetConflicts({ path, assets: ownRepoAssets(repo, own) }, tasks, setup);
+  const partly = tree.truncated || notes.some((n) => !known("baseProps", n.path) || !known("taskAssets", n.path));
+  if (!conflicts.length && partly) throw Error("Some tasks couldn't be read.");
+  if (!conflicts.length) return "";
   const said = (t) => `${String(t.props.id ?? "").trim() || shownName(t.path)} (${t.props.status ?? ""}, ${t.props.assignee ?? ""})`;
   const lines = conflicts.slice(0, 3).map((c) => `${c.asset.path}${c.asset.folder ? "/" : ""}: ${c.tasks.map(said).join(", ")}`);
   return `Careful: other tasks in progress plan to change the same ${conflicts.length === 1 ? "asset" : "assets"}. ${lines.join("; ")}`
-    + `${conflicts.length > 3 ? `; and ${conflicts.length - 3} more` : ""}.`;
+    + `${conflicts.length > 3 ? `; and ${conflicts.length - 3} more` : ""}.${partly ? " Some tasks couldn't be read, so there may be more." : ""}`;
 }
 
 /** How long the Claim dialog waits for the other tasks' files before it lets the person decide without them. */
@@ -3838,7 +3836,7 @@ const CLAIM_CHECK_MS = 8000;
  */
 function confirmClaim(repo, path, text) {
   const status = h("p", { class: "claim-check", role: "status" }, "Checking which files other tasks plan to change…");
-  let timer, answered = false;
+  let timer, dialog, answered = false;
   const say = (said) => { answered = true; status.textContent = said; status.hidden = !said; return said; };
   const unknown = "The files other tasks plan to change couldn't be checked. Look at the task's Occupied assets before you start.";
   const looked = claimWarning(repo, path).catch(() => unknown).then(say);
@@ -3847,7 +3845,8 @@ function confirmClaim(repo, path, text) {
   return modal({
     title: `Claim ${shownName(path)}?`, text, body: [status],
     buttons: [{ label: "Cancel", value: false },
-      { label: "Claim", kind: "primary", onclick: async () => answered || !(await checked) }],
+      { label: "Claim", kind: "primary", onclick: async () => answered || (!(await checked) && dialog.open) }], // Cancel while it waits wins
+    onOpen: ({ dlg }) => { dialog = dlg; },
   }).then((ok) => { clearTimeout(timer); return Boolean(ok); });
 }
 

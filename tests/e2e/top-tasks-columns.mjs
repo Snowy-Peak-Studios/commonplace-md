@@ -111,7 +111,8 @@ try {
   await claimX2();
   await page.waitForFunction(() => !/Checking/.test(document.querySelector("dialog.modal[open] .claim-check")?.textContent ?? "Checking"), { timeout: 7000 });
   assert.deepEqual(await page.$eval("dialog.modal[open] .claim-check", e => [e.textContent, e.hidden]), ["", true]);
-  await cancel();
+  await page.tap("dialog.modal[open] .modal-foot button"); // Cancel, by touch
+  await page.waitForFunction(() => !document.querySelector("dialog.modal"));
   console.log("PASS Claim says nothing more when no other task plans the same files");
   // The other tasks can't be read this time: the dialog says so instead of staying silent.
   await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.includes("taskAssets:")) localStorage.removeItem(key); });
@@ -119,15 +120,38 @@ try {
   await page.waitForFunction(() => [...document.querySelectorAll(".suggest-row")].some(row => row.textContent.includes("X-2")));
   await page.evaluate(async () => {
     const { LocalSource } = await import("./src/local.js"), proto = LocalSource.prototype;
+    window.busy = () => Promise.reject(Error("No answer")); // how reading the busy task goes; null: as always
     for (const name of ["readText", "readBlobText"]) {
       const read = proto[name];
-      proto[name] = function (...args) { return args.some(a => /Busy/.test(String(a))) || name === "readBlobText" ? Promise.reject(Error("No answer")) : read.apply(this, args); };
+      proto[name] = function (...args) { return window.busy && (name === "readBlobText" || /Busy/.test(String(args[1]))) ? window.busy().then(() => read.apply(this, args)) : read.apply(this, args); };
     }
   });
-  await claimX2();
-  await page.waitForFunction(() => /couldn't be checked/.test(document.querySelector("dialog.modal[open] .claim-check")?.textContent), { timeout: 7000 });
-  await cancel();
+  const answer = async (re, timeout = 7000) => { await page.waitForFunction(re => new RegExp(re).test(document.querySelector("dialog.modal[open] .claim-check")?.textContent), { timeout }, re); };
+  const press = () => page.evaluate(() => document.querySelector("dialog.modal[open] .btn.primary").click());
+  const closed = () => page.waitForFunction(() => !document.querySelector("dialog.modal"));
+  await claimX2(); await answer("couldn't be checked"); await cancel(); await closed();
   console.log("PASS the Claim dialog says when the other tasks couldn't be checked");
+  // No answer at all: Cancel wins over a Claim that still waits, and after the time limit the person decides.
+  await page.evaluate(() => { window.busy = () => new Promise(done => { window.finishRead = done; }); });
+  await claimX2(); await press(); await page.waitForFunction(() => window.finishRead);
+  await page.keyboard.press("Escape"); await page.evaluate(() => window.finishRead()); await closed();
+  await new Promise(r => setTimeout(r, 300));
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll(".suggest-row")].some(row => row.textContent.includes("X-2") && !row.querySelector(".claimed"))), "nothing was claimed");
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.includes("taskAssets:")) localStorage.removeItem(key); });
+  await page.reload({ waitUntil: "networkidle0" });
+  await page.waitForFunction(() => [...document.querySelectorAll(".suggest-row")].some(row => row.textContent.includes("X-2")));
+  await page.evaluate(async () => {
+    const { LocalSource } = await import("./src/local.js"), proto = LocalSource.prototype;
+    for (const name of ["readText", "readBlobText"]) {
+      const read = proto[name];
+      proto[name] = function (...args) { return !window.back && (name === "readBlobText" || /Busy/.test(String(args[1]))) ? new Promise(() => {}) : read.apply(this, args); };
+    }
+  });
+  await claimX2(); await press(); await answer("couldn't be checked", 10000); await cancel(); await closed();
+  // The next Claim reads again what failed.
+  await page.evaluate(() => { window.back = true; });
+  await claimX2(); await answer("^$"); await cancel(); await closed();
+  console.log("PASS Cancel wins over a waiting Claim, the check has a time limit, and the next Claim checks again");
   for (const [path, fields] of [["Names.md", []], ["Custom.md", ["area", "missing", "parent", "priority"]]]) {
     await page.goto(BASE + "#/columns/" + path);
     await page.waitForSelector(".suggest-row");
