@@ -55,7 +55,7 @@ const mode=async m=>{
   assert.equal(await page.$eval('.doc',d=>d.classList.contains('editing')),m==='edit',`switched to ${m}`);
 };
 // The marker ("Paragraph 12", "Heading 14", …) at the top of the view, in the editor or the reading view, and how far it starts from the top: the
-// first one with any of it in sight, so a long block that starts above the top counts.
+// first one with more than 4 px of it in sight, so a long block that starts above the top counts.
 const atTop=where=>page.evaluate(where=>{
   const main=document.querySelector('#main'),top=main.getBoundingClientRect().top;
   const els=where==='edit'?[...document.querySelectorAll('.cm-line')]:[...document.querySelectorAll('.preview .note-body :is(p,h2,li,pre)')];
@@ -137,7 +137,7 @@ try{
   await page.setViewport({width:390,height:844});await wait(800);await mode('edit');await wait(300);
   assert.equal(await page.$eval('.preview',p=>p.hasAttribute('data-slide')||!!p.querySelector('.align-padded')),false,'a phone shows one view: nothing slides or is padded');
   await scrollTo(3000);const e3=await atTop('edit');await mode('read');const r3=await atTop('read');
-  assert.ok(r3&&r3.key===e3.key,`phone: Edit to Read keeps ${e3.key} at the top (${JSON.stringify(r3)})`);
+  assert.ok(r3&&r3.key===e3.key&&Math.abs(r3.d-e3.d)<40,`phone: Edit to Read keeps ${e3.key} at the top (${JSON.stringify(r3)})`);
   console.log(`PASS phone: one view at a time, switching keeps ${e3.key} at the top`);
   assert.deepEqual(errors,[]);console.log('PASS no page errors');
 }finally{await browser.close();}
