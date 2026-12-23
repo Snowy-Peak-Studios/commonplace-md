@@ -28,7 +28,7 @@ import { createEditor, createCommentEditor, setEditorText, createMergeView, lang
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, carryProps, reviveDates } from "./bases.js";
-import { store, readDrafts, packDrafts, upgradeRepo, upgradeInboxOverview, artFor, keepArt } from "./store.js";
+import { store, readDrafts, packDrafts, upgradeRepo, sameRepo, joinRepos, upgradeInboxOverview, artFor, keepArt } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView } from "./print.js";
 import { exportPdf } from "./pdf-export.js";
@@ -331,6 +331,37 @@ const savedOn = (repo = app.repo) => (isLocal(repo) ? "this device" : "GitHub");
 if (app.repos.some((r) => upgradeRepo(r) !== r)) {
   app.repos = app.repos.map(upgradeRepo);
   store.set("repos", app.repos);
+}
+
+/** The list of vaults as this tab last read or stored it: what differs in the storage now is another tab's doing. */
+let knownRepos = structuredClone(app.repos);
+
+/** Takes a list from another tab. An unchanged vault stays the same object; a changed one is read again when it opens. */
+function takeRepos(list, had = app.repos) {
+  const next = list.map((r) => had.find((x) => x.id === r.id && sameRepo(x, r)) ?? r);
+  forgetTrees(app.repos.filter((r) => !next.includes(r)).map((r) => r.id));
+  app.repos = next;
+}
+
+/** Reads what other tabs did to the list of vaults meanwhile. */
+function syncRepos() {
+  const stored = store.get("repos");
+  if (!Array.isArray(stored)) return;
+  takeRepos(joinRepos(knownRepos, app.repos, stored));
+  knownRepos = stored;
+}
+
+/**
+ * Keeps a changed list of vaults, with what other tabs did to it meanwhile. `from`: the list it was made from, when
+ * that isn't the one this tab last read. Resolves to whether the browser could store it.
+ */
+function keepRepos(repos, from = knownRepos) {
+  const stored = store.get("repos");
+  const next = joinRepos(from, repos, Array.isArray(stored) ? stored : from);
+  const kept = store.set("repos", next);
+  takeRepos(next, [...repos, ...app.repos]);
+  if (kept) knownRepos = structuredClone(next);
+  return kept;
 }
 
 const fullPath = (repo, path) => (repo.folder ? `${repo.folder.replace(/\/+$/, "")}/${path}` : path);
@@ -976,6 +1007,7 @@ async function route() {
   }
   const nav = ++app.nav;
   const switched = app.repo !== repo;
+  if (switched && app.repo?.id === repo.id) app.trees.delete(repo.id); // its settings changed in another tab
   if (switched) {
     app.repo = repo;
     store.set("lastRepo", repo.id);
@@ -3385,9 +3417,8 @@ async function openOverviewSetup() {
       const text = mod.writeOverviewNote(existing.text, options);
       if (fresh) {
         if (!(await local.create(repo, { seed: [{ path, bytes: new TextEncoder().encode(text) }] }))) throw new Error("This dashboard already has files. Choose another one.");
-        const next = [...app.repos, repo];
-        if (!store.set("repos", next)) { await local.remove(repo); throw new Error("Can't keep the dashboard settings in this browser."); }
-        app.repos = next;
+        const before = app.repos;
+        if (!keepRepos([...app.repos, repo])) { app.repos = before; await local.remove(repo); throw new Error("Can't keep the dashboard settings in this browser."); }
       } else await gh.writeText(repo, path, text, existing.sha, "Update private inbox overview");
       if (!store.set("inboxOverview", { version: 1, enabled: true, repo: repo.id, path })) throw new Error("The private note was saved, but the overview switch could not be kept. Check browser storage.");
       app.trees.delete(repo.id);
@@ -3405,6 +3436,12 @@ async function openOverviewSetup() {
 }
 
 window.addEventListener("storage", (event) => {
+  if (event.key === "commonplace:repos") {
+    const none = !app.repos.length;
+    syncRepos();
+    renderRepoPicker();
+    if (none && app.repos.length && !$("#main .settings-page")) route(); // the first vault: no more "nothing here yet"
+  }
   if (event.key === "commonplace:fonts") applyFonts();
   if (event.key === "commonplace:noteWidth" || event.key === "commonplace:noteWidthCustom") applyNoteWidth();
   if (event.key === "commonplace:codeColours") applyCodeColours();
@@ -5825,13 +5862,13 @@ function joinRepo(params) {
 
 /** Adds a shared repo to this device (or finds it there) and returns it. */
 function addRepo(r) {
+  syncRepos();
   const same = app.repos.find((x) => x.owner.toLowerCase() === r.owner.toLowerCase() && x.repo.toLowerCase() === r.repo.toLowerCase());
   if (same) return same;
   let id = r.repo.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "repo";
   while (app.repos.some((x) => x.id === id)) id += "-2";
   const added = { id, ...r };
-  app.repos = [...app.repos, added];
-  store.set("repos", app.repos);
+  keepRepos([...app.repos, added]);
   renderRepoPicker();
   return added;
 }
@@ -6684,6 +6721,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
         let made = null;
         try {
           const seed = opening ? [] : starter?.files ?? emptyVault(label, kind);
+          syncRepos(); // another tab may have taken the name
           let id = `local-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "vault"}`;
           while (app.repos.some((x) => x.id === id)) id += "-2";
           const r = {
@@ -6698,8 +6736,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
             throw new Error("There are notes there already, so the copy wasn't restored. Pick another name or place.");
           }
           if (opening || !seeded) Object.assign(r, { home: "", inbox: "", inboxes: "", notes: "", template: "", vault: false });
-          app.repos.push(r);
-          store.set("repos", app.repos);
+          keepRepos([...app.repos, r]);
           renderRepoPicker();
           return r;
         } catch (e) {
@@ -6730,8 +6767,7 @@ async function removeLocalVault(r) {
   if (!ok) return;
   if (app.file?.repo.id === r.id && (app.file.dirty || hasCaptureDraft(app.file))) return toast(`Not removed: ${shownName(app.file.path)} has unsaved changes. Save or discard them first.`, "error");
   try { await local.remove(r); } catch (e) { toast(e.message, "error"); }
-  app.repos = app.repos.filter((x) => x.id !== r.id);
-  store.set("repos", app.repos);
+  keepRepos(app.repos.filter((x) => x.id !== r.id));
   const open = readingVault() && app.repo.id === r.id;
   app.trees.delete(r.id);
   if (app.repo?.id === r.id) app.repo = null;
@@ -6950,14 +6986,15 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
           icon("trash"), loc ? "Remove this vault" : "Remove this repo"))));
   };
   const newCard = () => repoCard({ owner: store.get("user")?.login || "", branch: "main", home: "README.md" }, true);
-  forms.append(...app.repos.map((r) => repoCard(r)));
+  const drawn = app.repos; // another tab may change the list while the form is open
+  forms.append(...drawn.map((r) => repoCard(r)));
   if (adding || !app.repos.length) forms.append(newCard());
   const saveRepos = () => {
     const ids = new Set();
     const repos = [...forms.querySelectorAll("details.repo-card")].map((card) => {
       const v = (n) => card.querySelector(`[name=${n}]`).value.trim();
       if (card.dataset.local) {
-        const old = app.repos.find((x) => x.id === card.dataset.id);
+        const old = drawn.find((x) => x.id === card.dataset.id);
         if (!old) return null;
         ids.add(old.id);
         return {
@@ -6980,10 +7017,9 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     const kept = new Set(repos.map(repoKey));
     const discovery = store.get("discovery") || {};
     const removed = new Set((discovery.removed || []).filter((k) => !kept.has(k)));
-    for (const r of app.repos) if (!isLocal(r) && !kept.has(repoKey(r))) removed.add(repoKey(r));
+    for (const r of drawn) if (!isLocal(r) && !kept.has(repoKey(r))) removed.add(repoKey(r));
     store.set("discovery", { ...discovery, removed: [...removed] });
-    app.repos = repos;
-    store.set("repos", repos);
+    keepRepos(repos, drawn);
     app.trees.clear();
     app.repo = null;
     renderRepoPicker();
@@ -7446,8 +7482,7 @@ async function addPackedExample() {
       home: "Home.md", inbox: "", inboxes: "", notes: "", template: "", vault: false, ...starter.settings, label: "Example notes",
     };
     await local.create(r, { handle: null, seed: starter.files });
-    app.repos.push(r);
-    store.set("repos", app.repos);
+    keepRepos([...app.repos, r]);
     renderRepoPicker();
   } catch (e) {
     toast(`The example notes couldn't be opened here: ${e.message}`, "error");

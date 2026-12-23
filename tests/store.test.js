@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { migratePrefix, upgradeRepo, artKey, readArt, artFor, keepArt, readDrafts, packDrafts } from "../src/store.js";
+import { migratePrefix, upgradeRepo, sameRepo, joinRepos, artKey, readArt, artFor, keepArt, readDrafts, packDrafts } from "../src/store.js";
 
 /** A Storage-like object over a Map, as localStorage behaves. */
 function fakeStorage(entries = {}) {
@@ -102,4 +102,32 @@ test("a note's drafts are stored newest first, and one stored before is still re
   for (const bad of [null, undefined, "x", 3, {}, { text: 5 }]) assert.deepEqual(readDrafts(bad), []);
   assert.deepEqual(readDrafts({ ...one, older: "x" }), [one]);
   assert.deepEqual(readDrafts({ ...one, older: [null, two] }), [one, two]);
+});
+
+test("two tabs' lists of vaults join: what either added or changed stays, what either removed goes", () => {
+  const notes = { id: "notes", owner: "o", repo: "notes", branch: "main", folder: "", label: "Notes" };
+  const work = { id: "work", owner: "o", repo: "work", branch: "main", folder: "", label: "Work" };
+  const diary = { id: "local-diary", local: "browser", owner: "", repo: "", label: "Diary" };
+  const recipes = { id: "local-recipes", local: "browser", owner: "", repo: "", label: "Recipes" };
+  const base = [notes, work], ids = (list) => list.map((r) => r.id);
+  assert.deepEqual(joinRepos(base, base, base), base);
+  assert.deepEqual(ids(joinRepos(base, [...base, diary], [...base, recipes])), ["notes", "work", "local-recipes", "local-diary"]);
+  assert.deepEqual(ids(joinRepos(base, [work], [...base, recipes])), ["work", "local-recipes"]);
+  assert.deepEqual(ids(joinRepos(base, [...base, diary], [notes])), ["notes", "local-diary"], "removed in the other tab: it doesn't come back");
+  assert.deepEqual(joinRepos([], [diary], []), [diary]);
+  // Changed in one tab, or in both: this tab's own change is the newer.
+  const renamed = { ...notes, label: "My notes" }, moved = { ...notes, folder: "Wiki" };
+  assert.equal(joinRepos(base, base, [renamed, work])[0].label, "My notes");
+  assert.equal(joinRepos(base, [moved, work], base)[0].folder, "Wiki");
+  assert.deepEqual(joinRepos(base, [moved, work], [renamed, work])[0], moved);
+  assert.equal(joinRepos(base, base, structuredClone(base))[0], notes, "an unchanged vault stays the same object");
+  // Added in both tabs: the same repo once, another one with the same id under an id of its own.
+  const mine = { ...diary, id: "x", local: undefined, owner: "O", repo: "X", branch: "main", label: "Mine" };
+  assert.deepEqual(joinRepos([], [mine], [{ ...mine, id: "x-2", owner: "o", repo: "x", label: "Theirs" }]).map((r) => [r.id, r.label]), [["x-2", "Mine"]]);
+  assert.deepEqual(joinRepos([], [mine], [{ ...mine, owner: "someone" }]).map((r) => [r.id, r.owner]), [["x", "someone"], ["x-2", "O"]]);
+});
+
+test("a vault's entry is the same with its fields in another order, or an empty one missing", () => {
+  assert(sameRepo({ id: "a", inbox: "", vault: false }, { vault: false, id: "a" }));
+  assert(!sameRepo({ id: "a", vault: true }, { id: "a" }));
 });

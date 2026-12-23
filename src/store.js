@@ -108,6 +108,40 @@ export function upgradeRepo(r) {
   return r;
 }
 
+/** Whether two entries of the list of vaults say the same; an empty field is the same as none. */
+export function sameRepo(a, b) {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => JSON.stringify(a[k] || "") === JSON.stringify(b[k] || ""));
+}
+
+const placeOf = (r) => (r.local ? `local:${r.id}` : [r.owner, r.repo].join("/").toLowerCase() + `:${r.branch || ""}:${r.folder || ""}`);
+
+/**
+ * One list of vaults from two tabs: `base` is the list this tab started from, `mine` the one it wants to keep, `theirs`
+ * the one stored now. What each added or changed stays, and what either removed goes. When both changed a vault, `mine`
+ * is the newer. The entries are the given objects, so an unchanged one is still the same vault to the app.
+ */
+export function joinRepos(base, mine, theirs) {
+  const find = (list, id) => list.find((r) => r.id === id);
+  const out = [];
+  for (const r of theirs) {
+    const was = find(base, r.id), now = find(mine, r.id);
+    if (!was) out.push(r); // added in another tab
+    else if (now) out.push(sameRepo(now, was) && !sameRepo(now, r) ? r : now);
+  }
+  for (const r of mine) {
+    if (find(base, r.id)) continue; // kept above, or removed in another tab
+    const same = out.findIndex((x) => !find(base, x.id) && placeOf(x) === placeOf(r));
+    if (same >= 0) { // added in both
+      out[same] = out[same].id === r.id ? r : { ...r, id: out[same].id };
+      continue;
+    }
+    let id = r.id;
+    while (find(out, id)) id += "-2";
+    out.push(id === r.id ? r : { ...r, id });
+  }
+  return out;
+}
+
 /** Missing, legacy or malformed overview preferences never enable cross-vault reading. */
 export function upgradeInboxOverview(value) {
   const off = { version: 1, enabled: false, repo: "", path: "" };

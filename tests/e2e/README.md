@@ -129,6 +129,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node weak-connection.mjs <screenshots-folder>` saves a note GitHub gets but never answers: after about 20 seconds the save waits on the device, and the next one goes on it with no false conflict. The vault is fictional and every GitHub request is answered in the script.
 
+## Two tabs
+
+`node two-tabs.mjs <screenshots-folder>` opens the app in two tabs: a vault added, renamed or removed in one shows in the other, and survives a Settings form the other had open before. Vaults in the browser only, no request to GitHub.
+
 ## Combining save conflicts
 
 `node save-conflicts.mjs <screenshots-folder>` uses fictional notes and intercepts every GitHub request. `BASE` defaults to port 8784. It checks automatic saves of disjoint lines and front-matter fields, real-clash preview/save and cancellation, immutable originals for restored drafts, missing-original fallback, bounded repeated remote saves, typing during an accepted retry and offline queue fallback. Desktop/phone light/dark screenshots show the overlap review. No real repository is changed.
