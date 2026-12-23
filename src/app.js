@@ -1587,6 +1587,7 @@ function setupFormattingTools() {
     e.preventDefault();
     const next = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length;
     activate(list[next]); list[next].focus();
+    list[next].scrollIntoView({ block: "nearest", inline: "nearest" }); // whole, also in a phone's scrolling row
   });
 }
 
@@ -1668,7 +1669,7 @@ async function openInsertMenu(f) {
   const onKey = (event) => {
     const i = shown.indexOf(chosen);
     const moves = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: shown.length - 1, PageDown: i + 5, PageUp: i - 5 };
-    if (event.key in moves && shown.length && !(event.key in { Home: 1, End: 1 } && search.value)) {
+    if (event.key in moves && shown.length && !(event.key in { Home: 1, End: 1 } && event.target === search && search.value)) {
       event.preventDefault();
       choose(shown[Math.max(0, Math.min(shown.length - 1, moves[event.key]))], true);
     } else if (event.key === "Enter") {

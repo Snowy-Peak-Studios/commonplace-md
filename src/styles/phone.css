@@ -30,6 +30,8 @@
   .edit-tools { flex-wrap: nowrap; padding: 5px 8px; gap: 2px; overflow-x: auto; overscroll-behavior-x: contain; scroll-padding: 0 100px 0 8px; scrollbar-width: thin; }
   .edit-tools > .btn { flex: none; }
   .edit-tools > #insert-btn { position: sticky; right: -8px; z-index: 1; border-color: transparent; border-left-color: var(--line); border-radius: 0; background: var(--bg); }
+  .edit-tools > #insert-btn:hover { background: var(--bg-soft); }
+  .edit-tools > #insert-btn:focus-visible { outline-offset: -2px; }
   .edit-tools .format-control, .edit-tools .btn { min-height: 44px; }
   .edit-tools .format-control { width: 44px; }
   .edit-tools .format-heading { height: 44px; width: 100px; }

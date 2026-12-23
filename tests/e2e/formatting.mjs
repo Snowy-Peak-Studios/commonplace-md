@@ -12,6 +12,7 @@ const NOTE = "---\ntitle: Writer\n---\n\n# Writer\n\nAlpha Beta.\n\nOne\nTwo\n";
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true });
 const page = await browser.newPage();
 const errors = [], remote = [];
+page.on("dialog", (d) => d.accept()); // "Leave the page?", if a save is still under way
 page.on("pageerror", (e) => errors.push(e.message));
 await page.setRequestInterception(true);
 page.on("request", (r) => {
@@ -169,7 +170,10 @@ try {
     // With the keys, every control comes out from under Insert.
     await page.focus('[data-format="bold"]');
     for (let i = 0; i < 10; i++) {
-      assert.ok(await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return document.activeElement.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) || document.activeElement.contains(document.elementFromPoint(r.right - 3, r.top + r.height / 2)); }), `control ${i} shows when it has the focus`);
+      assert.ok(await page.evaluate(() => { // both its sides, not only a part of it
+        const a = document.activeElement, r = a.getBoundingClientRect(), y = r.top + r.height / 2;
+        return [r.left + 2, r.right - 2].every((x) => a.contains(document.elementFromPoint(x, y)));
+      }), `control ${i} shows whole when it has the focus`);
       await page.keyboard.press("ArrowRight");
       await pause(60);
     }
@@ -197,7 +201,8 @@ try {
     const after = await state();
     assert.notEqual(after.text, before); assert.match(after.text, /\| /);
     await key("s"); // a changed note asks before the page is loaded again
-    await page.waitForFunction(() => document.querySelector("#save-btn").disabled);
+    await page.waitForFunction(() => document.querySelector("#save-btn:disabled:not(.busy)"));
+    await pause(300);
   }
   pass("on a phone the row scrolls by touch and by keys, and Insert opens without the keyboard");
   await page.setViewport({ width: 1440, height: 1000 });
