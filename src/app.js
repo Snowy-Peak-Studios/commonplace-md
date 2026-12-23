@@ -1194,6 +1194,7 @@ async function openFile(repo, tree, path, heading, nav) {
     tree.files.set(path, data.sha);
     tree.version = ++treeVersion;
   }
+  if (kind === "md") baseCache("baseProps", repo)[data.sha] ??= noteProps(data.text); // boards and lists needn't read it again
   rememberRecent(repo, path);
   renderShortcuts();
   renderFile();
@@ -1948,18 +1949,30 @@ function useTaskSetup(repo, setup) {
 /**
  * Some notes' properties (every task, or every sprint), read once per tree version from the bases' cache:
  * `${repo id}:${what}` -> { version, notes, load }. Until a new version is read, the last one's notes are
- * shown; the open note is drawn again when it's in.
+ * shown; the open note is drawn again when it's in. `unread`: the notes that couldn't be read (no connection just
+ * then). They keep the fields last known, and are read again at a later draw, or once one of them was opened.
  */
 const propLoads = new Map();
+const READ_AGAIN_AFTER = 5000;
 function notesWithProps(repo, what, wanted) {
   const tree = app.trees.get(repo.id);
   const key = `${repo.id}:${what}`;
   const known = propLoads.get(key);
   if (!tree) return { notes: null };
-  if (known?.version === tree.version) return known;
-  const entry = { version: tree.version, notes: known?.notes ?? null };
+  const again = known?.version === tree.version;
+  const isRead = (p) => Object.hasOwn(baseCache("baseProps", repo), tree.files.get(p));
+  if (again && !(known.unread.length && (Date.now() - known.at > READ_AGAIN_AFTER || known.unread.some(isRead)))) return known;
+  const entry = { version: tree.version, notes: known?.notes ?? null, unread: known?.unread ?? [], at: Date.now() };
   entry.load = baseNotes(repo, tree, [...tree.files.keys()].filter(wanted))
-    .then((notes) => { entry.notes = notes; redrawNote(); }, () => { propLoads.delete(key); });
+    .then((notes) => {
+      const unread = new Set(notes.map((n) => n.path).filter((p) => !isRead(p)));
+      const last = new Map(unread.size ? known?.notes?.map((n) => [n.path, n]) : []);
+      const changed = !again || unread.size !== known.unread.length;
+      entry.notes = notes.map((n) => (unread.has(n.path) && last.get(n.path)) || n);
+      entry.unread = [...unread];
+      entry.at = Date.now();
+      if (changed) redrawNote();
+    }, () => { propLoads.delete(key); });
   propLoads.set(key, entry);
   return entry;
 }

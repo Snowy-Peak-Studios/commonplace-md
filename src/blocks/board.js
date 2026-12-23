@@ -73,6 +73,9 @@ function fillBoards(root, f, context) {
     const sprint = options.sprint ? pickSprint(sprints(sprintList, isoDate()), options.sprint, (target) => resolve(target, f.path)) : null;
     const identity = f.myBoards?.get(index) ?? null;
     const columns = boardColumns(tasks.notes, options, setup, { sprint, resolve, identity });
-    el.replaceWith(taskBoard(f, columns, setup, options, index, identity));
+    const board = taskBoard(f, columns, setup, options, index, identity), n = tasks.unread.length;
+    if (n) board.prepend(h("p", { class: "board-muted board-unread", role: "status" },
+      `${n} ${n === 1 ? "task" : "tasks"} couldn't be read just now, so a card may be missing or show older fields. Open the board again to retry.`));
+    el.replaceWith(board);
   });
 }
