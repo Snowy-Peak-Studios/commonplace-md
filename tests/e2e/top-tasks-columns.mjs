@@ -27,10 +27,11 @@ try {
       "Inbox.md": "---\nowner: Example User\n---\n# Inbox\n```top-tasks\nrange: 10\nowner: Example User\nfields: parent, state, priority, area\n```\n",
       "Names.md": "# Names\n```top-tasks\nrange: 10\nowner: Example User\nfields:\n```\n",
       "Custom.md": "# Custom order\n```top-tasks\nrange: 10\nowner: Example User\nfields: area, missing, parent, priority\n```\n",
-      "Tasks/Without parent.md": task("X-1"),
-      "Tasks/With parent.md": task("X-2", `part_of: \"[[${parent}]]\"\n`),
+      "Tasks/Without parent.md": task("X-1") + "```assets\nsrc/shared.js\nsrc/own.js\n```\n",
+      "Tasks/With parent.md": task("X-2", `part_of: \"[[${parent}]]\"\n`) + "```assets\nsrc/free.js\n```\n",
       "Tasks/Agent work.md": task("X-3", 'assignee: "Example User (Helper)"\n').replace("status: To Do", "status: In Progress"),
       "Tasks/Waiting.md": task("X-4").replace("status: To Do", "status: Waiting"),
+      "Tasks/Busy.md": task("X-6", 'assignee: "Another Person (Helper)"\n').replace("status: To Do", "status: In Progress") + "```assets\nsrc/shared.js\n```\n",
       [`Tasks/${parent}.md`]: task("X-5").replace("type: Story", "type: Epic"),
     };
     await new LocalSource().create(repo, { seed: Object.entries(files).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })) });
@@ -86,11 +87,47 @@ try {
     return (await new LocalSource().readText(JSON.parse(localStorage.getItem("commonplace:repos"))[0], "Tasks/Without parent.md")).text;
   });
   assert.match(saved, /priority: High/);
-  await page.evaluate(() => [...document.querySelectorAll(".suggest-row")].find(row => row.textContent.includes("X-1")).querySelector(".suggest-actions button").click());
-  await page.waitForSelector("dialog.modal[open] .btn.primary");
-  await page.click("dialog.modal[open] .btn.primary");
+  // The very first Claim, pressed again before the other tasks' files are read: it waits, warns and stays open.
+  await page.evaluate(() => {
+    [...document.querySelectorAll(".suggest-row")].find(row => row.textContent.includes("X-1")).querySelector(".suggest-actions button").click();
+    document.querySelector("dialog.modal[open] .btn.primary").click();
+  });
+  await page.waitForFunction(() => /Careful/.test(document.querySelector("dialog.modal[open] .claim-check")?.textContent), { timeout: 8000 });
+  assert.match(await page.$eval("dialog.modal[open] .claim-check", e => e.textContent), /change the same asset\. src\/shared\.js: X-6 \(In Progress, Another Person \(Helper\)\)\.$/);
+  await new Promise(r => setTimeout(r, 300));
+  assert.ok(await page.$("dialog.modal[open] .claim-check"), "the warning is read before anything is saved");
+  for (const scheme of ["light", "dark"]) for (const [name, width, height] of [["desktop", 1440, 900], ["phone", 390, 844]]) {
+    await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]); await page.setViewport({ width, height });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: `${OUT}/claim-warning-${name}-${scheme}.png` });
+  }
+  console.log("PASS the first Claim warns about files another task in progress plans to change");
+  await page.focus("dialog.modal[open] .btn.primary"); await page.keyboard.press("Enter");
   await page.waitForFunction(() => [...document.querySelectorAll(".suggest-row")].some(row => row.textContent.includes("X-1") && row.querySelector(".claimed")));
   await page.setViewport({ width: 1440, height: 900 });
+  // Files nobody else plans, beside tasks with no list of their own: nothing to say.
+  const claimX2 = () => page.evaluate(() => [...document.querySelectorAll(".suggest-row")].find(row => row.textContent.includes("X-2")).querySelector(".suggest-actions button").click());
+  const cancel = () => page.evaluate(() => [...document.querySelectorAll("dialog.modal[open] button")].find(b => b.textContent === "Cancel").click());
+  await claimX2();
+  await page.waitForFunction(() => !/Checking/.test(document.querySelector("dialog.modal[open] .claim-check")?.textContent ?? "Checking"), { timeout: 7000 });
+  assert.deepEqual(await page.$eval("dialog.modal[open] .claim-check", e => [e.textContent, e.hidden]), ["", true]);
+  await cancel();
+  console.log("PASS Claim says nothing more when no other task plans the same files");
+  // The other tasks can't be read this time: the dialog says so instead of staying silent.
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.includes("taskAssets:")) localStorage.removeItem(key); });
+  await page.reload({ waitUntil: "networkidle0" });
+  await page.waitForFunction(() => [...document.querySelectorAll(".suggest-row")].some(row => row.textContent.includes("X-2")));
+  await page.evaluate(async () => {
+    const { LocalSource } = await import("./src/local.js"), proto = LocalSource.prototype;
+    for (const name of ["readText", "readBlobText"]) {
+      const read = proto[name];
+      proto[name] = function (...args) { return args.some(a => /Busy/.test(String(a))) || name === "readBlobText" ? Promise.reject(Error("No answer")) : read.apply(this, args); };
+    }
+  });
+  await claimX2();
+  await page.waitForFunction(() => /couldn't be checked/.test(document.querySelector("dialog.modal[open] .claim-check")?.textContent), { timeout: 7000 });
+  await cancel();
+  console.log("PASS the Claim dialog says when the other tasks couldn't be checked");
   for (const [path, fields] of [["Names.md", []], ["Custom.md", ["area", "missing", "parent", "priority"]]]) {
     await page.goto(BASE + "#/columns/" + path);
     await page.waitForSelector(".suggest-row");

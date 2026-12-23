@@ -138,7 +138,7 @@ Each block's options, with examples: the [block reference](blocks.md).
 
 ### Shared task ownership
 
-Unassigned tasks form a shared backlog: give each person a `top-tasks` block with their own `owner`, the shared `areas`, and `sprint: off` to include unplanned tasks too. Claim saves In Progress and the block owner together. Starting an unassigned task through its status, a board or the editor assigns the signed-in person (their inbox name, or GitHub handle). Existing assignees and epics stay unchanged. Local vaults use the explicitly configured own inbox owner; without an identity the assignee stays empty. This also works with Sprint disabled.
+Unassigned tasks form a shared backlog: give each person a `top-tasks` block with their own `owner`, the shared `areas`, and `sprint: off` to include unplanned tasks too. Claim saves In Progress and the block owner together. Its dialog first checks which files other tasks in progress plan to change (their [assets](blocks.md#assets)): it warns when the task shares one, and says so when it couldn't check. Starting an unassigned task through its status, a board or the editor assigns the signed-in person (their inbox name, or GitHub handle). Existing assignees and epics stay unchanged. Local vaults use the explicitly configured own inbox owner; without an identity the assignee stays empty. This also works with Sprint disabled.
 
 ### Work joins the current sprint
 
