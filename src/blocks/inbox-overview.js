@@ -6,7 +6,7 @@ import { noteProps } from "../bases.js";
 import { store } from "../store.js";
 
 // The app's helpers, set by fill on every render (blockContext in src/app.js).
-let ctx, BLOBS_PER_QUERY, IS_SHA, app, chunks, fill, fullPath, h, hrefFor, loadOverviewModule, loadTree, loginFor, mirror, overviewPrefs, readMarker, reviewSummary;
+let ctx, BLOBS_PER_QUERY, IS_SHA, app, chunks, fill, fillFolds, fullPath, h, hrefFor, loadOverviewModule, loadTree, loginFor, mirror, overviewPrefs, readMarker, reviewSummary;
 
 export default {
   fences: ["inbox-overview"],
@@ -20,7 +20,7 @@ export default {
 };
 
 function fillInboxOverview(root, f, context) {
-  ({ BLOBS_PER_QUERY, IS_SHA, app, chunks, fill, fullPath, h, hrefFor, loadOverviewModule, loadTree, loginFor, mirror, overviewPrefs, readMarker, reviewSummary } = ctx = context);
+  ({ BLOBS_PER_QUERY, IS_SHA, app, chunks, fill, fillFolds, fullPath, h, hrefFor, loadOverviewModule, loadTree, loginFor, mirror, overviewPrefs, readMarker, reviewSummary } = ctx = context);
   const blocks = [...root.querySelectorAll(".inbox-overview-block")];
   if (!blocks.length) return;
   const prefs = overviewPrefs();
@@ -41,6 +41,7 @@ function fillInboxOverview(root, f, context) {
     loadOverviewModule().then((mod) => {
       if (!current()) return;
       mod.mountOverview(el, options, { h, fill, icon, current, repos: () => app.repos, href: hrefFor, reviewSummary,
+        folds: (list) => fillFolds(list, f.repo, f.path, "overview:"),
         read: readOverviewSource,
         prune: (keys) => {
           const kept = store.get("inboxOverviewSourceSettings", {});

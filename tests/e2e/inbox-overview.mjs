@@ -83,12 +83,19 @@ try{
  console.log('PASS multiple owners, per-owner credentials, read-only remote access, exact branch/folder identity, repeated IDs/captures, disabled/locked/missing/revoked isolation');
  const compact=await page.$$eval('[data-overview-key]',rows=>rows.map(row=>({name:row.querySelector('.overview-origin').textContent,detail:row.querySelector('.overview-row-source')?.textContent||'',heading:!!row.querySelector('.overview-row-heading .suggest-name'),sameLine:Math.abs(row.querySelector('.overview-origin').getBoundingClientRect().top-row.querySelector('.suggest-name').getBoundingClientRect().top)<20})));
  assert(compact.every(row=>row.heading&&row.sameLine));assert(compact.some(row=>row.name==='Local notes'&&!row.detail));assert(compact.filter(row=>row.name==='Team notes').every(row=>row.detail));assert(compact.some(row=>row.name==='Family notes'&&row.detail.includes('local-two')));
+ // One fold arrow a heading: when first drawn, after Refresh and on a phone.
+ const arrows=()=>page.$$eval('.preview :is(h1,h2,h3)',all=>all.map(e=>e.querySelectorAll('.fold').length));
+ const redraw=async()=>{await page.evaluate(()=>{globalThis.__kept=document.querySelector('.inbox-overview');});for(const n of [2,1]){await page.click(`#mode button:nth-child(${n})`);await new Promise(r=>setTimeout(r,300));}assert(await page.evaluate(()=>globalThis.__kept===document.querySelector('.inbox-overview')),'the overview is kept');};
+ const hidden=()=>page.$$eval('.overview-kind',all=>all.map(e=>getComputedStyle(e.querySelector('ol')).display==='none'));
+ const one=async(when,count=3)=>assert.deepEqual(await arrows(),Array(count).fill(1),when);
+ await one('first');await refresh();await one('refresh');
  await page.waitForNetworkIdle({idleTime:500});await settled();await page.screenshot({path:OUT+'/desktop-light.png',fullPage:true});
  await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await settled();await page.screenshot({path:OUT+'/desktop-dark.png',fullPage:true});
  for(const width of [375,320]){
   await page.setViewport({width,height:844,isMobile:true,hasTouch:true});await page.waitForNetworkIdle({idleTime:500});await settled();
   if(await page.evaluate(()=>document.body.classList.contains('side-open')))await page.click('#side-close');
   await page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);
+  await one('phone');
   for(const theme of ['dark','light']){
    await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:theme}]);await settled();await checkCompactPhone();
    await page.screenshot({path:OUT+(width===375?'/phone-':'/phone-320-')+theme+'.png',fullPage:true});
@@ -129,6 +136,14 @@ try{
  // Separate no-token browser context: local-only aggregation must never call GitHub.
  await page.evaluate(async()=>{const {LocalSource}=await import('./src/local.js');const {overviewBlock}=await import('./src/inbox-overview.js');const repos=JSON.parse(localStorage.getItem('commonplace:repos')).filter(r=>['dashboard','local-one','local-two'].includes(r.id));const dash=repos[0],local=new LocalSource();const data=await local.readText(dash,'Dashboard.md');await local.writeText(dash,'Dashboard.md','# Local inboxes\n'+overviewBlock({context:'Local only',show:['reviews'],limit:50,reviewStatuses:['Testing'],sources:repos.slice(1).map(r=>({kind:'browser',vault:r.id,inbox:'Inbox.md',person:'Ana Lee',login:''}))}),data.sha,'fixture');localStorage.setItem('commonplace:repos',JSON.stringify(repos));for(const k of ['token','tokens','user'])localStorage.removeItem('commonplace:'+k);localStorage.setItem('commonplace:inboxOverview',JSON.stringify({version:1,enabled:true,repo:'dashboard',path:'Dashboard.md'}));});
  requests.length=0;await page.goto(BASE+'#/dashboard/Dashboard.md',{waitUntil:'networkidle0'});await page.reload({waitUntil:'networkidle0'});await settled();assert.equal(await page.$$eval('.overview-kind[aria-label="For review"] li',x=>x.length),2);assert.equal(requests.length,0);console.log('PASS no-token local-only overview with zero GitHub requests');
+ // The same when the note is drawn again around the kept overview, and after a reload.
+ await redraw();await one('redraw',2);await redraw();await one('second redraw',2);
+ await page.focus('.overview-kind[aria-label="For review"] h3 .fold');await page.keyboard.press('Enter');assert.deepEqual(await hidden(),[true]);
+ await page.click('.preview h1 .fold');await page.click('.preview h1 .fold');assert.deepEqual(await hidden(),[true],'the title\'s arrow leaves the overview\'s folds alone');
+ await refresh();await one('folded, refresh',2);assert.deepEqual(await hidden(),[true]);await redraw();await one('folded, redraw',2);assert.deepEqual(await hidden(),[true]);
+ await page.reload({waitUntil:'networkidle0'});await settled();await one('folded, reload',2);assert.deepEqual(await hidden(),[true],'the fold is remembered');
+ await page.click('.overview-kind[aria-label="For review"] h3 .fold');assert.deepEqual(await hidden(),[false]);
+ console.log('PASS one fold arrow a heading, by mouse and keyboard, kept through Refresh, a redraw and a reload');
  await changePrefs({enabled:false,repo:'',path:''});await go('settings?tab=device');await page.click('.overview-setting button');await page.waitForSelector('.overview-source-choice');await page.evaluate(()=>{globalThis.__localReads=[];[...document.querySelectorAll('.modal button')].find(b=>b.textContent==='Save and open overview').click();});await page.waitForFunction(()=>JSON.parse(localStorage.getItem('commonplace:inboxOverview')).repo.startsWith('inbox-'));await settled();assert.match(await page.$eval('.inbox-overview',e=>e.textContent),/No sources selected/);assert(!await page.evaluate(()=>globalThis.__localReads.some(r=>['local-one','local-two'].includes(r[1]))));assert.equal(requests.length,0);await go('settings?tab=device');await page.waitForSelector('.overview-setting');assert(await page.$eval('.overview-setting input',e=>e.checked));console.log('PASS fresh private dashboard creation, empty sources read none, and settings reopening');
  assert.deepEqual(errors,[]);assert.equal(writes.length,0);
 

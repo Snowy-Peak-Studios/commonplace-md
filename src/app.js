@@ -1765,7 +1765,7 @@ const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
   app, md, mirror, h, fill, eachBlock, drawPart, drawFailed, sanitize, isLocal, shownName, dirName, cleanDir, fullPath, hrefFor, linkEnv, loginFor,
   loadTree, redrawNote, readNotes, readMarker, baseCache, keepBaseCache, chunks, BLOBS_PER_QUERY, IS_SHA,
   notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes,
-  overviewPrefs, loadOverviewModule, reviewSummary, taskBoard, moveTaskSprint, suggestBox, attentionBox,
+  overviewPrefs, loadOverviewModule, fillFolds, reviewSummary, taskBoard, moveTaskSprint, suggestBox, attentionBox,
   baseView, subtasksBox, relationsBox, commitsBox, taskHistoryBox, sprintBox, assetsBox, ratingRow, otherTaskBox, otherSprintBox,
   APP_NAME, toast, canWrite, renderHeader, renderPreview, applyPreviewEdit, fillImages, fillMedia, treeChanged, wroteCommit, save,
   get gh() { return gh; },
@@ -4281,11 +4281,15 @@ function emptyBlock(block) {
 /**
  * Each list item with subpoints gets an arrow that folds them all away, or shows them again. It only changes
  * the view: the note's text stays as it is. A bullet's arrow takes the bullet's place; a numbered or task
- * item's sits at the start of its line.
+ * item's sits at the start of its line. The inbox overview draws its lists by itself, also while the page stays, so
+ * it asks for their arrows each time, with a `scope` that keeps its folds apart; the page's own pass leaves them alone.
  */
-function fillFolds(root, repo, fromPath) {
-  const folds = foldsOf(repo, fromPath);
-  const headings = [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")];
+function fillFolds(root, repo, fromPath, scope = "") {
+  let folds = foldsOf(repo, fromPath);
+  // Read again at each change: the page and the overview share one saved list.
+  const change = (edit) => { folds = foldsOf(repo, fromPath); edit(folds); saveFolds(repo, fromPath, folds); };
+  const mine = (el) => scope || !el.closest(".inbox-overview");
+  const headings = [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(mine);
   const headingCounts = new Map();
   const headingRows = headings.map((heading) => {
     const level = Number(heading.tagName.slice(1));
@@ -4295,7 +4299,7 @@ function fillFolds(root, repo, fromPath) {
     headingCounts.set(name, occurrence + 1);
     const hidden = [];
     for (let node = heading.nextElementSibling; node && !( /^H[1-6]$/.test(node.tagName) && Number(node.tagName.slice(1)) <= level); node = node.nextElementSibling) hidden.push(node);
-    return { heading, level, text, key: `heading:${name}:${occurrence}`, hidden };
+    return { heading, level, text, key: `${scope}heading:${name}:${occurrence}`, hidden };
   });
   // The blocks in src/blocks/ and the note's own parts each fold as one piece.
   const blockSelector = [...BLOCK_CLASSES.map((c) => `.${c}`), ".note-section", ".mermaid-diagram", ".callout", "pre", ".base-view"].join(", ");
@@ -4331,9 +4335,8 @@ function fillFolds(root, repo, fromPath) {
     button.showFoldState = show;
     button.addEventListener("click", (event) => {
       event.preventDefault();
-      const folded = !folds.has(key);
-      if (folded) folds.add(key); else folds.delete(key);
-      saveFolds(repo, fromPath, folds);
+      const folded = button.getAttribute("aria-expanded") === "true";
+      change((x) => (folded ? x.add(key) : x.delete(key)));
       show(folded);
       refreshHidden();
     });
@@ -4353,6 +4356,8 @@ function fillFolds(root, repo, fromPath) {
     // A callout with a title alone has nothing to fold.
     if (callout && !count) continue;
     row.block.classList.add("has-fold", "fold-block");
+    // The overview's box is kept when the page is drawn again, with the arrow it had.
+    for (const old of row.block.querySelectorAll(":scope > .fold")) if (foldButtons.has(old)) old.remove();
     const button = buttonFor(row.key, callout ? "callout" : "block", count, (folded) => {
       row.block.classList.toggle("folded", folded);
       if (row.block.tagName === "DETAILS") row.block.open = !folded;
@@ -4366,16 +4371,14 @@ function fillFolds(root, repo, fromPath) {
       button.showFoldState(folds.has(row.key));
       row.block.addEventListener("toggle", () => {
         const folded = !row.block.open;
-        if (folded) { folds.add(row.key); folds.delete(`open:${row.key}`); }
-        else { folds.delete(row.key); folds.add(`open:${row.key}`); }
+        change((x) => { x[folded ? "add" : "delete"](row.key); x[folded ? "delete" : "add"](`open:${row.key}`); });
         row.block.classList.toggle("folded", folded);
-        saveFolds(repo, fromPath, folds);
         button.showFoldState(folded);
         refreshHidden();
       });
     }
   }
-  for (const li of root.querySelectorAll("li")) {
+  for (const li of [...root.querySelectorAll("li")].filter(mine)) {
     if (![...li.children].some((c) => c.tagName === "UL" || c.tagName === "OL") || li.querySelector(":scope > .fold, :scope > p > .fold")) continue;
     const key = listItemKey(li, fromPath);
     const button = h("button", { type: "button", class: "fold" }, icon("chevron"));
@@ -4389,8 +4392,7 @@ function fillFolds(root, repo, fromPath) {
     button.addEventListener("click", (e) => {
       e.preventDefault();
       const folded = !li.classList.contains("folded");
-      if (folded) folds.add(key); else folds.delete(key);
-      saveFolds(repo, fromPath, folds);
+      change((x) => (folded ? x.add(key) : x.delete(key)));
       show(folded);
     });
     li.classList.add("has-fold");
@@ -4403,7 +4405,7 @@ function fillFolds(root, repo, fromPath) {
     if (box) box.after(button); else line.prepend(button);
   }
   function refreshHidden() {
-    root.querySelectorAll(".heading-fold-hidden").forEach((el) => el.classList.remove("heading-fold-hidden"));
+    for (const el of root.querySelectorAll(".heading-fold-hidden")) if (mine(el)) el.classList.remove("heading-fold-hidden");
     for (const row of headingRows) if (folds.has(row.key)) row.hidden.forEach((el) => el.classList.add("heading-fold-hidden"));
   }
   refreshHidden();
