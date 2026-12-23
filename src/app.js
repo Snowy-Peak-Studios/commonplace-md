@@ -1948,9 +1948,10 @@ function useTaskSetup(repo, setup) {
 
 /**
  * Some notes' properties (every task, or every sprint), read once per tree version from the bases' cache:
- * `${repo id}:${what}` -> { version, notes, load }. Until a new version is read, the last one's notes are
- * shown; the open note is drawn again when it's in. `unread`: the notes that couldn't be read (no connection just
- * then). They keep the fields last known until readMissed gets them. `place`: a vault moved to another repo starts anew.
+ * `${repo id}:${what}` -> { version, notes, load }. Until a new version is read, the notes known already are shown,
+ * and the last version's for the others; the open note is drawn again when it's in. `unread`: the notes that aren't
+ * read, or (once `at` is set: the load is over) couldn't be. They keep the fields last known until readMissed gets
+ * them. `place`: a vault moved to another repo starts anew.
  */
 const propLoads = new Map();
 const READ_AGAIN = { first: 5000, longest: 300000 };
@@ -1960,37 +1961,44 @@ function notesWithProps(repo, what, wanted) {
   const known = propLoads.get(key)?.place === place ? propLoads.get(key) : null;
   if (!tree) return { notes: null };
   if (known?.version === tree.version) {
-    if (known.unread.length) readMissed(repo, tree, key, known);
+    if (known.notes && known.unread.length) readMissed(repo, tree, key, known);
     return known;
   }
-  const entry = { version: tree.version, place, notes: known?.notes ?? null, unread: known?.unread ?? [], loading: true, wait: READ_AGAIN.first };
-  entry.load = baseNotes(repo, tree, [...tree.files.keys()].filter(wanted))
-    .then((notes) => {
-      const cache = baseCache("baseProps", repo), last = new Map(known?.notes?.map((n) => [n.path, n]));
-      entry.unread = notes.map((n) => n.path).filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
-      const unread = new Set(entry.unread);
-      entry.notes = notes.map((n) => (unread.has(n.path) && last.get(n.path)) || n);
-      Object.assign(entry, { loading: false, at: Date.now() });
+  const paths = [...tree.files.keys()].filter(wanted);
+  const entry = { version: tree.version, place, paths, notes: null, unread: [], loading: true, at: 0, wait: READ_AGAIN.first };
+  if (known?.notes) Object.assign(entry, knownFields(repo, tree, paths, known.notes, false));
+  entry.load = baseNotes(repo, tree, paths)
+    .then(() => {
+      Object.assign(entry, knownFields(repo, tree, paths, entry.notes, true), { loading: false, at: Date.now() });
       redrawNote();
     }, () => { if (propLoads.get(key) === entry) propLoads.delete(key); });
   propLoads.set(key, entry);
   return entry;
 }
 
+/** These notes' fields as far as they are read: { notes, unread }. The others are as in `last`; `all`: or else with none. */
+function knownFields(repo, tree, paths, last, all) {
+  const cache = baseCache("baseProps", repo), before = new Map(last?.map((n) => [n.path, n])), unread = [];
+  const notes = paths.flatMap((path) => {
+    const sha = tree.files.get(path);
+    if (Object.hasOwn(cache, sha)) return { path, props: reviveDates(cache[sha]) };
+    unread.push(path);
+    return before.get(path) ?? (all ? { path, props: {} } : []);
+  });
+  return { notes, unread };
+}
+
 /**
- * The notes of a load that couldn't be read: one that was opened since is taken in at once, with no request. The others
- * are asked for again, only they and one time after another, waiting longer each time some are still missing.
+ * The notes of a load that aren't read: one that was opened since is taken in at once, with no request. Those that
+ * couldn't be read are asked for again, only they and one time after another, waiting longer each time.
  */
 function readMissed(repo, tree, key, entry) {
   const takeIn = () => {
-    const cache = baseCache("baseProps", repo), props = (p) => cache[tree.files.get(p)];
-    const got = new Set(entry.unread.filter(props));
-    if (!got.size) return false;
-    entry.unread = entry.unread.filter((p) => !got.has(p));
-    entry.notes = entry.notes.map((n) => (got.has(n.path) ? { path: n.path, props: reviveDates(props(n.path)) } : n));
+    const cache = baseCache("baseProps", repo);
+    if (!entry.unread.some((p) => Object.hasOwn(cache, tree.files.get(p)))) return false;
+    Object.assign(entry, knownFields(repo, tree, entry.paths, entry.notes, !!entry.at));
     return true;
   };
-  if (!entry.at) return; // the first load is still under way
   takeIn();
   if (entry.loading || !entry.unread.length || Date.now() - entry.at < entry.wait) return;
   entry.loading = true;
@@ -5471,6 +5479,7 @@ async function save() {
     const { res, text, merged } = outcome;
     wroteCommit(f.repo, res);
     if (app.file !== f || gh !== client) return;
+    if (f.kind === "md") baseCache("baseProps", f.repo)[res.sha] = noteProps(text); // boards and lists needn't read it
     // Saving can add the current sprint and the assignee: the editor gets them too, or the next save would drop them.
     const changed = merged || text !== toLf(before);
     let next = f.text === before ? text : f.text;
@@ -5846,6 +5855,7 @@ async function newNote() {
           const text = await startingText(repo, tree, p);
           const res = await gh.writeText(repo, fullPath(repo, p.path), text, null, `Add ${p.path} from ${APP_NAME}`);
           wroteCommit(repo, res);
+          if (p.kind === "md") baseCache("baseProps", repo)[res.sha] = noteProps(text);
           treeChanged(repo, p.path, res.sha);
           return p.path;
         } catch (e) {

@@ -74,7 +74,7 @@ function fillBoards(root, f, context) {
     const identity = f.myBoards?.get(index) ?? null;
     const columns = boardColumns(tasks.notes, options, setup, { sprint, resolve, identity });
     const board = taskBoard(f, columns, setup, options, index, identity);
-    const n = tasks.unread.length + (options.sprint ? sprintNotes(f.repo, setup).unread.length : 0);
+    const n = [tasks, options.sprint ? sprintNotes(f.repo, setup) : null].reduce((sum, e) => sum + (e?.at ? e.unread.length : 0), 0);
     if (n) board.prepend(h("p", { class: "board-muted board-unread", role: "status" },
       `${n} ${n === 1 ? "note" : "notes"} couldn't be read just now, so a card may be missing or show older fields. Reload to try again now.`));
     el.replaceWith(board);

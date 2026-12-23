@@ -89,7 +89,7 @@ try {
   const kept = () => page.evaluate(async () => { const { BrowserFiles } = await import("./src/local.js"); return (await new BrowserFiles("mirror:garden").list()).length; });
   const reload = async () => { await page.goto("about:blank"); await page.goto(BASE + "#/garden/Home.md"); await page.waitForSelector("#tree a.file", { timeout: 20000 }); };
   /** Opens a task and changes its status in the text, as a person does in Edit; saves it. */
-  const change = async (name, from, to) => {
+  const change = async (name, from, to, uploads = false) => {
     await go(`Tasks/${name}.md`, name);
     await page.waitForFunction(() => document.querySelector("#mode button")?.offsetParent);
     await page.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Edit").click());
@@ -101,7 +101,7 @@ try {
     }, { from, to });
     await page.waitForFunction(() => !document.querySelector("#save-btn").disabled);
     await page.click("#save-btn");
-    await page.waitForFunction(() => !document.querySelector("#save-btn.busy") && /Waiting to upload/.test(document.querySelector("#title").textContent) && !document.querySelector("#title .dot, #title .dirty"));
+    await page.waitForFunction((up) => !document.querySelector("#save-btn.busy") && /Waiting to upload/.test(document.querySelector("#title").textContent) !== up && (!up || document.querySelector("#save-btn").disabled), {}, uploads);
     await new Promise((r) => setTimeout(r, 200));
     await page.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Read").click());
   };
@@ -197,6 +197,12 @@ try {
   assert.match(await unread(), /^1 note/);
   await new Promise((r) => setTimeout(r, 7000));
   assert.ok(reads.length <= 3, `few requests: ${reads}`);
+  // A change saved while the slow one is asked for again shows at once too.
+  await change("Hoe", "To Do", "Done", true);
+  const saved = Date.now();
+  await board({ ...two, Done: ["Edge", "Hoe", "Plant", "Rake", "Water"] }, "a saved change doesn't wait for the slow one");
+  assert.ok(Date.now() - saved < 4000, `the board has it at once: ${Date.now() - saved} ms`);
+  await change("Hoe", "Done", "To Do", true);
   slow = "";
   await page.click("#reload-btn");
   await board({ ...two, "To Do": ["Hoe", "Lawn", "Weed"] }, "Reload reads the slow one");
