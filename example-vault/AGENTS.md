@@ -24,7 +24,7 @@ If they already chose, for example in the setup prompt, don't ask again. If they
    - a) The ones you claimed for me, then the next free one by priority (default).
    - b) Only the ones you name or claim for me.
 2. **Who closes a finished task?**
-   - a) I do, when everything on its list is met. Tasks you want to review wait for you in Testing (default).
+   - a) I do, when everything on its list is met. Tasks you want to review, and tasks done in a loop, wait for you in Testing (default).
    - b) You do: every finished task waits for you in Testing.
 3. **When do I push to GitHub?** (Not in git? Leave this one out, and keep the other numbers.)
    - a) After every commit, so your other devices and agents see it (default).
@@ -39,7 +39,7 @@ If they already chose, for example in the setup prompt, don't ask again. If they
    - The check for private things before a push to a public repo (`public-check`). Keep it if any of your repos is public.
 6. **Any rules of your own?** What I must always do, never do, or ask about first (default: none). Say too if a rule is for all your projects, not only these notes.
 
-**Write the answers down** as a section called *Our choices*, in place of this one: only the answers that aren't the default, one plain line each. Delete no rule and no skill for an answer; the choices win. For example:
+**Write the answers down** in a new section called *Our choices*, right above this one: only the answers that aren't the default, one plain line each. Delete no rule and no skill for an answer; the choices win. For example:
 
 ```markdown
 ## Our choices
@@ -47,7 +47,7 @@ If they already chose, for example in the setup prompt, don't ask again. If they
 These win over the rules below and over the skills.
 
 - Tasks: start only the ones your person names or claims for you.
-- Push: ask before each push.
+- Push: ask before each push. A loop they started may push on its own.
 - One agent works here: skip *Several agents at once* and *Occupied assets*.
 - Not used: `move-in`.
 ```
@@ -56,10 +56,10 @@ A rule for all their projects goes in your own user-level rules instead (such as
 
 **Finish**, for quick and advanced:
 
-1. If `Notes/Inbox.md` still has `owner: Your name`, put in your person's name (from `git config user.name`, or ask), and their GitHub login in `github` if they have one.
-2. If the notes aren't in git, add *Our choices* with the line "No git here: skip every pull, commit and push, and just save."
-3. Delete this whole section. Commit as `Rules set up with <your person's name>` and push, or ask first if they chose that.
-4. Tell your person in a few lines what you set up, and that they can change it any time: by asking you, or by editing *Our choices*. Then stop: start no task until they ask.
+1. If `Notes/Inbox.md` still has `owner: Your name`, put in your person's name (from `git config user.name`, or ask), and their GitHub login in `github` if they have one. Do the same in the blocks on that page (`owner:`, `login:`).
+2. If the notes aren't in git, add this line to *Our choices* (make the section if it isn't there): "No git here: skip every pull, commit and push, and just save. Your person is <their name>."
+3. Delete this *First run* section and keep *Our choices*. Commit as `Rules set up with <your person's name>` and push, or ask first if they chose that.
+4. Tell your person in a few lines what you set up, and that they can change it any time: by asking you, or by editing *Our choices*. If you're in the middle of a setup prompt or a move, go on with its next step. Otherwise stop: start no task until they ask.
 
 ## The vault is the hub
 

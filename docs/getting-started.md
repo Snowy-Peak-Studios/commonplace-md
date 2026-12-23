@@ -104,7 +104,8 @@ First ask me one question, and wait for my answer: quick or advanced set-up?
    the AGENTS.md and CLAUDE.md files too) into the notes folder (for a new repo, its top).
    Never overwrite a file that's already there: if any of those paths exist, list them and ask me what to do.
 4. Make the inbox mine: in Notes/Inbox.md (inside the notes folder) set owner to my name and github to my
-   GitHub login, and rename Notes/Inboxes/Your name.md to my name with the same two properties. Then commit
+   GitHub login, and rename Notes/Inboxes/Your name.md to my name with the same two properties. In both,
+   change owner: and login: in the blocks on the page too, and the links to [[Your name]]. Then commit
    everything as "Start from the Commonplace.md example vault" and push to the branch. Delete the
    commonplace-md clone you made.
 5. From now on, when you work in that repo, follow the AGENTS.md in the notes folder (its paths start
