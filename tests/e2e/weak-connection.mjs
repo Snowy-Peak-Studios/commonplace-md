@@ -12,8 +12,8 @@ const hash = (text) => createHash("sha1").update(`blob ${Buffer.byteLength(text)
 const cors = { "Access-Control-Allow-Origin": "*" };
 const json = (data, status = 200) => ({ status, contentType: "application/json", headers: cors, body: JSON.stringify(data) });
 const NOTE = "Shopping.md";
-let docs = { "Home.md": "# Home\n\nStart here.\n", [NOTE]: "# Shopping\n\nMilk.\n" }, silent = false;
-const errors = [], writes = [];
+let docs = { "Home.md": "# Home\n\nStart here.\n", [NOTE]: "# Shopping\n\nMilk.\n" }, silent = false, dead = false;
+const errors = [], writes = [], owners = [];
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true });
 const context = await browser.createBrowserContext();
 
@@ -38,6 +38,8 @@ async function open() {
       return r.respond(json({ data: { repository } }));
     }
     if (r.method() === "PUT") {
+      if (dead) return r.abort();
+      owners.push(u.pathname.split("/")[2]);
       const path = decodeURIComponent(u.pathname.split("/contents/")[1]), body = JSON.parse(r.postData());
       if ((docs[path] == null ? undefined : hash(docs[path])) !== body.sha) { writes.push("refused"); return r.respond(json({ message: "sha does not match" }, 409)); }
       docs[path] = Buffer.from(body.content, "base64").toString();
@@ -123,5 +125,37 @@ try {
   assert.match(docs[NOTE], /Bread\. Eggs\. Tea\./);
   assert.deepEqual(writes, ["saved", "refused", "saved", "saved", "refused"], "GitHub had it already: no second commit");
   console.log("PASS a waiting save goes up by itself once GitHub answers again");
+  // A save that waits when the vault's settings name another repo: it's held until the person says it goes there.
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => document.querySelector(".editor-pane .cm-content") && document.querySelector("#save-btn").disabled, { timeout: 20000 });
+  dead = true;
+  await type("Only for this repo. ");
+  await page.click("#save-btn");
+  await page.waitForFunction(() => /Waiting to upload/.test(document.querySelector("#title").textContent), { timeout: 20000 });
+  dead = false;
+  owners.length = 0;
+  await page.evaluate(() => {
+    const [repo] = JSON.parse(localStorage.getItem("commonplace:repos"));
+    localStorage.setItem("commonplace:repos", JSON.stringify([{ ...repo, owner: "another-owner" }]));
+  });
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => /Waiting to upload/.test(document.querySelector("#title").textContent) && !document.querySelector("#save-btn").disabled, { timeout: 20000 });
+  await page.evaluate(() => { dispatchEvent(new Event("online")); return new Promise((r) => setTimeout(r, 1000)); });
+  assert.deepEqual(owners, [], "nothing goes to the other repo by itself");
+  const answer = async (label) => {
+    await page.click("#save-btn");
+    await page.waitForFunction(() => /was saved for example-owner\/example-notes/.test(document.querySelector("dialog[open]")?.innerText ?? ""));
+    if (label === "Cancel") await page.screenshot({ path: `${OUT}/upload-here.png` });
+    await page.evaluate((label) => [...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent.trim() === label).click(), label);
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+  };
+  await answer("Cancel");
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+  assert.deepEqual(owners, []);
+  await answer("Upload here");
+  await page.waitForFunction(() => !/Waiting to upload/.test(document.querySelector("#title").textContent), { timeout: 20000 });
+  assert.deepEqual([...new Set(owners)], ["another-owner"]);
+  assert(docs[NOTE].includes("Only for this repo."));
+  console.log("PASS a waiting save goes to another repo only when the person says so");
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }
