@@ -7,7 +7,7 @@
 There's no build step. Serve the folder over HTTP and open it:
 
 ```sh
-python tests/e2e/serve.py
+python tests/e2e/serve.py   # a small local server; python3 on Mac and Linux
 # then open http://localhost:8765/
 ```
 
