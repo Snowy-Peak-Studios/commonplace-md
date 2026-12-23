@@ -8,8 +8,15 @@
   overflow-wrap: break-word;
   padding-top: 14px;
 }
-/* A note's own HTML can use any class, also the app's that stand over the page: here they stay inside the note. */
-@media screen { .preview { contain: layout; } }
+/* A note's own HTML can use any class, also the app's that stand over the page. The transform moves nothing: it keeps
+   them inside their note, and an embedded page inside its box. Cut off at the top, so a note doesn't cover its task's
+   fields; beside the editor also at the side. Anything wide can still be reached by scrolling. */
+@media screen {
+  .preview > .note-body, .embed-body { transform: translate(0); }
+  .preview > .note-body { overflow-y: clip; }
+  .embed-body { overflow: auto; }
+  .doc.editing .preview { overflow-x: clip; }
+}
 .preview > .note-body > :first-child { margin-top: 0.6em; }
 /* Comfortable lines (Settings › This device › Line length, html.line-limit from applyLineLength in src/app.js): a note's
    own text stops at --line-length characters; tables, blocks, bases, diagrams, pictures and code keep the whole width.

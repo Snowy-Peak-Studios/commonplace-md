@@ -184,28 +184,45 @@ function toast(message, type = "info", ms = 3200) {
 /**
  * A note's HTML, safe to show: a note may come from someone else, so besides scripts it also loses what could change or
  * cover the app: style code, forms and their fields (a task's checkbox stays), dialogs and pop-ups, ids the app uses,
- * and inline styles other than those for text and table cells. The words inside stay. `.preview` keeps the rest within
- * the page (preview.css).
+ * and inline styles that place things or fetch pictures. The words inside stay. preview.css keeps the rest in its page.
  */
 const sanitize = (html) => DOMPurify.sanitize(html, {
   ADD_ATTR: ["open"],
   FORBID_TAGS: ["style", "form", "button", "select", "option", "optgroup", "datalist", "textarea", "fieldset", "dialog"],
-  FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "command", "commandfor", "autofocus"],
+  FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "command", "commandfor", "autofocus", "for", "overflow"],
 });
-const NOTE_STYLES = /^(color|background-color|text-align|vertical-align|white-space|width|max-width|height|font-(size|style|weight|family|variant.*)|text-decoration.*|list-style-type|(border|padding)(-.*)?)$/;
+// Text, boxes, columns, page breaks and the colours of drawings; not position, transform, z-index or pictures.
+const NOTE_STYLES = new RegExp("^(color|background-color|opacity|text-(align|transform|indent|anchor|decoration.*)|vertical-align|white-space.*|line-height"
+  + "|letter-spacing|font-.*|list-style-(type|position)|(min-|max-)?(width|height)|float|clear|display|flex-.*|(row-|column-)?gap|column-(count|width)"
+  + "|(align|justify)-.*|grid-template-columns|break-(before|after|inside)|(border|padding)-(?!image).*|margin-.*|fill.*|stroke.*|stop-.*)$");
+/** Values that fetch something, hide what they are, or pull a box out over its neighbours; url(#id) is a drawing's own. */
+const badStyle = (name, value) => /url\((?!["']?#)|image|gradient|\\|var\((?!\s*--[\w-]+\s*\))/i.test(value) || (name.startsWith("margin") && value.includes("-") && !value.includes("var("));
 const styleReader = document.createElement("i").style; // on no page, so nothing it reads is applied or fetched
+/** The inline styles a note may have, out of the ones it gives. */
+function noteStyle(text) {
+  styleReader.cssText = text;
+  const kept = new Map();
+  for (let name of styleReader) {
+    let value = styleReader.getPropertyValue(name);
+    if (!NOTE_STYLES.test(name)) continue;
+    // `border: 1px solid var(--line)` has its value in the short name only.
+    if (!value) value = styleReader.getPropertyValue(name = name.split("-")[0]);
+    if (value && !badStyle(name, value)) kept.set(name, value);
+  }
+  return [...kept].map(([name, value]) => `${name}: ${value};`).join(" ");
+}
+/** Ids of parts the app makes only when needed, so they may not be on the page yet when a note is read. */
+const APP_IDS = /^(print-note|title-menu|insert-list|note-copy-format|note-width-range|font-names|rel-task-list|repo-owners|owner-tokens|local-.*|welcome-.*|side-.*|settings-.*|board-edit-.*|help-.*|tf-.*)$/;
 DOMPurify.addHook("uponSanitizeElement", (node, data) => {
   if (data.tagName === "input" && node.getAttribute("type")?.toLowerCase() !== "checkbox") node.remove();
 });
 DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
   if (data.attrName === "style") {
-    styleReader.cssText = data.attrValue;
-    const kept = [...styleReader].filter((name) => NOTE_STYLES.test(name) && !/url\(|image/i.test(styleReader.getPropertyValue(name)));
-    data.attrValue = kept.map((name) => `${name}: ${styleReader.getPropertyValue(name)};`).join(" ");
-    data.keepAttr = kept.length > 0;
+    data.attrValue = noteStyle(data.attrValue);
+    data.keepAttr = data.attrValue !== "";
   } else if (data.attrName === "id") {
     const own = document.getElementById(data.attrValue);
-    if (own && !own.closest(".preview")) data.keepAttr = false;
+    if (APP_IDS.test(data.attrValue) || (own && !own.closest(".preview"))) data.keepAttr = false;
   }
 });
 const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
@@ -4251,7 +4268,7 @@ async function changeTask(repo, path, key, wanted, picker, { said = "", also = (
 
 /** Icons, external links and images: what the sanitized HTML still needs. */
 function decorate(root, repo, fromPath) {
-  for (const a of root.querySelectorAll('a[href^="http"]')) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+  for (const a of root.querySelectorAll('a[href^="http"]')) { a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer"); } // a drawing's links have no such properties to set
   for (const part of [fillIcons, fillLinks, fillImages, fillMedia, fillDiagrams, fillMentions, fillTaskRefs]) drawPart(() => part(root, repo, fromPath));
 }
 

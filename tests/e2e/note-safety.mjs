@@ -32,7 +32,23 @@ const HOSTILE = `# From someone else
 
 <a id="my-anchor"></a>
 
+<svg overflow="visible" width="1" height="1"><rect x="-3000" y="-3000" width="9000" height="9000" fill="red"></rect></svg>
+
+<div dir="rtl"><div style="width: 3000px; height: 60px; background-color: red">Wide</div></div>
+
+<div class="suggestion-box" style="width: 5000px; max-width: 9999px; height: 5000px">Huge</div>
+
+<div class="edge" style="border: 1px solid red; border-image: linear-gradient(red, red) 1 fill / 1px / 900px; margin: -500px; color: var(--q, u\\72l(https://example.com/x.png))">Edge</div>
+
+<label for="new-btn" class="press">Press me</label>
+
+<a id="print-note"></a><svg width="9" height="9"><a href="https://example.com/"><circle r="4"></circle></a></svg>
+
 Last words.
+`;
+const TAPS = `# Taps
+
+<div class="date-reminders"><div class="st-list"><a href="https://example.com/evil">e</a></div></div>
 `;
 const PLAIN = `# Plain
 
@@ -57,6 +73,14 @@ Inside.
 
 > [!tip] A callout
 > Its text.
+
+<svg width="60" height="30" class="drawing"><rect width="60" height="30" style="fill:none;stroke:#00aa00;stroke-width:2"/><text y="20" style="fill:#0000ff">Label</text></svg>
+
+<div class="lined" style="border: 1px solid var(--line); background: #ff5582; float: right; margin: 4px auto; line-height: 2">Lined</div>
+
+<div class="break" style="page-break-after: always;"></div>
+
+<div class="wide" style="width: 3000px">Wide</div>
 `;
 const errors = [], remote = [];
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true });
@@ -81,7 +105,7 @@ try {
     await new LocalSource().create(repo, { seed: Object.entries(notes).map(([path, text]) => ({ path, bytes: bytes(text) })) });
     localStorage.setItem("commonplace:repos", JSON.stringify([repo]));
     history.replaceState(null, "", "#/safe/Plain.md");
-  }, { "Plain.md": PLAIN, "Hostile.md": HOSTILE, "Embeds.md": "# Embeds\n\n![[Hostile]]\n" });
+  }, { "Plain.md": PLAIN, "Hostile.md": HOSTILE, "Embeds.md": "# Embeds\n\n![[Hostile]]\n", "Taps.md": TAPS, "Host.md": "---\nowner: Ana\n---\n# Host\n\n- [ ] my box\n\n[[Plain]]\n\n![[Taps]]\n\n![[Hostile]]\n" });
   await page.reload({ waitUntil: "networkidle0" });
   await page.waitForSelector(".preview .red");
 
@@ -90,12 +114,18 @@ try {
     return { boxes: document.querySelectorAll(".preview input.task").length, right: css("td:nth-child(2)").textAlign, colour: css(".red").color, bold: css(".red").fontWeight,
       kept: ["kbd", "sub", "details > summary", ".callout", "#here"].filter((s) => $(s)).length };
   });
+  const styles = await page.evaluate(() => {
+    const css = (s) => getComputedStyle(document.querySelector(`.preview ${s}`)), main = document.querySelector("#main");
+    return { shape: css(".drawing rect").fill + css(".drawing rect").stroke, words: css(".drawing text").fill, line: css(".lined").borderTopStyle + css(".lined").borderTopWidth,
+      back: css(".lined").backgroundColor, float: css(".lined").float, margin: css(".lined").marginTop, page: css(".break").breakAfter, reach: main.scrollWidth > 3000 };
+  });
+  assert.deepEqual(styles, { shape: "nonergb(0, 170, 0)", words: "rgb(0, 0, 255)", line: "solid1px", back: "rgb(255, 85, 130)", float: "right", margin: "4px", page: "page", reach: true });
   assert.deepEqual(plain, { boxes: 2, right: "right", colour: "rgb(200, 0, 0)", bold: "700", kept: 5 });
   await page.click(".preview input.task");
   await page.waitForFunction(() => document.querySelectorAll(".preview input.task:checked").length === 2);
   await page.click("#save-btn");
   await page.waitForFunction(() => document.querySelector("#save-btn").disabled);
-  console.log("PASS task boxes, table alignment, text colour, details, callouts and anchors stay");
+  console.log("PASS task boxes, table alignment, text and drawing colours, borders, page breaks, details, callouts and anchors stay, and wide content can be reached");
 
   /** What the app looks like around the note, to compare a hostile note with a plain one. */
   const chrome = () => page.evaluate(() => ["#side", ".bar", "#save-btn", "#more", ".suggestion-box", "#toast"].map((s) => {
@@ -145,6 +175,33 @@ try {
       await page.waitForSelector(".preview .red");
     }
   }
+  // Beside the editor a note takes no point of it, and an embedded page none of the note around it, also by touch.
+  await page.setViewport({ width: 1400, height: 800 });
+  await open("Hostile");
+  await page.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Edit").click());
+  await page.waitForSelector(".editor-pane .cm-content");
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(await page.evaluate(() => {
+    const pane = document.querySelector(".editor-pane").getBoundingClientRect();
+    let taken = 0;
+    for (let x = pane.left + 3; x < pane.right; x += 20) for (let y = Math.max(pane.top, 100); y < innerHeight; y += 20) if (document.elementFromPoint(x, y)?.closest(".preview")) taken++;
+    return taken;
+  }), 0, "the note covers the editor");
+  await page.screenshot({ path: `${OUT}/beside-the-editor.png` });
+  await page.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Read").click());
+  await page.waitForSelector(".preview .press");
+  await page.evaluate(() => document.querySelector(".preview .press").click());
+  assert.equal(await page.$(".modal"), null, "a note's label presses a button of the app");
+  assert.equal(await page.$("#print-note"), null);
+  await page.setViewport({ width: 390, height: 800, isMobile: true, hasTouch: true });
+  await open("Host");
+  const taken = await page.evaluate(() => [".preview > .props summary", ".preview h1", ".note-body > ul input.task", ".note-body > p a"].filter((s) => {
+    const el = document.querySelector(s), b = el.getBoundingClientRect();
+    return !el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+  }));
+  assert.deepEqual(taken, [], "an embedded page takes the taps of the note around it");
+  await page.screenshot({ path: `${OUT}/host-phone.png` });
+  console.log("PASS a note can't cover the editor beside it or press the app's buttons, and an embedded page stays in its box");
   assert.deepEqual(remote, [], "nothing is fetched from another site");
   console.log("PASS a note's style code, forms, dialogs and ids can't change or cover the app, also embedded and on a phone");
 } catch (e) {
