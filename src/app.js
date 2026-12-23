@@ -1021,7 +1021,11 @@ async function route() {
   }
   const nav = ++app.nav;
   const switched = app.repo !== repo;
-  if (switched && staleTrees.delete(repo.id)) app.trees.delete(repo.id); // its settings changed in another tab
+  if (switched && staleTrees.delete(repo.id)) { // its settings changed in another tab: nothing read with the old ones stays
+    app.trees.delete(repo.id);
+    app.access.delete(repo.id);
+    setups.delete(repo.id);
+  }
   if (switched) {
     app.repo = repo;
     store.set("lastRepo", repo.id);
@@ -1079,7 +1083,7 @@ async function mayLeave(depthBefore) {
   const f = app.file;
   if (!f) return true;
   const { parts } = parseHash();
-  if (parts[0] === f.repo.id && parts.slice(1).join("/") === f.path && (!app.repos.some((r) => r.id === f.repo.id) || app.repos.includes(f.repo))) return true;
+  if (parts[0] === f.repo.id && parts.slice(1).join("/") === f.path && app.repos.includes(f.repo)) return true;
   if (f.imageUpload) {
     toast("Wait for the upload to finish.", "info");
     return restoreNoteRoute(f, depthBefore);
@@ -3457,7 +3461,7 @@ window.addEventListener("storage", (event) => {
     if (none && app.repos.length && !$("#main .settings-page")) route(); // the first vault: no more "nothing here yet"
     const open = app.file?.repo;
     if (open && had.some((r) => r.id === open.id) && !app.repos.some((r) => r.id === open.id)) {
-      toast(`${open.label} was removed in another tab. ${app.file.dirty ? "Copy the text you haven't saved before you leave this note." : "Pick another vault to go on."}`, "error", 12000);
+      toast(`${open.label} was removed in another tab. ${app.file.dirty || hasCaptureDraft(app.file) ? "Copy the text you haven't saved before you leave this note." : app.repos.length ? "Pick another vault to go on." : ""}`, "error", 12000);
     }
   }
   if (event.key === "commonplace:fonts") applyFonts();
@@ -5365,6 +5369,12 @@ async function save() {
   const f = app.file;
   if (!(f?.dirty || uploadable(f)) || app.saving || viewOnly(f.kind)) return;
   if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
+  const held = isLocal(f.repo) ? "" : mirror.heldFor(f.repo, fullPath(f.repo, f.path));
+  if (held) {
+    const yes = await confirmDialog("Upload it here?", `${shownName(f.path)} was saved for ${held}. This vault is ${f.repo.owner}/${f.repo.repo} (${f.repo.branch || "main"}) now.`, "Upload here", true);
+    if (!yes || app.file !== f || app.saving) return;
+    mirror.release(f.repo, fullPath(f.repo, f.path));
+  }
   const before = f.text, originalSha = f.sha, client = gh;
   const current = () => app.file === f && gh === client && f.text === before && f.sha === originalSha;
   app.saving = true;

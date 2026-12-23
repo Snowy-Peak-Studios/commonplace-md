@@ -1459,6 +1459,9 @@ test("a file chosen for upload while GitHub is out of reach goes as it was then"
   assert.equal(m.changedPaths(repo).size, 1);
 });
 
+/** What a copy keeps on the device, for a later session to open. */
+const recordOf = (m) => ({ bases: Object.fromEntries(m.state(repo).bases), pending: Object.fromEntries(m.state(repo).pending) });
+
 test("a save that waits never goes to another repo than the one it was made for, unless the person uploads it there", async () => {
   const { gh, mem, m } = await silentGitHub({ "Wiki/A.md": "a\n" });
   gh.online = false;
@@ -1470,13 +1473,35 @@ test("a save that waits never goes to another repo than the one it was made for,
   const org = { ...repo, owner: "org" };
   await m.flush(org);
   await m.flush({ ...repo, branch: "public" });
-  const later = sharedCopy(mem);
-  await openCopy(later, gh);
+  const later = sharedCopy(mem, { record: recordOf(m) });
+  await later.tree(gh, org, "main");
+  await later.state(org).syncing;
+  assert.equal(later.status(org, "Wiki/New.md"), "waiting");
   await later.flush(org);
   assert.deepEqual(sentTo, []);
   const [held] = await m.waitingList(org);
   assert.equal(held.path, "Wiki/New.md");
   assert.match(held.error, /saved for o\/notes \(main\)/);
+  // An edit from a list doesn't take the text along either, online or not, nor a save an older version kept.
+  for (const online of [true, false]) {
+    gh.online = online;
+    await assert.rejects(m.writeText(gh, org, "Wiki/New.md", "private, status set\n", held.sha, "Status"), /saved for o\/notes/);
+    await assert.rejects(m.commitFiles(gh, org, [{ path: "Wiki/New.md", text: "private, sprint set\n" }], "Sprint"), /saved for o\/notes/);
+  }
+  gh.online = true;
+  assert.equal(m.heldFor(org, "Wiki/New.md"), "o/notes (main)");
+  assert.equal(m.heldFor({ ...repo, owner: "O" }, "Wiki/New.md"), "", "upper case is the same owner");
+  assert.deepEqual(sentTo, []);
   await m.upload(org, "Wiki/New.md", "Add");
   assert.deepEqual(sentTo, ["org/notes:main"]);
+});
+
+test("a waiting save kept by an older version belongs to the repo the vault was opened with", async () => {
+  const { gh, mem, m } = await silentGitHub({ "Wiki/A.md": "a\n" });
+  gh.online = false;
+  await m.writeText(gh, repo, "Wiki/New.md", "private\n", null, "Add");
+  delete m.state(repo).pending.get("Wiki/New.md").to;
+  const later = sharedCopy(mem, { record: recordOf(m) });
+  await openCopy(later, gh).catch(() => {}); // no connection yet
+  assert.equal(later.heldFor({ ...repo, owner: "org" }, "Wiki/New.md"), "o/notes (main)");
 });

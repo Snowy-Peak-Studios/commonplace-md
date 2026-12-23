@@ -187,5 +187,19 @@ try {
   const twins = await b.evaluate(() => JSON.parse(localStorage.getItem("commonplace:repos")).filter((r) => r.label === "Twin").map((r) => r.id));
   assert.deepEqual(twins, ["local-twin-2", "local-twin"]);
   console.log("PASS two vaults made with one name keep an id each");
+
+  // The last vaults go away in the other tab while text is typed here: the app says so, and asks before the note closes.
+  await a.bringToFront();
+  await a.evaluate(() => { location.hash = "#/notes/Home.md"; });
+  await a.waitForSelector(".cm-content");
+  await a.click(".cm-content");
+  await a.keyboard.type("not saved ");
+  await b.evaluate(() => localStorage.setItem("commonplace:repos", "[]"));
+  await a.waitForFunction(() => /was removed in another tab. Copy the text/.test(document.querySelector("#toast").textContent));
+  await a.evaluate(() => { location.hash = "#/notes/Home.md?h=Home"; });
+  await (await button(a, "Stay", "dialog[open]")).click();
+  await a.waitForFunction(() => !document.querySelector("dialog[open]"));
+  assert(await a.$eval(".cm-content", (e) => e.innerText.includes("not saved")), "the typed text is still in the editor");
+  console.log("PASS text typed in a vault removed in the other tab isn't lost");
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

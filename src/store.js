@@ -113,16 +113,18 @@ export function sameRepo(a, b) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => JSON.stringify(a[k] || "") === JSON.stringify(b[k] || ""));
 }
 
-const PLACE = ["owner", "repo", "branch", "folder"];
+const PLACE = ["local", "owner", "repo", "branch", "folder"];
+/** One of those fields as Settings would write it: an older entry can lack the branch, or have a folder with a slash. */
+const tidy = (r, k) => (k === "branch" ? r.branch || "main" : k === "folder" ? (r.folder || "").replace(/\/+$/, "") : r[k] || "");
 /** Whether two entries point at the same files. */
-export const samePlace = (a, b) => PLACE.every((k) => (a[k] || "") === (b[k] || ""));
+export const samePlace = (a, b) => PLACE.every((k) => tidy(a, k) === tidy(b, k));
 
 /** A vault changed in two tabs: each field as `mine` changed it, else as `theirs` has it. Where it is goes as one. */
 function joinRepo(base, mine, theirs) {
   const out = { ...theirs };
   const changed = (k) => JSON.stringify(mine[k] || "") !== JSON.stringify(base[k] || "");
   for (const k of new Set([...Object.keys(base), ...Object.keys(mine)])) if (!PLACE.includes(k) && changed(k)) out[k] = mine[k];
-  if (!samePlace(mine, base)) for (const k of PLACE) out[k] = mine[k];
+  if (!samePlace(mine, base)) for (const k of PLACE) if (k in mine) out[k] = mine[k]; else delete out[k];
   return [mine, theirs].find((r) => sameRepo(r, out)) ?? out;
 }
 

@@ -12,6 +12,11 @@ export const mirrorId = (r) => `mirror:${r.id}`;
 const prefixOf = (r) => (r.folder ? `${r.folder.replace(/\/+$/, "")}/` : "");
 /** Where a vault's saves go, for the ones that wait: its settings can name another repo by the time they upload. */
 const goesTo = (r) => `${r.owner}/${r.repo} (${r.branch || "main"})`;
+/** GitHub's owners and repos are the same in upper and lower case; branches aren't. */
+const sameName = (to) => to.replace(/^\S+/, (name) => name.toLowerCase());
+/** The other repo a waiting save was made for, or "". */
+const heldFor = (r, p) => (p?.to && sameName(p.to) !== sameName(goesTo(r)) ? p.to : "");
+const heldText = (r, p) => `It was saved for ${p.to}, and this vault is ${goesTo(r)} now. Open it, and upload it only if it belongs here.`;
 const hidden = (rel) => rel.split("/").some((seg) => seg.startsWith("."));
 /** GitHub can't be reached: no connection (status 0) or GitHub itself is down. */
 export const unreachable = (e) => e instanceof GitHubError && (e.status === 0 || e.status >= 500);
@@ -189,6 +194,7 @@ export class Mirror {
         st.bases = new Map(Object.entries(meta?.bases || {}));
         st.syncedAt = meta?.syncedAt ?? null;
         st.pending = new Map(Object.entries(meta?.pending || {}));
+        for (const p of st.pending.values()) p.to ??= goesTo(r); // kept by an older version, which didn't say
         st.arrived = Object.entries(arriving || {}).flatMap(([path, shas]) => shas.map((sha) => [path, sha]));
       }
     }
@@ -722,6 +728,7 @@ export class Mirror {
    * with GitHub's version `sha` since: the copy's file is still the opened one then.
    */
   async writeText(github, r, path, text, sha, message, opened = sha) {
+    this.notHeld(r, path);
     const combined = opened !== sha;
     const base = combined ? sha : this.baseOf(r, path, sha);
     let res;
@@ -776,6 +783,7 @@ export class Mirror {
   }
 
   async commitFiles(github, r, list, message) {
+    for (const f of list) this.notHeld(r, f.path);
     let res;
     try {
       // GitHub knows its own versions: a text that came from the copy is checked by the one it's based on.
@@ -813,6 +821,23 @@ export class Mirror {
 
   // ---- saves waiting to upload ----
 
+  /** The repo a file's waiting save was made for, when this vault's settings name another one now; else "". */
+  heldFor(r, path) {
+    return heldFor(r, this.state(r).pending.get(path));
+  }
+
+  /** The person wants a held save here after all. */
+  release(r, path) {
+    const p = this.state(r).pending.get(path);
+    if (p) p.to = goesTo(r);
+  }
+
+  /** An edit (a status, a tick in a list) must not take a held text along to the other repo. */
+  notHeld(r, path) {
+    const p = this.state(r).pending.get(path);
+    if (heldFor(r, p)) throw new GitHubError(423, `${path} waits to upload. ${heldText(r, p)}`);
+  }
+
   /**
    * Uploads the saves that wait, the oldest first, each as its own commit with the sha it was based on. GitHub
    * refuses one whose note changed there meanwhile ("conflict": the app shows both versions) and one whose note
@@ -828,10 +853,8 @@ export class Mirror {
       if (!files || !github) return { uploaded, waiting: st.pending.size };
       if (!st.bases) await this.load(r, files);
       // Never to another repo than the one it was saved for, unless the person uploads it there (upload()).
-      const elsewhere = (p) => !!p.to && p.to !== goesTo(r);
-      for (const p of st.pending.values()) {
-        if (elsewhere(p)) p.error = `It was saved for ${p.to}, and this vault is ${goesTo(r)} now. Open it, and upload it only if it belongs here.`;
-      }
+      const elsewhere = (p) => heldFor(r, p);
+      for (const p of st.pending.values()) if (elsewhere(p)) p.error = heldText(r, p);
       const list = [...st.pending].filter(([, p]) => !p.state && !elsewhere(p)).sort((a, b) => a[1].at - b[1].at).map(([path]) => path);
       // What the person chose to upload is the file as it is now, whatever another tool writes before it goes.
       for (const path of list) {
