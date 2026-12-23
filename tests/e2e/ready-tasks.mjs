@@ -137,6 +137,18 @@ await check("tasks that can't be read aren't offered, hold up the ones that name
   const before = asked;
   for (let i = 0; i < 5; i++) { await p.evaluate((i) => { location.hash = i % 2 ? "#/plan/Home.md" : "#/plan/Tasks/Print%20it.md"; }, i); await new Promise((done) => setTimeout(done, 200)); }
   assert(asked - before <= 3, `${asked - before} more texts asked for`);
+  // One read before, changed on GitHub and lost then: its older fields say it's free, but it may be taken by now.
+  lost = new Set();
+  await p.goto(BASE + "#/plan/Home.md");
+  await p.reload({ waitUntil: "networkidle0" });
+  await p.waitForFunction(() => document.querySelectorAll('.ready-tasks [aria-label="Can start now"] > li').length === 3);
+  const was = docs["Tasks/Fix the button.md"];
+  docs["Tasks/Fix the button.md"] = task("T-2", { assignee: "Ann Example" });
+  lost = new Set([docs["Tasks/Fix the button.md"]]);
+  await p.reload({ waitUntil: "networkidle0" });
+  await p.waitForFunction(() => /1 task couldn’t be read/.test(document.querySelector(".ready-tasks")?.textContent));
+  assert.deepEqual((await part(p, "Can start now")).map((x) => x.slice(0, 3)), ["T-1", "T-8"]);
+  docs["Tasks/Fix the button.md"] = was;
   lost = new Set();
   await p.browserContext().close();
 });

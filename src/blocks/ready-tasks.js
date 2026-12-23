@@ -33,9 +33,10 @@ function fillReady(root, f, ctx) {
   if (!blocks.length) return;
   const setup = taskSetupOf(f.repo), tree = app.trees.get(f.repo.id);
   const read = setup && tree ? taskNotes(f.repo, setup) : null, notes = read?.notes ?? null;
-  // Of a note that isn't read, the fields known before still count; without any, nobody knows if it's taken or done.
+  // While notes are read, the fields known before still count; a note without any, or one that couldn't be read, may be
+  // taken or done by now.
   const fields = new Map(notes?.map((n) => [n.path, n.props]));
-  const unread = (read?.unread ?? []).filter((path) => !Object.keys(fields.get(path) ?? {}).length);
+  const unread = (read?.unread ?? []).filter((path) => read.at || !Object.keys(fields.get(path) ?? {}).length);
 
   /** Reads what isn't known of these tasks, once for every block and redraw that asks meanwhile. */
   const id = (path) => `${f.repo.id}\n${path}\n${tree.files.get(path)}`;
@@ -56,7 +57,7 @@ function fillReady(root, f, ctx) {
     tasks.length > NAMED ? ` and ${tasks.length - NAMED} more` : null];
   const said = (t) => (t.unread ? " (not read)" : ` (${[t.status || "no status", t.assignee].filter(Boolean).join(", ")})`);
   const missing = (t) => (t.missing.length ? h("span", { class: "rt-line rt-missing" }, icon("warning"),
-    h("span", {}, `Blocked by ${t.missing.slice(0, NAMED).map((name) => `“${name}”`).join(", ")}: no such task`)) : null);
+    h("span", {}, `Blocked by ${t.missing.slice(0, NAMED).map((name) => `“${name}”`).join(", ")}${t.missing.length > NAMED ? ` and ${t.missing.length - NAMED} more` : ""}: no such task`)) : null);
   const row = (t, more) => h("li", {}, h("span", { class: "rt-name" }, link(t)),
     t.priority ? h("span", { class: "rt-priority" }, t.priority) : null, more, missing(t));
   /** One part: its name with the count, the first rows, and the rest folded away. Not a heading: those fold the note. */

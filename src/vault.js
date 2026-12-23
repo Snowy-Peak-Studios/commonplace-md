@@ -1872,21 +1872,23 @@ export function readyTasks(all, { setup = null, resolve, unread = [] }) {
   const field = relationFields(setup).find((f) => f.key === "blocked_by");
   if (!field) return null;
   const key = Object.fromEntries(["status", "assignee", "type", "priority"].map((k) => [k, fieldProp(setup, k)]));
-  const text = (v) => {
-    const first = Array.isArray(v) ? v.find((x) => typeof x !== "object") : v;
-    return first == null || (typeof first === "object" && !(first instanceof Date)) ? "" : String(first).trim();
+  const text = (v) => String((Array.isArray(v) ? v.find((x) => !blank(x)) : v) ?? "").trim();
+  /** A task's own fields as text; null for a value that can't be written as text: nobody knows then if it's taken. */
+  const about = (n) => {
+    try { return { id: text(n.props.id), names: linkList(n.props[field.prop]), ...Object.fromEntries(Object.entries(key).map(([k, prop]) => [k, text(n.props[prop])])) }; } catch { return null; }
   };
   const dark = new Set(unread);
   const notes = [...all.filter((n) => !dark.has(n.path)), ...[...dark].map((path) => ({ path, props: {} }))];
-  const tasks = new Map(notes.filter((n) => !isDoneStatus(text(n.props[key.status]), setup)).map((n) => [n.path, {
-    path: n.path, unread: dark.has(n.path), waits: [], unblocks: [], missing: [],
-    ...Object.fromEntries(["status", "assignee", "type", "priority"].map((k) => [k, text(n.props[key[k]])])), id: text(n.props.id),
-  }]));
+  const tasks = new Map();
+  for (const n of notes) {
+    const fields = about(n);
+    if (fields && isDoneStatus(fields.status, setup)) continue;
+    tasks.set(n.path, { path: n.path, waits: [], unblocks: [], missing: [], unread: !fields || dark.has(n.path), ...(fields ?? about({ props: {} })) });
+  }
   const known = new Set(notes.map((n) => n.path));
   for (const n of notes) {
     const task = tasks.get(n.path);
-    if (!task) continue;
-    for (const name of linkList(n.props[field.prop])) {
+    for (const name of task?.names ?? []) {
       const to = resolve(name, n.path);
       if (!known.has(to)) task.missing.push(name);
       else if (to !== n.path && tasks.has(to) && !task.waits.includes(tasks.get(to))) {

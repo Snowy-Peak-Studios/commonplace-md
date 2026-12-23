@@ -60,10 +60,23 @@ test("a task that isn't read is never offered, and holds up the tasks that name 
   assert.deepEqual(found.waiting.map((x) => [x.id, x.waits.map((w) => [w.path, w.unread]), x.missing]), [["T-3", [["Tasks/T-4.md", true]], []], ["T-1", [["Tasks/T-2.md", true]], []]]);
 });
 
-test("odd values in a note's properties don't stop the rest", () => {
+test("lists, links without quotes and other odd values count as in Tasks for today", () => {
+  const values = [[["Ann"]], ["", "Ann"], { name: "Ann" }, 7, new Date(0), [[]], [], [""], null, ["Ann", "Bo"]];
+  const words = [[["In Progress"]], ["Paused"], [["Done"]], ["To Do"], [["To Do"]], { a: 1 }, 3, null, ["", "Done"]];
+  const kinds = [[["Epic"]], ["Epic"], ["Task", "Epic"], { a: 1 }, null];
+  const notes = [...values.map((assignee) => ({ assignee })), ...words.map((status) => ({ status })), ...kinds.map((type) => ({ type }))].map((p, i) => t(`T-${i}`, p));
+  const resolve = () => null, over = [["Done"], ["", "Done"]].map(String);
+  // A list with an empty first item is read by its first word here; there it counts as a word of its own.
+  const today = suggestTasks(notes, { count: 99 }).filter((n) => !over.includes(String(n.props.status))).map((n) => n.props.id);
+  assert.deepEqual(ids(readyTasks(notes, { setup: on, resolve }).ready).sort(), today.sort());
+  const blocks = look([t("T-1", { status: [["Done"]] }), t("T-2", { blocked_by: by("T-1") })]);
+  assert.deepEqual([ids(blocks.ready), blocks.waiting], [["T-2"], []]);
+});
+
+test("a value that can't be written as text doesn't stop the rest, and its task isn't offered", () => {
   const odd = { toString: 1 };
-  const found = look([t("T-1", { status: odd, type: odd, priority: [odd, "High"], assignee: null }), t("T-2", { id: odd }), t("T-3", { status: ["Done"] })]);
-  assert.deepEqual(found.ready.map((x) => [x.id, x.status, x.priority]), [["T-1", "", "High"], ["", "To Do", ""]]);
+  const found = look([t("T-1", { assignee: odd }), t("T-2", { status: [odd] }), t("T-3", { blocked_by: by("T-1") }), t("T-4"), t("T-5", { blocked_by: [odd] })]);
+  assert.deepEqual([ids(found.ready), ids(found.waiting)], [["T-4"], ["T-3"]]);
 });
 
 test("long chains and big circles are worked out quickly", () => {
