@@ -427,13 +427,15 @@ try {
     await f.edit(last);
     if (elsewhere) f.setRemote(theirs);
     f.setOffline(false); await f.page.click("#save-btn"); await saved(f.page);
+    // The first save was still waiting: this one goes up with both edits, made from GitHub's original.
+    assert.equal(f.writes[0].text, last, name); assert.equal(f.writes[0].body.sha, hash(initial), name);
     const all = elsewhere ? last.replace("Last line", "Their last line") : last;
     assert.equal(f.docs["Note.md"], all, name); assert.equal(await editorText(f.page), all, name);
     await f.page.reload({ waitUntil: "networkidle0" });
     await f.page.waitForSelector("#mode"); await f.page.evaluate(() => document.querySelectorAll("#mode button")[1].click());
     await f.page.waitForSelector(".cm-content[contenteditable=true]");
     assert.equal(await editorText(f.page), all, name + ", after a reload"); assert.equal(f.docs["Note.md"], all, name + ", after a reload");
-    assert.equal(await f.page.evaluate(() => document.body.textContent.includes("Not on GitHub")), false, name);
+    assert.equal(await f.page.evaluate(() => /Not on GitHub|Waiting to upload/.test(document.body.textContent)), false, name);
     assert.equal(await f.page.$("dialog[open]"), null, name); assert.deepEqual(f.errors, []); await f.context.close();
   }
   console.log("PASS a note saved offline and then again online keeps both edits, also after the app was reopened or GitHub changed");
