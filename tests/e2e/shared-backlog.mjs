@@ -117,6 +117,8 @@ try {
  await f.page.click(".cm-content");await f.page.keyboard.down("Control");await f.page.keyboard.press("a");await f.page.keyboard.up("Control");
  await f.page.keyboard.type(f.docs["Tasks/Active.md"].replace("status: To Do","status: In Progress"));
  await f.page.click("#save-btn");await f.page.waitForFunction(()=>document.querySelector("#save-btn")?.disabled);
+ // Save is off while it saves too: wait until it is through.
+ await f.page.waitForFunction(()=>/^Saved/.test(document.querySelector("#toast")?.textContent));
  assert.equal(f.props().assignee,"Example User");assert.equal(f.writes.length,1);
  console.log("PASS editor Save assigns newly started work atomically");await f.context.close();
  f=await fixture();f.conflict();await f.page.select("#tf-status","In Progress");

@@ -57,6 +57,13 @@ async function open() {
   });
   return page;
 }
+/** Waits until this control has been the same one for half a second: the page draws it again while it still loads. */
+const steady = (page, selector) => page.waitForFunction((selector) => {
+  const now = document.querySelector(selector), last = window.lastControl;
+  if (now && last?.control === now) return performance.now() - last.since > 500;
+  window.lastControl = { control: now, since: performance.now() };
+  return false;
+}, { polling: 50 }, selector);
 try {
   let page = await open();
   await page.goto(BASE, { waitUntil: "load" });
@@ -103,9 +110,11 @@ try {
 
   // Back online, with a field renamed on GitHub meanwhile: taken without a reload, on the page that is open.
   // Someone is typing in a field just then: it isn't taken away, and the half of a word isn't saved.
-  marker = settings("Raised bed"); online = true;
+  // The field is taken while GitHub is still out of reach: once it answers, the form may be drawn again at any time.
+  await steady(page, '.task-form input[placeholder="Who"]');
   const who = await page.$('.task-form input[placeholder="Who"]');
   await who.click();
+  marker = settings("Raised bed"); online = true;
   await page.keyboard.type("Pa");
   await page.evaluate(() => dispatchEvent(new Event("online")));
   await new Promise((r) => setTimeout(r, 1500));

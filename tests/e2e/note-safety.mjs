@@ -141,6 +141,8 @@ try {
   await page.waitForFunction(() => document.querySelectorAll(".preview input.task:checked").length === 2);
   await page.click("#save-btn");
   await page.waitForFunction(() => document.querySelector("#save-btn").disabled);
+  // The save's message comes a moment later and hides the suggestion box: seen first, so calm() below waits for its end.
+  await page.waitForFunction(() => [...document.querySelectorAll("#toast")].find((x) => !x.closest(".preview")).classList.contains("show"));
   console.log("PASS task boxes, table alignment, text and drawing colours, borders, page breaks, details, callouts and anchors stay, and wide content can be reached");
 
   /** What the app looks like around the note, to compare a hostile note with a plain one. */
