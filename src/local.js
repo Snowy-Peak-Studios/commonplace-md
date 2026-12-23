@@ -317,6 +317,12 @@ export class LocalSource {
     return { tree, truncated: false };
   }
 
+  /** The sha the file has in the tree now, read again from the disk (its text's own sha is another one); null when it's gone. */
+  async listedSha(r, path) {
+    const f = (await (await this.files(r)).list(false, path.slice(0, path.lastIndexOf("/") + 1))).find((x) => x.path === path);
+    return f ? standInSha(`${f.path}|${f.mtime}|${f.size}`) : null;
+  }
+
   /** A local vault has no commits: nothing newer to look for, and Reload reads it again. */
   async headSha() {
     return { sha: null, etag: null };

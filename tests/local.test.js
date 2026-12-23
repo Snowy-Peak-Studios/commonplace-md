@@ -68,6 +68,16 @@ test("the tree lists every file without reading any, and its shas read the files
   assert.equal((await src.repo(vault)).permissions.push, true);
 });
 
+test("a file's version in the tree can be asked for again, and changes when the file does", async () => {
+  const { src, mem } = source({ "Tasks/A.md": "status: Testing\n", "Home.md": "hello\n" });
+  const listed = (await src.tree(vault)).tree.find((e) => e.path === "Tasks/A.md").sha;
+  assert.equal(await src.listedSha(vault, "Tasks/A.md"), listed);
+  assert.notEqual((await src.readText(vault, "Tasks/A.md")).sha, listed, "the text's own sha is another one");
+  await mem.write("Tasks/A.md", enc("status: Blocked\n")); // the same length, a later time
+  assert.notEqual(await src.listedSha(vault, "Tasks/A.md"), listed);
+  assert.equal(await src.listedSha(vault, "Tasks/Gone.md"), null);
+});
+
 test("a vault with a folder lists only the files under it", async () => {
   const { src, mem } = source({ "Wiki/Home.md": "hello\n", "Game/level.pck": "big" });
   const listed = mem.list;

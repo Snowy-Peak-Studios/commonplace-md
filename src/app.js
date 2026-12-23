@@ -3690,7 +3690,9 @@ async function finishReview(repo, task, identity, statuses, button) {
     const { text, sha } = await gh.readText(repo, fullPath(repo, task.path), { fresh: true });
     const props = noteProps(text);
     const entries = reviewDoneProps({ path: task.path, props }, setup, identity, statuses);
-    if (!canWrite(repo) || !usable(repo) || !task.sha || sha !== task.sha || !entries) {
+    // On this device the file list has its own shas until the app reads or saves a note, so ask for the file's again.
+    const same = sha === task.sha || (isLocal(repo) && await local.listedSha(repo, fullPath(repo, task.path)) === task.sha);
+    if (!canWrite(repo) || !usable(repo) || !task.sha || !same || !entries) {
       toast(`${shownName(task.path)} changed since this review was shown. Reload it first.`, "error");
       return;
     }

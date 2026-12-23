@@ -111,4 +111,45 @@ try {
   console.log("PASS concurrent-save conflict preserves the review row and original task");
   f = await fixture({ readOnly: true }); assert.equal(await f.page.$(".review-done"), null); assert.equal(f.writes.length, 0); assert(await f.page.$(".attention-review .suggest-name")); assert.deepEqual(f.errors, []); await f.context.close();
   console.log("PASS read-only review keeps its task link and has no write action");
+  // Vaults on this device: the file list has stand-in ids there, not the texts' own, so each vault is opened fresh from its files.
+  for (const kind of ["folder", "browser"]) for (const change of [null, "body", "status"]) {
+    const context = await browser.createBrowserContext(), page = await context.newPage(), errors = [], offsite = [];
+    await page.setBypassServiceWorker(true);
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("request", r => { if (!r.url().startsWith(BASE) && !/^(data|blob):/.test(r.url())) offsite.push(r.url()); });
+    await page.goto(BASE, { waitUntil: "networkidle0" });
+    const inbox = "# Inbox\n\n```needs-attention\nshow: reviews\nowner: Ann Example\nlogin: ann-example\n```\n";
+    await page.evaluate(async (kind, docs) => {
+      const { keepFolder, FolderFiles, BrowserFiles } = await import("./src/local.js");
+      const repo = { id: "here", label: "On this device", local: kind, owner: "", repo: "", branch: "", folder: "", home: "Inbox.md", inbox: "Inbox.md", inboxes: "", notes: "Tasks", vault: false };
+      let files = new BrowserFiles(repo.id);
+      if (kind === "folder") {
+        const handle = await (await navigator.storage.getDirectory()).getDirectoryHandle("vault", { create: true });
+        await keepFolder(repo.id, handle); files = new FolderFiles(handle);
+      }
+      for (const [path, text] of Object.entries(docs)) await files.write(path, new TextEncoder().encode(text));
+      localStorage.setItem("commonplace:repos", JSON.stringify([repo]));
+      history.replaceState(null, "", "#/here/Inbox.md");
+    }, kind, { "Inbox.md": inbox, "Tasks/Review.md": before });
+    const onDisk = (text = null) => page.evaluate(async (kind, text) => {
+      const { FolderFiles, BrowserFiles } = await import("./src/local.js");
+      const files = kind === "folder" ? new FolderFiles(await (await navigator.storage.getDirectory()).getDirectoryHandle("vault")) : new BrowserFiles("here");
+      if (text !== null) await files.write("Tasks/Review.md", new TextEncoder().encode(text));
+      return new TextDecoder().decode(await files.read("Tasks/Review.md"));
+    }, kind, text);
+    await page.reload({ waitUntil: "networkidle0" }); await page.waitForSelector(".attention-review .review-done", { timeout: 10000 });
+    const changed = change === "body" ? before + "Newer body.\n" : before.replace("status: Testing", "status: In Progress");
+    if (change) await onDisk(changed);
+    await page.click(".review-done"); await page.waitForSelector("dialog[open] .btn.primary"); await page.click("dialog[open] .btn.primary");
+    await page.waitForFunction(() => /changed since|marked as Done|Not changed/.test(document.querySelector("#toast")?.textContent || ""));
+    const said = await page.$eval("#toast", e => e.textContent);
+    if (change) {
+      assert.match(said, /changed since/); assert.equal(await onDisk(), changed); assert(await page.$(".attention-review"));
+    } else {
+      assert.match(said, /marked as Done/, kind); assert.equal(await onDisk(), before.replace("status: Testing", "status: Done"));
+      await page.waitForFunction(() => !document.querySelector(".attention-review"));
+    }
+    assert.deepEqual(errors, []); assert.deepEqual(offsite, []); await context.close();
+    if (change === "status") console.log(`PASS a vault on this device (${kind}): Mark as Done saves only the status, and refuses a task changed since`);
+  }
 } finally { await browser.close(); }
