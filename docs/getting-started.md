@@ -69,14 +69,22 @@ Every vault on GitHub is also kept on the device you open it on, so it opens wit
 > [!TIP]
 > Not sure yet? [Ask your agent first](using-commonplace.md#not-sure-its-for-you). Looking for one thing? The [How To](../example-vault/How%20To/How%20To.md) pages have short steps for each, and they open in the app too. See [Markdown and blocks](markdown-and-blocks.md) for syntax and live examples.
 
-Five steps, about ten minutes. Or let your AI agent do most of them:
+Five steps, about ten minutes. Or let your AI agent do most of them. It asks one thing first: **quick** (the defaults and all the suggested rules, nothing more to choose) or **advanced** (where the notes go, and six short questions about the rules):
 
 ```text
 Set up Commonplace.md for me: a notes app that reads and edits Markdown notes kept in a GitHub repo,
 at https://snowy-peak-studios.github.io/commonplace-md/ (code: https://github.com/Snowy-Peak-Studios/commonplace-md).
 
-1. Ask me for my name, my GitHub login, and where the notes go: a new repo, or a repo I already have.
-   - A new repo: ask for its GitHub owner (my user name or an organization) and its name (default "notes").
+First ask me one question, and wait for my answer: quick or advanced set-up?
+- Quick (the default): use the default values below and all the suggested rules. Look up what you can
+  yourself (my name in git config user.name, my GitHub login with gh api user) and ask me only for what
+  you can't find. Tell me in one line what you'll make: a new private repo called "notes" under my own
+  GitHub account. If I already have a repo with that name, ask me for another name; never use that repo.
+- Advanced: ask me what step 1 says, in one message, and the six questions about the rules in step 7.
+
+1. Quick: take the defaults (a new repo). Advanced: ask me for my name, my GitHub login, and where the
+   notes go: a new repo, or a repo I already have.
+   - A new repo: its GitHub owner (my user name, or an organization I name) and its name (default "notes").
      The notes go at the top of the repo, on the branch main.
    - A repo I already have (for example a project's own repo): ask for <owner>/<repo> and the folder for
      the notes in it (default "notes"; empty means the top of the repo). If the repo is public, tell me my
@@ -107,8 +115,7 @@ at https://snowy-peak-studios.github.io/commonplace-md/ (code: https://github.co
 7. From now on, when you work in that repo, follow the AGENTS.md in the notes folder (its paths start
    there), with git user.name set to my name. If the repo already has its own AGENTS.md or CLAUDE.md at
    its top, ask me before adding a line there that points to the notes' AGENTS.md.
-   Start with its "First run" section: go through the rules with me one by one, then the skills in
-   .agents/skills/ one by one (what each does and its steps), so I can approve, change or drop each.
+   Then do its "First run" section with the choice I made at the start; don't ask me quick or advanced again.
 ```
 
 

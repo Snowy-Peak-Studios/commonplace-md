@@ -6,20 +6,42 @@ parent: "[[Home]]"
 
 The rules for any AI agent (and any person) working in these notes. Your person (the one you work for) decides what gets built and answers the questions. Paths below are from the vault's top folder.
 
-## 🚦 First run: set these rules up with your person
+## 🚦 First run: quick or advanced
 
-**While this section is here, do this before anything else.** The rules below are suggestions. Go through them with your person so they become theirs:
+**While this section is here, do this before anything else.** The rules below work as they are. Ask your person one question, and wait for the answer:
 
-1. **One rule at a time.** Take each rule below (each bullet or numbered step), section by section. Show it, say in one line why it's there, and ask: **keep, change or drop?** Wait for the answer before the next one; never batch them.
-2. **Write the answers back as you go**: reword a changed rule, delete a dropped one. Commit and push after each section, so nothing is lost if you stop halfway.
-3. **Ask what's missing**: their own habits, such as how they name things, when you must ask before acting, and what you must never touch. Add those as rules too.
-4. **Local or global?** For every rule they keep or add, suggest where it belongs, and move it where they say:
-   - **Local**, in this file: rules about these notes (the paths, the Task Board, the areas, the inboxes).
-   - **Global**, in your own user-level rules, for all their vaults and projects: how they like to work, their language and tone, when to ask first, commit habits. For Claude Code that's `~/.claude/CLAUDE.md`, for Codex `~/.codex/AGENTS.md`, for others their user-level instructions. Ask before you write anything outside this repo.
-5. **Then the skills** (see Skills below), one at a time the same way: show what it does, when it runs and its steps, and ask: **approve, change or drop?** Rewrite a changed one in `.agents/skills/` as they say; delete a dropped one and its pointer in `.claude/skills/` and its line in the Skills table. Ask if they want skills of their own, and add them the same way.
-6. **Finish**: delete this whole section, commit as `Rules set up with <your person's name>`, and push.
+> **Quick or advanced set-up?**
+> - **Quick** (the default): all the rules and skills stay as they are. Nothing more to answer.
+> - **Advanced**: six short questions about how we work together.
 
-If your person says the rules are already set up, just delete this section.
+If they already chose, for example in the setup prompt, don't ask again. If they say the rules are already set up, just delete this section.
+
+**Quick:** change no rule and no skill. Go to *Finish*.
+
+**Advanced:** ask these six questions in **one message**, with the default marked. They can answer like "1b, 4b, rest default". Ask again only about an answer you can't understand. What an answer changes is in brackets; don't show that part.
+
+1. **Which tasks may I start?**
+   - a) The next free one, by priority (default).
+   - b) Only tasks you name or claim for me. (*Picking a task*, step 2 goes, and so does taking a free task wherever a skill says it.)
+2. **Who closes a finished task?**
+   - a) I do, when everything on its list is met. Tasks you want to review wait for you in Testing (default).
+   - b) You do: every finished task waits for you in Testing. (*Done*: review is always required; the same in `wrap-up-task`.)
+3. **When do I push to GitHub?** (Leave this one out if the notes aren't in git.)
+   - a) After every commit, so your other devices and agents see it (default).
+   - b) I ask you first. (*Commits*, and every "push" in the rules and skills: ask before it. Tell them that others don't see a claim until it's pushed.)
+4. **How many agents work here at the same time?**
+   - a) More than one, now or later (default).
+   - b) Only one. (*Several agents at once* and *Occupied assets* go, with the links to them.)
+5. **Which extras don't you want?** They stay unless you name them (default: keep all).
+   - The work loop: I take tasks one after another when you say so. (*The work loop*, the `work-loop` skill, *How To/Run a work loop*.)
+   - Moving notes in from another tool. (The `move-in` skill, *How To/Move in from another tool*.)
+   - Sending inbox items to your other vaults. (*Sibling vaults and routing*.)
+   - A check for private things before a public push. (The `public-check` skill.)
+6. **Any rules of your own?** Say what I must always do, never do, or ask about first (default: none). Say too if a rule is for all your projects, not only these notes. (A rule for these notes goes in this file. One for all projects goes in your own user-level rules, such as `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`: show the text and ask before you write outside this repo.)
+
+Then make the changes. A rule that goes takes everything that names it along: search this file, the skills and the How To pages for it, and leave no link to a page or a part that is gone. A dropped skill goes from `.agents/skills/`, `.claude/skills/` and the Skills table.
+
+**Finish:** delete this whole section, commit as `Rules set up with <your person's name>`, and push (or ask first, if they chose that). If the notes aren't in git, just save. Tell your person in a few lines what you changed, and that they can change any rule later by asking you or by editing this file.
 
 ## The vault is the hub
 

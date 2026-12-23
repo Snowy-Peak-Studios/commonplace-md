@@ -43,8 +43,11 @@ Not using the example vault? Copy the `.agents` and `.claude` folders and [`AGEN
 2. Give each person an inbox in `Notes/Inboxes/` (or use the shared `Notes/Inbox.md`), with `owner` their name and `github` their GitHub login.
 3. Set the agent's git `user.name` (`git config user.name`) to the inbox's `owner`, so the agent finds its person's inbox.
 4. Optional: fill in the **Areas** table on the Task Board, so each person's agents pick only their own tasks.
-5. **The first time** an agent works in the vault, it goes through the rules with you one by one: keep, change or drop each, add your own, and decide which stay **local** (this vault) and which go **global** (your agent's own user-level rules, for all your projects).
-6. **Then the skills**, one at a time: the agent shows you what each [skill](#the-skills) does, when it runs and its steps, and you **approve, change or drop** it. A changed skill is rewritten the way you say, a dropped one is deleted (with its pointer in `.claude/skills/`), and you can ask for new ones. Then it removes the first-run section from `AGENTS.md`.
+5. **The first time** an agent works in the vault, it asks one question: quick or advanced set-up?
+   - **Quick** keeps all the rules and [skills](#the-skills) as they are.
+   - **Advanced** asks six short questions in one message: which tasks the agent may start, who closes a finished task, when it pushes, how many agents work here, which extras you don't want, and any rules of your own. Each has a default, so "rest default" is a fine answer. A rule of your own can be **local** (this vault) or **global** (your agent's own user-level rules, for all your projects).
+
+   Then the agent removes the first-run section from `AGENTS.md`. You can change any rule later: ask your agent, or edit the file.
 
 ### Move in from another tool
 
