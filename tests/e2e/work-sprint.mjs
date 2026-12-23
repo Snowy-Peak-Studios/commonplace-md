@@ -104,13 +104,14 @@ try {
   const today=isoDate();
   const task=(id,status,sprint)=>`---\nid: ${id}\nstatus: ${status}\ntype: Story\nsprint: "${sprint}"\n---\n# ${id}\nText.\n`.replaceAll('\\n','\n');
   const files={
-   '.commonplace.json':JSON.stringify({tasks:{folder:'Tasks',fields:{status:{on:true},type:{on:true},sprint:{on:true}}}}),
+   '.commonplace.json':JSON.stringify({tasks:{folder:'Tasks',fields:{status:{on:true},type:{on:true},assignee:{on:true},sprint:{on:true}}}}),
    'Inbox.md':'---\nowner: Example User\n---\n# Inbox\n```top-tasks\nrange: 5\nowner: Example User\n```\n',
    'Tasks/Claim.md':task('X-1','To Do',''),
    'Tasks/Future.md':task('X-2','To Do','[[Sprint 3]]'),
    'Tasks/Active.md':task('X-3','In Progress','[[Sprint 1]]'),
    'Tasks/Done.md':task('X-4','Done','[[Sprint 1]]'),
    'Tasks/Save.md':task('X-5','In Progress','[[Sprint 1]]'),
+   'Tasks/Typing.md':task('X-7','In Progress','[[Sprint 1]]'),
    'Tasks/Unassigned.md':task('X-6','Done',''),
    'Sprints/Sprint 1.md':`---\nstart: ${addDays(today,-14)}\nend: ${addDays(today,-1)}\n---\n# Sprint 1\n`,
    'Sprints/Sprint 2.md':`---\nstart: ${today}\nend: ${addDays(today,13)}\n---\n# Sprint 2\n`,
@@ -143,19 +144,48 @@ try {
  await open('Tasks/Save.md');
  await page.click('#mode button:nth-child(2)');
  await page.waitForSelector('.cm-content');
- await page.click('.cm-content');await page.keyboard.down('Control');await page.keyboard.press('End');await page.keyboard.up('Control');await page.keyboard.type('\nMore work.');
- await page.click('#save-btn');
+ await page.click('.cm-content');await page.keyboard.down('Control');await page.keyboard.press('End');await page.keyboard.up('Control');await page.keyboard.type('\nMore work.\nLast line.');await page.keyboard.press('ArrowUp');await page.keyboard.press('End');
+ await page.keyboard.down('Control');await page.keyboard.press('s');await page.keyboard.up('Control'); // the cursor stays in the text
  await page.waitForFunction(()=>document.querySelector('#save-btn')?.disabled);
  assert.match(await read('Tasks/Save.md'),/sprint: "\[\[Sprint 2\]\]"/);
  console.log('PASS normal editor Save includes the current sprint');
- // The editor shows it too, so a next edit that also ends the work keeps it.
+ // The editor shows what Save added, with the cursor where it was: typing goes on in the middle of the note.
+ const shown=()=>page.$$eval('.cm-line',lines=>lines.map(l=>l.textContent).join('\n'));
+ await page.waitForFunction(()=>{const t=document.querySelector('.cm-content').textContent;return t.includes('[[Sprint 2]]')&&/assignee: "?Example User/.test(t);});
+ await page.keyboard.type(' Still here.');
+ assert.match(await shown(),/More work\. Still here\.\nLast line\.$/);
+ await page.screenshot({path:OUT+'/saved-fields-in-editor.png'});
+ console.log('PASS the editor shows the sprint and assignee that Save added, and keeps the cursor');
+ // An edit that also ends the work keeps both: a finished task gets neither again.
+ const status=async value=>{
+  const line=await page.evaluateHandle(()=>[...document.querySelectorAll('.cm-line')].find(l=>l.textContent.startsWith('status:')));
+  await line.click();await page.keyboard.press('End');
+  for(const _ of (await line.evaluate(l=>l.textContent)).slice('status: '.length))await page.keyboard.press('Backspace');
+  await page.keyboard.type(value);
+ };
+ const saved=()=>page.waitForFunction(()=>document.querySelector('#save-btn')?.disabled);
+ await status('Done');await page.click('#save-btn');await saved();
+ const ended=await read('Tasks/Save.md');
+ assert.match(ended,/status: Done/);assert.match(ended,/Still here\./);assert.match(ended,/sprint: "\[\[Sprint 2\]\]"/);assert.match(ended,/assignee: "?Example User/);
+ console.log('PASS a next edit that changes the status keeps the sprint and assignee');
+ // Typing while the save is written: the typed text and the added fields both stay.
+ await open('Tasks/Typing.md');await page.click('#mode button:nth-child(2)');await page.waitForSelector('.cm-content');
+ const atEnd=async()=>{await page.click('.cm-content');await page.keyboard.down('Control');await page.keyboard.press('End');await page.keyboard.up('Control');};
+ await atEnd();await page.keyboard.type('\nFirst part');
+ await page.evaluate(async()=>{const {LocalSource}=await import('./src/local.js');const write=LocalSource.prototype.writeText;
+  LocalSource.prototype.writeText=async function(...args){LocalSource.prototype.writeText=write;window.writing=true;await new Promise(done=>{window.finishWrite=done;});return write.apply(this,args);};});
+ await page.click('#save-btn');await page.waitForFunction(()=>window.writing);
+ await atEnd();await page.keyboard.type(', second part');
+ await page.evaluate(()=>window.finishWrite());
  await page.waitForFunction(()=>document.querySelector('.cm-content').textContent.includes('[[Sprint 2]]'));
- await page.click('.cm-content');await page.keyboard.down('Control');await page.keyboard.press('End');await page.keyboard.up('Control');await page.keyboard.type('\nEven more.');
- await page.select('#tf-status','Done').catch(()=>{});
- await page.waitForFunction(()=>!document.querySelector('#save-btn')?.disabled);await page.click('#save-btn');
- await page.waitForFunction(()=>document.querySelector('#save-btn')?.disabled);
- const again=await read('Tasks/Save.md');assert.match(again,/Even more\./);assert.match(again,/sprint: "\[\[Sprint 2\]\]"/);
- console.log('PASS the editor shows the sprint that Save added, and the next save keeps it');
+ await page.keyboard.type(', third part');
+ assert.match(await shown(),/First part, second part, third part$/);
+ const first=await read('Tasks/Typing.md');assert.match(first,/First part$/);assert.match(first,/sprint: "\[\[Sprint 2\]\]"/);
+ await page.waitForFunction(()=>!document.querySelector('#save-btn')?.disabled);
+ await status('Done');await page.click('#save-btn');await saved();
+ const typed=await read('Tasks/Typing.md');
+ assert.match(typed,/First part, second part, third part/);assert.match(typed,/status: Done/);assert.match(typed,/sprint: "\[\[Sprint 2\]\]"/);assert.match(typed,/assignee: "?Example User/);
+ console.log('PASS typing during a save keeps the typed text, the sprint and the assignee');
  await open('Inbox.md');
  await page.click('#mode button:nth-child(1)');
  await page.waitForFunction(()=>[...document.querySelectorAll('.suggest-list li')].some(x=>x.textContent.includes('X-1')&&[...x.querySelectorAll('button')].some(b=>b.textContent==='Claim')));

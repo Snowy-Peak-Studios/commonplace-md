@@ -142,7 +142,7 @@ Unassigned tasks form a shared backlog: give each person a `top-tasks` block wit
 
 ### Work joins the current sprint
 
-With Sprint enabled, Claim, an In Progress status change, and saving edits to an In Progress task put it in the current sprint automatically, in the same save. This moves work started early or resumed from another sprint; epics and completed/review history stay where they were. Without a current sprint the saved assignment stays unchanged. The sprint planner warns when completed tasks have no sprint, because its average only covers assigned work.
+With Sprint enabled, Claim, an In Progress status change, and saving edits to an In Progress task put it in the current sprint automatically, in the same save. The editor shows the sprint, and the assignee, that Save added, and your cursor stays where it was. This moves work started early or resumed from another sprint; epics and completed/review history stay where they were. Without a current sprint the saved assignment stays unchanged. The sprint planner warns when completed tasks have no sprint, because its average only covers assigned work.
 
 ## Pausing and resuming tasks
 

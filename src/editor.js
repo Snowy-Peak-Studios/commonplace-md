@@ -433,8 +433,14 @@ export function createCommentEditor(parent, text, people, tasks = null) {
 
 /** Replaces the text from outside (a ticked checkbox, a restored draft); the nav guard doesn't apply. */
 export function setEditorText(view, text) {
-  if (view.state.doc.toString() === text) return;
-  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, filter: false });
+  const old = view.state.doc.toString();
+  if (old === text) return;
+  // Only the part that differs is replaced: the cursor and the scroll stay where they are in the rest.
+  const most = Math.min(old.length, text.length);
+  let start = 0, end = 0;
+  while (start < most && old[start] === text[start]) start++;
+  while (end < most - start && old[old.length - 1 - end] === text[text.length - 1 - end]) end++;
+  view.dispatch({ changes: { from: start, to: old.length - end, insert: text.slice(start, text.length - end) }, filter: false });
 }
 
 /** Their version on the left (read-only), mine on the right (editable). */
