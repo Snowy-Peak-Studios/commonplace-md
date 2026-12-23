@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { migratePrefix, upgradeRepo, sameRepo, joinRepos, artKey, readArt, artFor, keepArt, readDrafts, packDrafts } from "../src/store.js";
+import { migratePrefix, upgradeRepo, sameRepo, joinRepos, artKey, readArt, artFor, keepArt, readDrafts, packDrafts, keptTaskFields, keepTaskFields, pruneTaskFields } from "../src/store.js";
 
 /** A Storage-like object over a Map, as localStorage behaves. */
 function fakeStorage(entries = {}) {
@@ -138,4 +138,18 @@ test("two tabs' lists of vaults join: what either added or changed stays, what e
 test("a vault's entry is the same with its fields in another order, or an empty one missing", () => {
   assert(sameRepo({ id: "a", inbox: "", vault: false }, { vault: false, id: "a" }));
   assert(!sameRepo({ id: "a", vault: true }, { id: "a" }));
+});
+
+test("a repo's task fields are kept on the device by owner and repo, until its vault is removed", () => {
+  const m = new Map(), s = { get: (k) => m.get(k) ?? null, set: (k, v) => void m.set(k, structuredClone(v)) };
+  const notes = { id: "a", owner: "Org", repo: "Notes" }, work = { id: "b", owner: "org", repo: "work" }, fields = { folder: "Jobs" };
+  assert.equal(keptTaskFields(notes, s), undefined, "never read");
+  keepTaskFields(notes, fields, s);
+  keepTaskFields(work, null, s);
+  assert.deepEqual(keptTaskFields({ ...notes, id: "other", owner: "org" }, s), fields);
+  assert.equal(keptTaskFields(work, s), null, "read, and it has none of its own");
+  assert.equal(keptTaskFields({ ...notes, repo: "moved" }, s), undefined, "another repo under the same id");
+  pruneTaskFields([work, { id: "c", local: "browser" }], s);
+  assert.deepEqual(m.get("taskFields"), { "org/work": null });
+  for (const bad of ["x", 3, [1]]) { m.set("taskFields", bad); assert.equal(keptTaskFields(notes, s), undefined); }
 });

@@ -59,6 +59,32 @@ export const store = {
   },
 };
 
+const fieldsKey = (r) => `${r.owner}/${r.repo}`.toLowerCase();
+const allFields = (s) => {
+  const all = s.get("taskFields");
+  return all && typeof all === "object" && !Array.isArray(all) ? all : {};
+};
+
+/**
+ * Each repo's task fields as last read from GitHub (the `tasks` of its marker file; null: it has none), kept on this
+ * device for when GitHub can't be reached: "owner/repo" -> tasks. Undefined when they were never read here.
+ */
+export const keptTaskFields = (repo, s = store) => {
+  const all = allFields(s);
+  return Object.hasOwn(all, fieldsKey(repo)) ? all[fieldsKey(repo)] : undefined;
+};
+
+export function keepTaskFields(repo, tasks, s = store) {
+  if (JSON.stringify(keptTaskFields(repo, s)) !== JSON.stringify(tasks)) s.set("taskFields", { ...allFields(s), [fieldsKey(repo)]: tasks });
+}
+
+/** Leaves only the fields of these repos: a removed vault's go from the device too. */
+export function pruneTaskFields(repos, s = store) {
+  const all = allFields(s), wanted = new Set(repos.filter((r) => !r.local).map(fieldsKey));
+  const left = Object.entries(all).filter(([k]) => wanted.has(k));
+  if (left.length < Object.keys(all).length) s.set("taskFields", Object.fromEntries(left));
+}
+
 /**
  * A note's stored drafts, newest first. One is kept as { id, text, sha, at }; the ones before it that wait for
  * Restore or Discard are in its `older` list, so a version of the app that knows only one still reads the newest.

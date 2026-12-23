@@ -137,6 +137,8 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node offline-board.mjs <screenshots-folder>` changes, makes and opens tasks with no connection and checks the board's columns after each step, then has GitHub fail to give a task for a moment: the board says so and reads it again. A fictional vault; every request is answered by the test.
 
+`node offline-fields.mjs <screenshots-folder>` opens a vault with task fields of its own online, then loads the app again with no connection, or with GitHub's settings answer failing: the task, its form and the board keep those fields, and new ones from GitHub are taken when the connection is back.
+
 ## Two tabs
 
 `node two-tabs.mjs <screenshots-folder>` opens the app in two tabs: a vault added, renamed or removed in one shows in the other, and survives a Settings form the other had open before. Vaults in the browser only, no request to GitHub.

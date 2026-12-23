@@ -28,7 +28,7 @@ import { createEditor, createCommentEditor, setEditorText, createMergeView, lang
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, carryProps, reviveDates } from "./bases.js";
-import { store, readDrafts, packDrafts, upgradeRepo, sameRepo, samePlace, joinRepos, upgradeInboxOverview, artFor, keepArt } from "./store.js";
+import { store, readDrafts, packDrafts, upgradeRepo, sameRepo, samePlace, joinRepos, upgradeInboxOverview, artFor, keepArt, keptTaskFields, keepTaskFields, pruneTaskFields } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView } from "./print.js";
 import { exportPdf } from "./pdf-export.js";
@@ -346,6 +346,7 @@ function takeRepos(list, had = app.repos) {
   for (const id of changed) staleTrees.add(id);
   forgetTrees(changed);
   app.repos = next;
+  pruneTaskFields(next);
 }
 
 /** Reads what other tabs did to the list of vaults meanwhile. */
@@ -1790,7 +1791,8 @@ function renderPreview() {
   const commentFocus = drawPart(() => fillComments(body, f));
   // A task shows its project's fields as a form, and the other properties in the box below it.
   const setup = usable(f.repo) ? taskSetupOf(f.repo) : null;
-  if (usable(f.repo) && !setup) {
+  if (setup) loadTaskSetup(f.repo); // read again when it couldn't be
+  else if (usable(f.repo)) {
     loadTaskSetup(f.repo).then(() => { if (app.file === f && f.dom?.preview.isConnected && f.kind === "md") renderPreview(); });
   }
   const isTask = setup && isSetupTask(setup, f.path);
@@ -1928,22 +1930,56 @@ const setups = new Map();
 /** The repo's task setup if it's been read, else null (and `loadTaskSetup` reads it). */
 const taskSetupOf = (repo) => setups.get(repo.id)?.setup ?? null;
 
-/** Reads a repo's task setup; with no file, no `tasks` in it, or no connection, the fields repos always had. */
+const SETUP_AGAIN = 30000;
+
+/**
+ * Reads a repo's task setup; with no file, or no `tasks` in it, the fields repos always had. When it can't be read (no
+ * connection), the ones last read on this device; `failed` is when that was, and it's read again a while later.
+ */
 function loadTaskSetup(repo, force = false) {
   const known = setups.get(repo.id);
-  if (known && !force) return known.load;
-  const entry = { setup: known?.setup ?? null, load: null };
+  if (known && !force && !(known.failed && Date.now() - known.failed > SETUP_AGAIN)) return known.load;
+  const entry = { setup: known?.setup ?? null, load: null, failed: 0 };
+  const current = () => setups.get(repo.id) === entry;
   entry.load = readMarker(repo)
-    .then((m) => taskSetup(m.text ? JSON.parse(m.text).tasks ?? null : null))
-    .catch(() => taskSetup(null))
-    .then((s) => (entry.setup = s));
+    .then((m) => {
+      let tasks = null;
+      try { tasks = m.text ? JSON.parse(m.text).tasks ?? null : null; } catch { return taskSetup(null); } // not valid JSON
+      if (current() && !isLocal(repo)) keepTaskFields(repo, tasks);
+      return taskSetup(tasks);
+    }, () => {
+      entry.failed = Date.now();
+      return known?.setup ?? taskSetup((isLocal(repo) ? null : keptTaskFields(repo)) ?? null);
+    })
+    .then((s) => {
+      const changed = known?.setup && JSON.stringify(known.setup) !== JSON.stringify(s);
+      entry.setup = s;
+      if (changed && current()) {
+        forgetTaskNotes(repo);
+        if (app.file?.repo === repo) redrawNote();
+        paintSideTaskIds(repo);
+      }
+      return s;
+    });
   setups.set(repo.id, entry);
   return entry.load;
+}
+
+/** The connection is back: the setups that couldn't be read are read now. */
+function readFailedSetups() {
+  for (const r of app.repos) if (setups.get(r.id)?.failed) loadTaskSetup(r, true);
 }
 
 /** A setup saved from Task fields is the one to use from now on. */
 function useTaskSetup(repo, setup) {
   setups.set(repo.id, { setup, load: Promise.resolve(setup) });
+  if (!isLocal(repo)) keepTaskFields(repo, taskSetupJson(setup));
+  forgetTaskNotes(repo);
+}
+
+/** Other fields can mean another tasks folder, so which notes are tasks is worked out again. */
+function forgetTaskNotes(repo) {
+  for (const what of ["tasks", "sprints"]) propLoads.delete(`${repo.id}:${what}`);
 }
 
 /**
@@ -7016,8 +7052,10 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         store.remove("token");
         store.remove("tokens");
         store.remove("user");
+        store.remove("taskFields");
         gh = client("");
         app.trees.clear();
+        setups.clear();
         app.repo = null;
         renderWho();
         location.hash = "#/";
@@ -7596,7 +7634,7 @@ function start() {
   });
   addEventListener("hashchange", route);
   // Back online: the saves that waited in the copies go to GitHub.
-  addEventListener("online", uploadWaiting);
+  addEventListener("online", () => { readFailedSetups(); uploadWaiting(); });
   addEventListener("pagehide", flushDraft);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else { checkForNewer(); uploadWaiting(); } });
   setInterval(() => { checkForNewer(); uploadWaiting(); }, CHECK_EVERY);
