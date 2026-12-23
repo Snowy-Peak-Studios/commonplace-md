@@ -4001,12 +4001,15 @@ function fillLinks(root, repo, fromPath) {
   for (const a of root.querySelectorAll("a[href]:not(.wikilink)")) {
     const link = relativeLink(a.getAttribute("href"), fromPath);
     if (!link || !tree.files.has(link.path)) continue;
-    a.setAttribute("href", hrefFor(repo, link.path, link.heading));
-    if (link.path === fromPath) Object.assign(a.dataset, { path: fromPath, heading: link.heading ?? "" });
+    const heading = link.address ? `#${link.address}` : "";
+    a.setAttribute("href", hrefFor(repo, link.path, heading));
+    if (link.path === fromPath) Object.assign(a.dataset, { path: fromPath, heading });
   }
 }
 
 // ---- folding headings, blocks and list subpoints ----
+
+const foldButtons = new WeakSet(); // the arrows made here, to tell them from a note's own HTML
 
 /** Fold state stays on this device, scoped to a repo and note. */
 function foldsOf(repo, path) {
@@ -4078,6 +4081,7 @@ function fillFolds(root, repo, fromPath) {
   const buttonFor = (key, label, count, apply) => {
     const badge = h("span", { class: "fold-count", "aria-hidden": "true" });
     const button = h("button", { type: "button", class: "fold fold-part" }, icon("chevron"), badge);
+    foldButtons.add(button);
     const show = (folded) => {
       button.setAttribute("aria-expanded", String(!folded));
       button.setAttribute("aria-label", folded ? `Show ${label} (${count} ${count === 1 ? "item" : "items"} hidden)` : `Fold ${label} (${count} ${count === 1 ? "item" : "items"})`);
@@ -4136,6 +4140,7 @@ function fillFolds(root, repo, fromPath) {
     if (![...li.children].some((c) => c.tagName === "UL" || c.tagName === "OL") || li.querySelector(":scope > .fold, :scope > p > .fold")) continue;
     const key = listItemKey(li, fromPath);
     const button = h("button", { type: "button", class: "fold" }, icon("chevron"));
+    foldButtons.add(button);
     const show = (folded) => {
       li.classList.toggle("folded", folded);
       button.setAttribute("aria-expanded", String(!folded));
@@ -4867,7 +4872,7 @@ function onPreviewClick(e) {
     e.preventDefault();
     const { heading } = a.dataset;
     if (heading && scrollToHeading(heading)) return;
-    if (heading && norm(heading) !== "top") return toast(`This page has no heading “${heading}”.`, "error");
+    if (heading && norm(heading) !== "top") return toast(`This page has no heading “${heading.slice(1)}”.`, "error");
     return $("#main").scrollTo({ top: 0, behavior: "smooth" });
   }
   e.preventDefault();
@@ -4876,30 +4881,42 @@ function onPreviewClick(e) {
   location.hash = a.getAttribute("href");
 }
 
-/** Shows a heading of the open note: by its text, else by the address GitHub gives it (`whats-new` for “What's new?”). */
+/**
+ * Shows a heading of the open note: by its text (`[[Page#What's new?]]`), or, for `#whats-new`, by the address GitHub
+ * gives it, `#goals-1` being the second “Goals”. Either way the other is tried next. False when there's none.
+ */
 function scrollToHeading(heading, behavior = "smooth") {
   if (!heading || !app.file?.dom) return false;
-  const want = norm(heading), seen = new Map();
-  const address = (text, ids) => helpSlug(text, ids).replace(/^-+|-+$/g, "");
+  const address = heading.startsWith("#") ? heading.slice(1).toLowerCase() : null;
+  const text = address == null ? heading : address.replace(/-/g, " ");
   const all = [...app.file.dom.preview.querySelectorAll(":is(h1, h2, h3, h4, h5, h6, .note-section)[data-heading]")].filter((x) => !x.closest(".embed-page"));
-  const slugs = all.map((x) => address(x.dataset.heading, seen));
-  const el = (want && (all.find((x) => x.matches(".preview > *, .note-body > *") && norm(x.dataset.heading) === want)
-    ?? all.find((x) => norm(x.dataset.heading) === want))) || all[slugs.indexOf(address(heading))];
+  const seen = new Map(), addressOf = new Map(all.filter((x) => !x.matches(".note-section")).map((x) => [x, helpSlug(x.dataset.heading, seen)]));
+  const bare = (slug) => slug.replace(/^-+|-+$/g, "");
+  const el = all.find((x) => address != null && addressOf.get(x) === address)
+    ?? all.find((x) => norm(text) && norm(x.dataset.heading) === norm(text) && x.matches(".preview > *, .note-body > *"))
+    ?? all.find((x) => norm(text) && norm(x.dataset.heading) === norm(text))
+    ?? all.find((x) => bare(helpSlug(text)) && bare(addressOf.get(x) ?? "") === bare(helpSlug(text)));
   if (!el) return false;
   unfoldTo(el);
   el.scrollIntoView({ block: "start", behavior });
   return true;
 }
 
-/** Opens the folded sections that hide a heading: each heading above it of a higher level, also around the block it's in. */
+/** Opens what is folded around a heading: the callout, block or list item it's in, and the sections of the headings above. */
 function unfoldTo(el) {
+  // Only the app's own arrows: a note's HTML can hold anything.
+  const open = (x) => x.classList.contains("folded") && [...x.querySelectorAll(".fold")].find((b) => foldButtons.has(b))?.click();
   for (let x = el; x && !x.matches(".preview, .note-body"); x = x.parentElement) {
+    if (x.tagName === "DETAILS") {
+      x.open = true;
+      x.classList.remove("folded"); // its arrow follows with the toggle event, too late to scroll to what it hides
+    } else if (x !== el) open(x);
     let level = /^H[1-6]$/.test(x.tagName) ? Number(x.tagName[1]) : 7;
     for (let above = x.previousElementSibling; above; above = above.previousElementSibling) {
       const n = /^H[1-6]$/.test(above.tagName) ? Number(above.tagName[1]) : 7;
       if (n >= level) continue;
       level = n;
-      if (above.classList.contains("folded")) above.querySelector(":scope > .fold")?.click();
+      open(above);
     }
   }
 }

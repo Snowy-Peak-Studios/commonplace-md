@@ -320,7 +320,7 @@ export const defaultNote = (title) => `# ${title.trim()}\n\n`;
 /**
  * Where a plain Markdown link in a note leads when it's a relative link to another file, as GitHub reads it:
  * `[Add a vault](Add%20a%20vault.md#the-steps)` from `How To/Start.md` is `{ path: "How To/Add a vault.md",
- * heading: "the steps" }`. A leading `/` starts at the top of the vault. A link to a heading on the same page,
+ * address: "the-steps" }`, the address being the one GitHub gives the heading. A leading `/` starts at the top of the vault. A link to a heading on the same page,
  * `[Goals](#goals)`, leads to that page (`#` alone to its top). Null for a web or mail address, an address in the
  * app (`#/...`), or a path that climbs above the top.
  */
@@ -329,8 +329,8 @@ export function relativeLink(href, fromPath = "") {
   if (!raw || raw.startsWith("#/") || raw.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return null;
   const at = raw.indexOf("#");
   const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
-  const heading = at < 0 ? null : decode(raw.slice(at + 1)).replace(/-/g, " ").trim() || null;
-  if (!at) return fromPath ? { path: fromPath, heading } : null;
+  const address = at < 0 ? null : decode(raw.slice(at + 1)).trim() || null;
+  if (!at) return fromPath ? { path: fromPath, address } : null;
   const target = decode((at < 0 ? raw : raw.slice(0, at)).split("?")[0]);
   const parts = target.startsWith("/") ? [] : String(fromPath).split("/").slice(0, -1);
   for (const seg of target.split("/")) {
@@ -340,7 +340,7 @@ export function relativeLink(href, fromPath = "") {
     else parts.pop();
   }
   if (!parts.length) return null;
-  return { path: parts.join("/"), heading };
+  return { path: parts.join("/"), address };
 }
 
 /** The folder name whose notes stay on this device: Git ignores it, so other people and devices never have them. */

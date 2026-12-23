@@ -18,7 +18,7 @@ page.on("request", (r) => { if (r.url().startsWith("https://")) { remote.push(r.
 const words = Array.from({ length: 30 }, (_, i) => `Line ${i + 1}.`).join("\n\n");
 const links = [["Goals", "#goals"], ["News", "#whats-new"], ["Vault", "#-your-vault"], ["Again", "#goals-1"], ["Deep", "#deep-part"], ["Inside", "#inside-a-section"], ["Lost", "#no-such-part"], ["Top", "#top"], ["Guide", "Guide.md#whats-new"]];
 const NOTE = `# Contents\n\n${links.map(([t, to]) => `- [${t}](${to})`).join("\n")}\n\n![[Embedded]]\n\n## Goals\n\n${words}\n\n## What's new?\n\n${words}\n\n## 🗂️ Your vault\n\n${words}\n\n## Goals\n\n${words}\n\n## Folded\n\n### Middle\n\n#### Deep part\n\n${words}\n\n\`\`\`description\n### Inside a section\n\nText.\n\`\`\`\n\n${words}\n`;
-const start = async () => {
+const start = async (note = NOTE) => {
   await page.goto(BASE, { waitUntil: "networkidle0" });
   await page.evaluate(async (NOTE, words) => {
     localStorage.clear();
@@ -27,10 +27,10 @@ const start = async () => {
     const files = { "Home.md": "# Home\n", "Contents.md": NOTE, "Guide.md": `# Guide\n\n${words}\n\n## What's new?\n\n${words}\n`, "Embedded.md": `# Embedded\n\n[Own part](#own-part)\n\n${words}\n\n## Own part\n\n${words}\n` };
     await new LocalSource().create(repo, { seed: Object.entries(files).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })) });
     localStorage.setItem("commonplace:repos", JSON.stringify([repo]));
-  }, NOTE, words);
+  }, note, words);
   await page.reload({ waitUntil: "networkidle0" });
   await page.evaluate(() => { location.hash = `#/${JSON.parse(localStorage.getItem("commonplace:repos"))[0].id}/Contents.md`; });
-  await page.waitForFunction(() => document.querySelector(".preview .embed-page a[href*='own']"));
+  await page.waitForFunction((embed) => document.querySelector(embed ? ".preview .embed-page a[href*='own']" : ".preview a[data-path='Contents.md']"), {}, note === NOTE);
 };
 const LINK = (text) => `::-p-xpath(//article//a[normalize-space()="${text}"])`;
 const follow = async (text, how = "Enter") => {
@@ -70,7 +70,7 @@ try {
   console.log("PASS a link opens the folded sections around its heading");
 
   await follow("Lost");
-  await page.waitForFunction(() => /no heading “no such part”/.test(document.body.textContent));
+  await page.waitForFunction(() => /no heading “no-such-part”/.test(document.body.textContent));
   assert.match(page.url(), /\/Contents\.md$/);
   await page.evaluate(() => { const a = [...document.querySelectorAll("article a")].find((x) => x.textContent === "Top"); document.querySelector("#main").scrollTo({ top: 3000, behavior: "instant" }); a.click(); });
   await page.waitForFunction(() => document.querySelector("#main").scrollTop === 0);
@@ -84,6 +84,18 @@ try {
   assert.equal(await page.$("dialog.modal[open]"), null);
   assert.ok(await page.$eval(".cm-content", (x) => x.textContent.includes("Mine.")) || await page.$eval("article.preview", (x) => x.textContent.includes("Mine.")));
   console.log("PASS the note keeps its unsaved text");
+
+  // Closed around the heading: a callout that starts closed, one folded by hand, a list item, the work history.
+  const CLOSED = `# Contents\n\n- [One](#in-closed)\n- [Two](#in-callout)\n- [Three](#in-list)\n- [Four](#in-history)\n- [Plain](#goals)\n- [Ten](#version-10)\n- [Fake](#after-a-fake)\n\n${words}\n\n> [!tip]- Closed\n> ## In closed\n> Text.\n\n${words}\n\n> [!note] Open\n> ## In callout\n> Text.\n\n${words}\n\n- Item\n  - ### In list\n\n${words}\n\n## 🎯 Goals\n\n${words}\n\n## Goals\n\n${words}\n\n## Version 1.0\n\n${words}\n\n## Version 10\n\n${words}\n\n<h2 class="folded"><a class="fold" href="#/settings">x</a>Fake</h2>\n\n### After a fake\n\n${words}\n\n\`\`\`work-history\n### In history\n\nText.\n\`\`\`\n`;
+  await start(CLOSED);
+  await page.evaluate(() => {
+    [...document.querySelectorAll("article .callout")].find((x) => /Open/.test(x.textContent)).querySelector(".fold").click();
+    [...document.querySelectorAll("article li")].find((x) => /^\s*Item/.test(x.textContent)).querySelector(".fold").click();
+  });
+  for (const [link, heading, n] of [["One", "In closed"], ["Two", "In callout"], ["Three", "In list"], ["Plain", "Goals"], ["Ten", "Version 1.0"], ["Fake", "After a fake"]]) { await follow(link); await shown(heading, n); }
+  await follow("Four"); // the last line, so it can't reach the top
+  await page.waitForFunction(() => { const r = [...document.querySelectorAll("article h3")].find((x) => x.dataset.heading === "In history").getBoundingClientRect(); return r.height && r.top > 0 && r.bottom < innerHeight; });
+  console.log("PASS a link opens a closed callout, list item or block, and goes by GitHub's own address first");
 
   await start();
   await follow("Guide"); await shown("What's new?", 0, "Guide.md");

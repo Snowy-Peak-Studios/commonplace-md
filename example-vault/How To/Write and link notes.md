@@ -20,7 +20,7 @@ A new note: **New note** in the file list or the menu asks for a name and a fold
 ## Link
 
 - **To a page**: `[[Guide]]`, or `[[Guide#Callouts]]` for a heading, or `[[Guide|the guide]]` to show other words. A bare name finds the page in any folder.
-- **A plain Markdown link** works too: `[the guide](../Guide.md)`, as on GitHub. These How To pages link that way, so they read the same on GitHub.
+- **A plain Markdown link** works too: `[the guide](../Guide.md)`, as on GitHub. These How To pages link that way, so they read the same on GitHub. `[Link](#link)` goes to that heading of the same note, for a list of contents.
 - **Show a page or a picture inside the note**: `![[Guide#Callouts]]`, `![[picture.png]]`.
 
 A link to a page that doesn't exist is marked in red, in the editor and in the preview.

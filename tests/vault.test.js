@@ -884,13 +884,13 @@ test("a top tasks order: the four orders, a few other ways to say them, else non
 });
 
 test("a plain Markdown link to another file in the repo, read as GitHub reads it", () => {
-  assert.deepEqual(relativeLink("Add%20a%20vault.md", "How To/Start.md"), { path: "How To/Add a vault.md", heading: null });
-  assert.deepEqual(relativeLink("../Guide.md#callouts", "How To/Start.md"), { path: "Guide.md", heading: "callouts" });
-  assert.deepEqual(relativeLink("./Sub/Page.md#the-first-steps", "How To/Start.md"), { path: "How To/Sub/Page.md", heading: "the first steps" });
-  assert.deepEqual(relativeLink("/Tasks/Get%20set%20up.md", "How To/Start.md"), { path: "Tasks/Get set up.md", heading: null }, "from the top");
-  assert.deepEqual(relativeLink("Data/Reading list.csv", "Home.md"), { path: "Data/Reading list.csv", heading: null });
-  assert.deepEqual(relativeLink("#the-first-steps", "How To/Start.md"), { path: "How To/Start.md", heading: "the first steps" }, "the same page");
-  assert.deepEqual(relativeLink("#", "How To/Start.md"), { path: "How To/Start.md", heading: null }, "its top");
+  assert.deepEqual(relativeLink("Add%20a%20vault.md", "How To/Start.md"), { path: "How To/Add a vault.md", address: null });
+  assert.deepEqual(relativeLink("../Guide.md#callouts", "How To/Start.md"), { path: "Guide.md", address: "callouts" });
+  assert.deepEqual(relativeLink("./Sub/Page.md#the-first-steps", "How To/Start.md"), { path: "How To/Sub/Page.md", address: "the-first-steps" });
+  assert.deepEqual(relativeLink("/Tasks/Get%20set%20up.md", "How To/Start.md"), { path: "Tasks/Get set up.md", address: null }, "from the top");
+  assert.deepEqual(relativeLink("Data/Reading list.csv", "Home.md"), { path: "Data/Reading list.csv", address: null });
+  assert.deepEqual(relativeLink("#the-first-steps", "How To/Start.md"), { path: "How To/Start.md", address: "the-first-steps" }, "the same page");
+  assert.deepEqual(relativeLink("#", "How To/Start.md"), { path: "How To/Start.md", address: null }, "its top");
   assert.equal(relativeLink("#heading"), null);
   assert.deepEqual(linkCandidates("[Goals](#goals) and [Guide](Guide.md#goals)", "Start.md").map((l) => l.path), ["Guide.md"], "a page's own headings aren't links out of it");
   for (const href of ["https://example.com/a.md", "mailto:a@example.com", "#/settings?fields", "//cdn/x.md", "../../Out.md", "", null]) {
