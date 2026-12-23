@@ -22,7 +22,7 @@ It only reads from GitHub: every save (`PUT`) is caught and answered by the scri
 `Data/Test table.csv` is added to the tree for the CSV checks, and `Data/Test song.mp3` for the download.
 
 ```sh
-python -m http.server 8765 --bind 127.0.0.1      # in the repo root, left running
+python tests/e2e/serve.py      # in the repo root, left running; port 8765
 cd tests/e2e && npm install
 GH_TOKEN=<a token that can read the repo> node run.mjs <folder for screenshots>
 ```
