@@ -3,8 +3,11 @@
 const API = "https://api.github.com";
 /** How long GitHub may take to answer, and to send each next piece of an answer, before it counts as out of reach. */
 const ANSWER_WAIT = 20000;
-/** The slowest upload that isn't given up, in bytes a millisecond: the browser doesn't say how far a body has got. */
-const SLOWEST_UPLOAD = 5;
+/**
+ * The slowest upload that isn't given up, in bytes a millisecond: the browser doesn't say how far a body has got. An
+ * attachment gets more time, since it has no offline queue to go to.
+ */
+const SLOWEST_UPLOAD = 20, SLOWEST_ATTACHMENT = 5;
 
 export class GitHubError extends Error {
   constructor(status, message) {
@@ -84,11 +87,11 @@ export class GitHub {
    * goes to the offline queue. A long answer that keeps coming is never cut off. Resolves to the answer, read whole:
    * { ok, status, statusText, headers, blob }.
    */
-  async fetch(url, options) {
+  async fetch(url, options, slowest = SLOWEST_UPLOAD) {
     const stop = new AbortController();
     let timer;
     const wait = (ms) => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), ms); };
-    wait(this.answerWait + (options.body?.length ?? 0) / SLOWEST_UPLOAD);
+    wait(this.answerWait + (options.body?.length ?? 0) / slowest);
     try {
       const res = await fetch(url, { ...options, signal: stop.signal });
       const parts = [], reader = res.body?.getReader();
@@ -112,7 +115,7 @@ export class GitHub {
     return (owner && this.tokens[String(owner).toLowerCase()]) || this.token;
   }
 
-  async request(method, path, { body, accept, as = "json", owner } = {}) {
+  async request(method, path, { body, accept, as = "json", owner, slowest } = {}) {
     const res = await this.fetch(API + path, {
       method,
       cache: "no-store",
@@ -123,7 +126,7 @@ export class GitHub {
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-    });
+    }, slowest);
     if (!res.ok) {
       let message = res.statusText;
       try { message = JSON.parse(await res.blob.text()).message || message; } catch { /* not JSON */ }
@@ -278,13 +281,13 @@ export class GitHub {
 
   /** An attachment adds a new file, with no overwrite SHA and no offline queue. */
   writeBytes(r, path, bytes, message) {
-    return this.writeContents(r, path, encodeBytes(bytes), message);
+    return this.writeContents(r, path, encodeBytes(bytes), message, undefined, SLOWEST_ATTACHMENT);
   }
 
-  async writeContents(r, path, content, message, sha) {
+  async writeContents(r, path, content, message, sha, slowest) {
     const body = { message, content, branch: r.branch };
     if (sha) body.sha = sha;
-    const data = await this.request("PUT", `/repos/${r.owner}/${r.repo}/contents/${encodePath(path)}`, { body });
+    const data = await this.request("PUT", `/repos/${r.owner}/${r.repo}/contents/${encodePath(path)}`, { body, slowest });
     return { sha: data.content.sha, commit: data.commit.sha, parent: data.commit.parents?.[0]?.sha ?? null };
   }
 

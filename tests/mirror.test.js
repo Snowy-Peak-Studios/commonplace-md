@@ -1413,3 +1413,48 @@ test("a batch after a save without an answer goes on it, and not over someone el
   assert.deepEqual([text("Wiki/A.md"), text("Wiki/B.md")], ["a, batch\n", "b, batch\n"]);
   assert.equal(m.changedPaths(repo).size, 0);
 });
+
+test("the undo of a save without an answer is asked about before the copy is dropped", async () => {
+  const { gh, m } = await silentGitHub({ "Wiki/A.md": "- [ ] a\n" });
+  await saveCopy(m, gh, "Wiki/A.md", "- [x] a\n");
+  gh.online = false;
+  await saveCopy(m, gh, "Wiki/A.md", "- [ ] a\n");
+  assert.deepEqual(await unsentPaths(m), ["Wiki/A.md"]);
+  gh.online = true; gh.silent = false;
+  await m.flush(repo);
+  assert.deepEqual(await unsentPaths(m), []);
+});
+
+test("a note saved again while its older text uploads keeps the newer text", async () => {
+  const { gh, m, text } = await silentGitHub({ "Wiki/A.md": "- [ ] a\n" });
+  await saveCopy(m, gh, "Wiki/A.md", "- [x] a\n");
+  gh.online = false;
+  const undo = await saveCopy(m, gh, "Wiki/A.md", "- [ ] a\n");
+  gh.online = true; gh.silent = false;
+  const { writeText } = gh;
+  let again = null;
+  gh.writeText = async (...args) => {
+    try { return await writeText.apply(gh, args); } catch (e) {
+      if (!again) { again = m.writeText(gh, repo, "Wiki/A.md", "- [x] a\n", undo.sha, "Edit"); await again; } // before the second try
+      throw e;
+    }
+  };
+  await m.flush(repo);
+  assert(again);
+  assert.equal(text("Wiki/A.md"), "- [x] a\n");
+  assert.equal(m.changedPaths(repo).size, 0);
+});
+
+test("a file chosen for upload while GitHub is out of reach goes as it was then", async () => {
+  const { gh, mem, m, text } = await silentGitHub({ "Wiki/A.md": "a\n" });
+  await saveCopy(m, gh, "Wiki/A.md", "a, sent\n");
+  gh.online = false;
+  await saveCopy(m, gh, "Wiki/A.md", "a\n");
+  await m.upload(repo, "Wiki/A.md", "Edit");
+  mem.edit("Wiki/A.md", "another tool's text\n");
+  gh.online = true; gh.silent = false;
+  await m.flush(repo);
+  assert.equal(text("Wiki/A.md"), "a, sent\n");
+  assert.equal(dec(await mem.read("Wiki/A.md")), "another tool's text\n");
+  assert.equal(m.changedPaths(repo).size, 1);
+});

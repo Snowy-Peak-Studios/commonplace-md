@@ -737,14 +737,15 @@ export class Mirror {
 
   /**
    * Uploads a text. When GitHub refuses it because the note changed there, but what it has is a save of ours it got
-   * without the answer reaching us (`sent`), that's no conflict: it is the version this text goes on.
+   * without the answer reaching us (`sent`), that's no conflict: it is the version this text goes on. `still`: whether
+   * this text is still the one to upload, asked again before the second try.
    */
-  async send(github, r, path, text, base, message, sent = []) {
+  async send(github, r, path, text, base, message, sent = [], still = () => true) {
     try {
       return await github.writeText(r, path, text, base, message);
     } catch (e) {
       const sha = await this.sentThere(github, r, path, sent, e);
-      if (sha === base) throw e;
+      if (sha === base || !still()) throw e;
       if (sha === await blobSha(text)) return { sha, commit: null, parent: null };
       return github.writeText(r, path, text, sha, message);
     }
@@ -825,6 +826,11 @@ export class Mirror {
       if (!files || !github) return { uploaded, waiting: st.pending.size };
       if (!st.bases) await this.load(r, files);
       const list = [...st.pending].filter(([, p]) => !p.state).sort((a, b) => a[1].at - b[1].at).map(([path]) => path);
+      // What the person chose to upload is the file as it is now, whatever another tool writes before it goes.
+      for (const path of list) {
+        const p = st.pending.get(path);
+        if (p && !p.sha) p.sha = (await this.inTime(this.shaHere(files, path).catch(() => null), null)) ?? undefined;
+      }
       if (list.length && !st.remoteKnown) {
         try {
           const data = await github.tree(r, r.branch);
@@ -876,13 +882,17 @@ export class Mirror {
         p.sha ??= sha; // what the person chose to upload: a later try sends only that
         if (p.base && st.remoteKnown && !st.remote.has(path)) { p.state = "gone"; continue; }
         try {
-          await this.send(github, r, path, dec(bytes), p.base, p.message, p.sent);
+          await this.send(github, r, path, dec(bytes), p.base, p.message, p.sent, () => st.pending.get(path) === p);
         } catch (e) {
           if (unreachable(e)) {
             const now = st.pending.get(path); // GitHub may have it all the same, also when the note was saved again since
-            if (now) now.sent = [...new Set([...now.sent ?? [], sha])];
+            if (now && !now.sent?.includes(sha)) now.sent = [sha, ...now.sent ?? []];
             st.offline = true;
             break;
+          }
+          if (st.pending.get(path) !== p) { // saved again, or settled, meanwhile: this answer is about the older text
+            if (st.pending.has(path)) list.push(path);
+            continue;
           }
           if (e.isConflict) p.state = "conflict";
           else if (e.status === 404) p.state = "gone";
@@ -1054,7 +1064,9 @@ export class Mirror {
     await this.inTime(Promise.allSettled([...st.turns.values()]), null); // a save being written now counts
     const began = st.steps;
     const arriving = await this.readArriving(r), kept = await this.readRecord(r); // in the order a download notes them
-    const isGitHubs = ({ path, sha }) => !!sha && (st.bases?.get(path) === sha || st.remote.get(path) === sha || kept?.bases?.[path] === sha
+    // The undo of a save that got no answer has a text GitHub had before, but not now if that save arrived.
+    const undone = new Set([...Object.entries(kept?.pending || {}), ...st.pending].filter(([, p]) => p.sent?.some((x) => x !== p.sha)).map(([path]) => path));
+    const isGitHubs = ({ path, sha }) => !!sha && !undone.has(path) && (st.bases?.get(path) === sha || st.remote.get(path) === sha || kept?.bases?.[path] === sha
       || !!arriving?.[path]?.includes(sha) || st.arrived.some(([p, s]) => p === path && s === sha));
     const pending = [...Object.entries(kept?.pending || {}), ...st.pending].map(([path, p]) => ({ path, sha: p.sha ?? "" }));
     const found = folder ? pending : [];
