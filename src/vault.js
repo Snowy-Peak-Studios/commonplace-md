@@ -609,6 +609,21 @@ export function fillTemplate(text, { title = "", date = "" } = {}) {
   return toLf(text).replace(/\{\{\s*(title|date)\s*\}\}/gi, (_, k) => values[k.toLowerCase()]);
 }
 
+/**
+ * Where typing starts in a new note: an empty line under its title (its first `# ` heading), and under the navigation
+ * box when that comes next. With nothing below, that's after one blank line. Without a title, it's the top of the body.
+ */
+export function writingStart(text) {
+  const top = splitFrontMatter(text)?.length ?? 0;
+  const head = /^# .*$/m.exec(text.slice(top));
+  let at = head ? top + head.index + head[0].length + 1 : top;
+  const nav = findNavBlock(text);
+  if (nav && nav.from >= at && !text.slice(at, nav.from).trim()) at = nav.to + 1;
+  if (at >= text.length) return text.length;
+  const empty = /^\n*/.exec(text.slice(at))[0].length;
+  return at + (at + empty === text.length || empty > 2 ? 1 : 0);
+}
+
 /** A date as YYYY-MM-DD, in local time. */
 export const isoDate = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

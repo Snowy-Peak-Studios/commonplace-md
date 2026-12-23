@@ -895,6 +895,8 @@ const template = await realFile("Templates/Note.md");
 check(created?.text === fillTemplate(template.text, { title, date: isoDate() }), "it starts from Templates/Note.md, with {{title}} and {{date}} filled in: " + JSON.stringify(created?.text));
 check(created?.body.message === `Add Notes/${title}.md from ${APP}`, "with a clear commit message");
 check(await page.$eval(".cm-content", (c) => c.textContent.includes("# Test note from e2e")).catch(() => false), "and opens in Edit mode");
+await until(() => document.activeElement?.classList.contains("cm-content"), 5000);
+await page.keyboard.type("Typed at once.");
 // 8a. Task IDs: in a task section, an ID a task has links to it and an unknown one stays text; typing an ID's prefix
 // offers the vault's tasks, Escape closes the list, and picking one writes [[Task name]]. The note goes back as it was.
 const noteText = (text) => page.$eval(".cm-content", async (node, text) => {
@@ -903,6 +905,8 @@ const noteText = (text) => page.$eval(".cm-content", async (node, text) => {
   if (text != null) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: text.length } });
   return view.state.doc.toString();
 }, text);
+check((await noteText()).trimEnd().endsWith(`# ${title}\n\nTyped at once.`), "with the cursor under the title, ready to type: " + JSON.stringify(await noteText()));
+await noteText(created.text);
 const createdText = await noteText();
 await noteText(createdText + "\n```description\nAfter T-1, not T-99.\n```\n");
 const taskLinks = await page.waitForFunction(() => {

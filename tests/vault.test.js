@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  LinkIndex, parseWikilink, findNavBlock, prepareForPreview, findWikilinks, imageAttachment, imageInsertion, defaultNote, fillTemplate, isoDate, titleProblem, splitFrontMatter,
+  LinkIndex, parseWikilink, findNavBlock, prepareForPreview, findWikilinks, imageAttachment, imageInsertion, defaultNote, fillTemplate, writingStart, isoDate, titleProblem, splitFrontMatter,
   inboxCandidates, isInboxPath, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
   TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
@@ -76,6 +76,27 @@ test("the preview keeps every line number and folds the nav box", () => {
 test("links outside code are listed", () => {
   const targets = findWikilinks(NOTE).map((l) => l.target);
   assert.deepEqual(targets, ["Home", "Task Board", "", "Missing page"]);
+});
+
+test("typing in a new note starts under its title", () => {
+  // `|` marks the place.
+  for (const marked of [
+    "# Idea\n\n|", // the app's own new note
+    "# Idea\n|",
+    "# Idea|",
+    '---\nparent: "[[Home]]"\n---\n\n# Idea\n\n|',
+    "---\n# a comment\nparent: x\n---\n# Idea\n\n|\n",
+    "# Idea\n|\nText from the template\n",
+    "# Idea\n|\n\nText from the template\n",
+    "# Idea\n\n|\n\nText from the template\n",
+    "# Idea\n|Text from the template\n",
+    "# Idea\n|\n```subtasks\n```\n",
+    "# Idea\n%% nav: made by a script %%\n[[Home]]\n%% /nav %%\n\n|",
+    "# Idea\n\n%% nav: made by a script %%\n[[Home]]\n%% /nav %%\n|\nText\n",
+    "# Idea\n|\nText\n\n%% nav: made by a script %%\n[[Home]]\n%% /nav %%\n",
+    "---\nparent: x\n---\n|No title here\n",
+    "|",
+  ]) assert.equal(writingStart(marked.replace("|", "")), marked.indexOf("|"), marked);
 });
 
 test("a new note starts from the repo's template, or with its title", () => {

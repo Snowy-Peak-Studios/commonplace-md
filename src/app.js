@@ -7,7 +7,7 @@ import { Mirror, unreachable } from "./mirror.js";
 import { mergeLines, mergeNotes } from "./merge.js";
 import {
   LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
-  mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, isoDate,
+  mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, writingStart, isoDate,
   splitFrontMatter, titleProblem, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
   withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
@@ -1100,6 +1100,8 @@ function showProblem(title, message, error, action = null) {
 // ================================================================
 
 async function openFile(repo, tree, path, heading, nav) {
+  const isNew = app.newNote?.id === repo.id && app.newNote.path === path;
+  app.newNote = null;
   if (!tree.files.has(path)) return showProblem("No such file", `There's no ${path} in ${repo.label}.`);
   const kind = kindOf(path);
   markActive(path);
@@ -1137,6 +1139,22 @@ async function openFile(repo, tree, path, heading, nav) {
   renderFile();
   checkDraft();
   if (heading) scrollToHeading(heading);
+  if (isNew) startWriting(app.file);
+}
+
+/** Opens a note that was just made in Edit mode, ready to type in (openFile then calls startWriting). */
+function openNewNote(repo, path) {
+  app.mode = "edit";
+  store.set("mode", "edit");
+  app.newNote = { id: repo.id, path };
+  location.hash = hrefFor(repo, path);
+}
+
+/** Puts the cursor under a new note's title. Someone who went on to type in another box meanwhile stays there. */
+function startWriting(f) {
+  if (!f.editor) return;
+  f.editor.dispatch({ selection: { anchor: writingStart(f.text) }, scrollIntoView: true });
+  if (!document.activeElement?.matches("input, textarea, select")) f.editor.focus();
 }
 
 /**
@@ -2211,9 +2229,7 @@ async function addSubtask(parent, setup) {
     onOpen: ({ buttons }) => { createBtn = buttons[1]; update(); name.focus(); },
   });
   if (!created) return;
-  app.mode = "edit";
-  store.set("mode", "edit");
-  location.hash = hrefFor(repo, created);
+  openNewNote(repo, created);
   toast(`Added ${shownName(created)} under ${shownName(parent.path)}`, "ok");
 }
 
@@ -5537,7 +5553,9 @@ async function startingText(repo, tree, p) {
   const sha = template && tree.files.get(template);
   if (sha) {
     try {
-      return await asNewTask(repo, tree, p, fillTemplate(await gh.readBlobText(repo, sha), { title: p.title, date: isoDate() }));
+      const text = fillTemplate(await gh.readBlobText(repo, sha), { title: p.title, date: isoDate() });
+      // A template that ends on its title still leaves a line under it to write on.
+      return await asNewTask(repo, tree, p, !text || text.endsWith("\n") ? text : text + "\n");
     } catch { /* the template couldn't be read: start plain */ }
   }
   return asNewTask(repo, tree, p, defaultNote(p.title));
@@ -5635,8 +5653,8 @@ async function newNote() {
     onOpen: ({ buttons }) => { createBtn = buttons[1]; update(); name.focus(); },
   });
   if (!created) return;
-  if (kindOf(created) === "md") { app.mode = "edit"; store.set("mode", "edit"); }
-  location.hash = hrefFor(repo, created);
+  if (kindOf(created) === "md") openNewNote(repo, created);
+  else location.hash = hrefFor(repo, created);
   toast(`Created ${shownName(created)}`, "ok");
 }
 
