@@ -50,7 +50,7 @@ html.code-scheme .doc.code-file .cm-activeLine { background-color: color-mix(in 
 }
 .cm-nav .icon { width: 15px; height: 15px; }
 
-/* Formatting stays still and wraps instead of squeezing the title or the note. */
+/* Formatting stays still and wraps instead of squeezing the title or the note (on a phone it scrolls: phone.css). */
 .edit-tools { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 3px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .edit-tools[hidden] { display: none; }
 .edit-tools .format-control { width: 34px; height: 34px; flex: none; font-size: 16px; }

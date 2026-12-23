@@ -136,15 +136,77 @@ try {
       await pause(250);
       const fit = await page.evaluate(() => {
         const box = document.querySelector("#edit-tools").getBoundingClientRect();
-        return [...document.querySelectorAll("#edit-tools button, #edit-tools select")].every((b) => {
-          const r=b.getBoundingClientRect(); return r.left>=box.left-1 && r.right<=box.right+1 && r.height>=32;
-        }) && document.documentElement.scrollWidth<=innerWidth;
+        const phone = innerWidth < 860, shown = (b) => { const r = b.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1; };
+        const buttons = [...document.querySelectorAll("#edit-tools button, #edit-tools select")];
+        return buttons.every((b) => b.getBoundingClientRect().height >= (phone ? 44 : 32)) && document.documentElement.scrollWidth <= innerWidth
+          && (phone ? box.height < 70 && shown(document.querySelector("#insert-btn")) : buttons.every(shown));
       });
       assert.ok(fit, `${size} ${theme} toolbar fits`);
       await page.screenshot({ path: `${OUT}/formatting-${size}-${theme}.png` });
     }
   }
   pass("desktop, phone and narrow light/dark layouts fit without horizontal overflow");
+  // On a phone: one row that scrolls sideways, and Insert opens without the keyboard, which a focused text field brings up.
+  const tools = () => page.$eval("#edit-tools", (e) => ({ left: e.scrollLeft, over: e.scrollWidth - e.clientWidth }));
+  const under = (sel) => page.$eval(sel, (b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); });
+  for (const [width, height] of [[390, 844], [320, 640]]) {
+    await page.setViewport({ width, height, hasTouch: true, isMobile: true });
+    await page.waitForSelector("#edit-tools:not([hidden]) .format-control");
+    await pause(400);
+    assert.ok((await tools()).over > 40, "the row is wider than the screen");
+    const row = await page.$eval("#edit-tools", (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2, width: r.width }; });
+    let end = null;
+    for (let i = 0; i < 4 && !(end && end.over - end.left < 2); i++) { // a few swipes, each shorter than the screen
+      const finger = await page.touchscreen.touchStart(row.x + 210, row.y);
+      for (let x = 195; x >= 15; x -= 15) { await finger.move(row.x + x, row.y); await pause(16); }
+      await finger.end();
+      await pause(250);
+      end = await tools();
+    }
+    assert.ok(Math.abs(end.left - end.over) < 2, `a finger scrolls the row to its end: ${JSON.stringify(end)}`);
+    assert.ok(await under("#image-btn") && await under("#insert-btn"), "Add media and Insert can be tapped there");
+    await page.screenshot({ path: `${OUT}/formatting-row-end-${width}.png` });
+    // With the keys, every control comes out from under Insert.
+    await page.focus('[data-format="bold"]');
+    for (let i = 0; i < 10; i++) {
+      assert.ok(await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return document.activeElement.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) || document.activeElement.contains(document.elementFromPoint(r.right - 3, r.top + r.height / 2)); }), `control ${i} shows when it has the focus`);
+      await page.keyboard.press("ArrowRight");
+      await pause(60);
+    }
+    await page.$eval("#edit-tools", (e) => { e.scrollLeft = 0; });
+    const typing = () => page.evaluate(() => { const a = document.activeElement; return a.matches("input, textarea, select") || a.isContentEditable; });
+    const before = await page.evaluate(async () => { const { EditorView } = await import("./vendor/vendor.js"); return EditorView.findFromDOM(document.querySelector(".editor-pane .cm-editor")).state.doc.toString(); });
+    await page.evaluate(() => { window.typed = 0; document.addEventListener("focusin", (e) => { if (e.target.matches(".insert-search")) window.typed++; }); });
+    await page.tap("#insert-btn");
+    await page.waitForSelector("dialog.insert-modal[open]");
+    assert.equal(await typing(), false, "no text field has the focus");
+    await page.tap("#insert-list .insert-option:nth-of-type(3)");
+    assert.equal(await typing(), false, "nor after a tap on an entry");
+    assert.equal(await page.evaluate(() => window.typed), 0, "the search box never had it");
+    await page.screenshot({ path: `${OUT}/insert-phone-${width}.png` });
+    // A keyboard with a phone still works there, and the search box takes a tap.
+    const chosen = () => page.$eval('#insert-list [aria-selected="true"]', (e) => e.id);
+    const first = await chosen();
+    await page.keyboard.press("ArrowDown");
+    assert.notEqual(await chosen(), first);
+    await page.tap(".insert-search");
+    assert.equal(await typing(), true);
+    await page.keyboard.type("table");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+    const after = await state();
+    assert.notEqual(after.text, before); assert.match(after.text, /\| /);
+    await key("s"); // a changed note asks before the page is loaded again
+    await page.waitForFunction(() => document.querySelector("#save-btn").disabled);
+  }
+  pass("on a phone the row scrolls by touch and by keys, and Insert opens without the keyboard");
+  await page.setViewport({ width: 1440, height: 1000 });
+  await page.waitForSelector("#edit-tools:not([hidden]) .format-control");
+  await page.click("#insert-btn");
+  await page.waitForSelector("dialog.insert-modal[open]");
+  assert.ok(await page.evaluate(() => document.activeElement.matches(".insert-search")));
+  await page.keyboard.press("Escape");
+  pass("with a mouse, Insert opens in its search box");
   assert.deepEqual(errors, []); assert.deepEqual(remote, []);
   console.log(`PASS ${checks} browser checks; no page errors or external requests`);
 } finally { await browser.close(); }

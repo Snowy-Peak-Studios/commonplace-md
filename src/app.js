@@ -1610,7 +1610,10 @@ async function openInsertMenu(f) {
   let chosen = INSERTS[0];
   const search = h("input", { type: "search", class: "input insert-search", placeholder: "Search: list, table, sprint…", autocomplete: "off", spellcheck: "false",
     role: "combobox", "aria-expanded": "true", "aria-controls": "insert-list", "aria-autocomplete": "list", "aria-label": "Search what to insert" });
-  const list = h("div", { class: "insert-list", id: "insert-list", role: "listbox", "aria-label": "What to insert" });
+  // A phone's keyboard would cover the list, so there the list has the focus, not the search box. A dialog gives it to
+  // its first field as it opens, unless something in it asks for it (autofocus).
+  const touch = matchMedia("(pointer: coarse)").matches;
+  const list = h("div", { class: "insert-list", id: "insert-list", role: "listbox", "aria-label": "What to insert", tabindex: "-1", autofocus: touch });
   const about = h("p", { class: "insert-about" });
   const sample = h("div", { class: "preview insert-sample", inert: true });
   const source = h("pre", { class: "insert-source", "aria-label": "What goes into the note" });
@@ -1637,8 +1640,10 @@ async function openInsertMenu(f) {
   const choose = (e, scroll = false) => {
     chosen = e;
     for (const el of list.querySelectorAll("[role=option]")) el.setAttribute("aria-selected", String(el.id === (e && optionId(e))));
-    if (e) search.setAttribute("aria-activedescendant", optionId(e));
-    else search.removeAttribute("aria-activedescendant");
+    for (const el of [search, list]) {
+      if (e) el.setAttribute("aria-activedescendant", optionId(e));
+      else el.removeAttribute("aria-activedescendant");
+    }
     if (insertBtn) insertBtn.disabled = !e;
     showPreview(e);
     if (scroll && e) list.querySelector(`#${optionId(e)}`)?.scrollIntoView({ block: "nearest" });
@@ -1651,7 +1656,7 @@ async function openInsertMenu(f) {
       return h("div", { class: "insert-group", role: "group", "aria-label": group }, h("div", { class: "insert-group-name", "aria-hidden": "true" }, group),
         items.map((e) => h("div", { class: "insert-option", id: optionId(e), role: "option", "aria-selected": "false",
           onmouseenter: () => showPreview(e),
-          onclick: () => { choose(e); if (!matchMedia("(pointer: coarse)").matches) search.focus(); },
+          onclick: () => { choose(e); if (!touch) search.focus(); },
           ondblclick: () => { choose(e); insertBtn?.click(); } },
         h("span", { class: "insert-name" }, e.label), e.inline ? h("span", { class: "insert-kind" }, "in a line") : null)));
     }));
@@ -1660,7 +1665,7 @@ async function openInsertMenu(f) {
   };
   list.addEventListener("mouseleave", () => showPreview(chosen));
   search.addEventListener("input", draw);
-  search.addEventListener("keydown", (event) => {
+  const onKey = (event) => {
     const i = shown.indexOf(chosen);
     const moves = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: shown.length - 1, PageDown: i + 5, PageUp: i - 5 };
     if (event.key in moves && shown.length && !(event.key in { Home: 1, End: 1 } && search.value)) {
@@ -1670,7 +1675,8 @@ async function openInsertMenu(f) {
       event.preventDefault();
       if (chosen) insertBtn?.click();
     }
-  });
+  };
+  for (const el of [search, list]) el.addEventListener("keydown", onKey);
 
   const picked = await modal({
     title: "Insert",
@@ -1681,8 +1687,7 @@ async function openInsertMenu(f) {
     onOpen: ({ buttons }) => {
       insertBtn = buttons[1];
       draw();
-      // A phone's keyboard would cover the list, so the search box takes the focus only with a mouse or keys.
-      if (!matchMedia("(pointer: coarse)").matches) search.focus();
+      if (!touch) search.focus();
     },
   });
   if (!picked || app.file !== f || !f.editor) return;
