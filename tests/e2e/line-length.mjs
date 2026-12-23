@@ -45,8 +45,8 @@ const measure=()=>page.evaluate(()=>{
     section:Math.round(body.querySelector('.note-section > p').getBoundingClientRect().width/ch),heading:Math.round(body.querySelector(':scope > h2').getBoundingClientRect().width/ch),table:w('table'),pre:w(':scope > pre'),limited:document.documentElement.classList.contains('line-limit')};
 });
 const setLength=async(chars,none=false)=>{
-  await page.evaluate(()=>{location.hash='#/settings?tab=look';});await page.waitForSelector('.line-length-range');
-  await page.evaluate(({chars,none})=>{const r=document.querySelector('.line-length-range'),c=document.querySelector('.line-length-setting input[type=checkbox]');
+  await page.evaluate(()=>{location.hash='#/settings?tab=look';});await page.waitForSelector('.line-length-setting .line-length-range');
+  await page.evaluate(({chars,none})=>{const r=document.querySelector('.line-length-setting .line-length-range'),c=document.querySelector('.line-length-setting input[type=checkbox]');
     if(c.checked!==none)c.click();if(!none){r.value=String(chars);r.dispatchEvent(new Event('input',{bubbles:true}));}},{chars,none});
   await new Promise(r=>setTimeout(r,400));
 };
@@ -69,13 +69,13 @@ try{
   assert.equal(editLimited,'none','the editor is not limited');console.log('PASS Edit mode is unchanged');
   await page.evaluate(()=>document.querySelector('#mode').children[0].click());
   await setLength(90);await page.evaluate(()=>document.querySelector('.line-length-setting').scrollIntoView({block:'center'}));await page.screenshot({path:`${OUT}/line-length-settings.png`});
-  assert.equal(await page.$eval('.line-length-value',e=>e.textContent),'90 characters');
+  assert.equal(await page.$eval('.line-length-setting .line-length-value',e=>e.textContent),'90 characters');
   assert.equal(await page.evaluate(()=>localStorage.getItem('commonplace:lineLength')),'90');
   await page.evaluate(()=>{location.hash='#/lines/Home.md';});await page.waitForSelector('.preview .note-body table');
   m=await measure();assert.ok(m.chars>=86&&m.chars<=91,`90: ${m.chars}`);console.log(`PASS the slider sets the length and keeps it (${m.chars} characters)`);
   await open();m=await measure();assert.ok(m.chars>=86&&m.chars<=91,'kept after a reload');console.log('PASS the length is kept after a reload');
-  await setLength(0,true);assert.equal(await page.$eval('.line-length-value',e=>e.textContent),'No limit');
-  assert.equal(await page.$eval('.line-length-range',e=>e.disabled),true);
+  await setLength(0,true);assert.equal(await page.$eval('.line-length-setting .line-length-value',e=>e.textContent),'No limit');
+  assert.equal(await page.$eval('.line-length-setting .line-length-range',e=>e.disabled),true);
   await page.evaluate(()=>{location.hash='#/lines/Home.md';});await page.waitForSelector('.preview .note-body table');
   m=await measure();assert.ok(!m.limited,'the limit is off');assert.ok(m.body-m.p<2,'no limit: the whole width');
   console.log('PASS No limit gives the text the whole width');

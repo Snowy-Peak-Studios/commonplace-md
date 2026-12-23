@@ -54,12 +54,13 @@ const mode=async m=>{
   if(await page.$eval('.doc',d=>d.classList.contains('editing'))!==(m==='edit'))await page.screenshot({path:`${OUT}/mode-fail.png`});
   assert.equal(await page.$eval('.doc',d=>d.classList.contains('editing')),m==='edit',`switched to ${m}`);
 };
-// The marker ("Paragraph 12", "Heading 14", …) nearest the top of the view, in the editor or the reading view, and how far it is from the top.
+// The marker ("Paragraph 12", "Heading 14", …) at the top of the view, in the editor or the reading view, and how far it starts from the top: the
+// first one with any of it in sight, so a long block that starts above the top counts.
 const atTop=where=>page.evaluate(where=>{
   const main=document.querySelector('#main'),top=main.getBoundingClientRect().top;
   const els=where==='edit'?[...document.querySelectorAll('.cm-line')]:[...document.querySelectorAll('.preview .note-body :is(p,h2,li,pre)')];
   let best=null;
-  for(const el of els){const m=/(Paragraph|Heading|Item|Callout|code) (\d+)/.exec(el.textContent);if(!m)continue;const d=el.getBoundingClientRect().top-top;if(d>=-4&&(!best||d<best.d))best={key:m[0],d};}
+  for(const el of els){const m=/(Paragraph|Heading|Item|Callout|code) (\d+)/.exec(el.textContent);if(!m)continue;const box=el.getBoundingClientRect(),d=box.top-top;if(box.bottom-top>4&&(!best||d<best.d))best={key:m[0],d};}
   return best;
 },where);
 // Pairs of (editor line, reading block) tops for the markers in sight, side by side. (A code block lines up by its
