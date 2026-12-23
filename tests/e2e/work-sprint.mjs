@@ -148,6 +148,14 @@ try {
  await page.waitForFunction(()=>document.querySelector('#save-btn')?.disabled);
  assert.match(await read('Tasks/Save.md'),/sprint: "\[\[Sprint 2\]\]"/);
  console.log('PASS normal editor Save includes the current sprint');
+ // The editor shows it too, so a next edit that also ends the work keeps it.
+ await page.waitForFunction(()=>document.querySelector('.cm-content').textContent.includes('[[Sprint 2]]'));
+ await page.click('.cm-content');await page.keyboard.down('Control');await page.keyboard.press('End');await page.keyboard.up('Control');await page.keyboard.type('\nEven more.');
+ await page.select('#tf-status','Done').catch(()=>{});
+ await page.waitForFunction(()=>!document.querySelector('#save-btn')?.disabled);await page.click('#save-btn');
+ await page.waitForFunction(()=>document.querySelector('#save-btn')?.disabled);
+ const again=await read('Tasks/Save.md');assert.match(again,/Even more\./);assert.match(again,/sprint: "\[\[Sprint 2\]\]"/);
+ console.log('PASS the editor shows the sprint that Save added, and the next save keeps it');
  await open('Inbox.md');
  await page.click('#mode button:nth-child(1)');
  await page.waitForFunction(()=>[...document.querySelectorAll('.suggest-list li')].some(x=>x.textContent.includes('X-1')&&[...x.querySelectorAll('button')].some(b=>b.textContent==='Claim')));

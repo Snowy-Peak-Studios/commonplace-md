@@ -5214,14 +5214,16 @@ async function save() {
     const { res, text, merged } = outcome;
     wroteCommit(f.repo, res);
     if (app.file !== f || gh !== client) return;
+    // Saving can add the current sprint and the assignee: the editor gets them too, or the next save would drop them.
+    const changed = merged || text !== toLf(before);
     let next = f.text === before ? text : f.text;
-    if (merged && f.text !== before) {
+    if (changed && f.text !== before) {
       const carried = mergeNotes(before, f.text, text, { frontMatter: f.kind === "md" });
       if (carried.conflicts || carried.limited) {
         // The accepted save is safe, but rebasing an ambiguous newer draft would let its next save overwrite it.
         treeChanged(f.repo, f.path, res.sha);
         flushDraft();
-        toast("Combined version saved. Your newer edits still need comparison.", "info");
+        toast(`${merged ? "Combined version saved" : "Saved"}. Your newer edits still need comparison.`, "info");
         resolveConflict(f);
         return;
       }
@@ -5231,7 +5233,7 @@ async function save() {
     f.restored = null;
     f.saved = text;
     f.text = next;
-    if (merged) afterOutsideChange(f);
+    if (changed) afterOutsideChange(f);
     updateDirty();
     flushDraft();
     treeChanged(f.repo, f.path, res.sha);
