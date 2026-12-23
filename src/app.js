@@ -6337,11 +6337,19 @@ function renderLocalNote() {
 
 const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
+let leavingCopy = false;
 /**
  * Drops or moves a repo's copy (`leave`, given the saves the person agreed to lose). When saves in it aren't on GitHub
  * yet, it names them and asks first. Resolves to whether it's done.
+ * One question at a time: looking through a big copy takes a moment.
  */
 async function leaveCopy(r, title, leave) {
+  if (leavingCopy) return false;
+  leavingCopy = true;
+  try { return await askToLeave(r, title, leave); } finally { leavingCopy = false; }
+}
+
+async function askToLeave(r, title, leave) {
   const SHOWN = 6;
   for (let agreed = []; ;) {
     try {
@@ -6349,14 +6357,14 @@ async function leaveCopy(r, title, leave) {
       return true;
     } catch (e) {
       if (!(e instanceof UnsentError)) { toast(e.message, "error"); return false; }
-      const n = e.saves.length, one = n === 1;
+      const paths = [...new Set(e.saves.map((s) => s.path))], n = paths.length, one = n === 1;
       const sure = await modal({
         title,
         text: `${one ? "1 note has a save that isn't" : `${n} notes have saves that aren't`} on GitHub yet. ` + (e.folder
           ? `${one ? "Its file stays" : "Their files stay"} in ${e.folder}, but the app will no longer upload ${one ? "it" : "them"}.`
           : `If you go on, ${one ? "that save is" : "those saves are"} deleted and can't be brought back.`),
         body: [
-          h("ul", {}, e.saves.slice(0, SHOWN).map((s) => h("li", {}, shownName(inRepo(r, s.path)))), n > SHOWN ? h("li", {}, `and ${n - SHOWN} more`) : null),
+          h("ul", {}, paths.slice(0, SHOWN).map((p) => h("li", {}, shownName(inRepo(r, p)))), n > SHOWN ? h("li", {}, `and ${n - SHOWN} more`) : null),
           h("p", {}, `To upload ${one ? "it" : "them"} first, press Cancel and open the vault${mirror.info(r).needsAllow ? ", press Allow the folder" : ""}. Settings › This device then lists what waits.`),
         ],
         buttons: [{ label: "Cancel", value: false }, { label: e.folder ? "Go on without uploading" : `Go on and lose ${one ? "it" : "them"}`, kind: "danger", value: true }],

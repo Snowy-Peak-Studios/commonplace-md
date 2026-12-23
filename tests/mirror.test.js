@@ -1258,8 +1258,49 @@ test("the question before dropping a copy names only what GitHub doesn't have, a
   assert.deepEqual(await unsentPaths(m), ["Wiki/A.md"]);
   done();
   await saving;
+  // Written after all, uploaded, and then another tab saves the note offline: its text counts, not the late one.
+  mem.write = write;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(await unsentPaths(m), ["Wiki/A.md"]);
+  gh.online = true;
+  await m.flush(repo);
+  assert.deepEqual(await unsentPaths(m), []);
+  mem.edit("Wiki/A.md", "from another tab\n");
+  assert.deepEqual(await unsentPaths(m), ["Wiki/A.md"]);
   // A list that can't be read is no reason to go on.
   const fresh = sharedCopy(memoryFiles());
   fresh.readRecord = async () => { throw new GitHubError(0, "storage refused"); };
   await assert.rejects(fresh.drop(repo), GitHubError);
+});
+
+test("a save made while the copy is looked through before dropping it is asked about", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a\n", "Wiki/B.md": "b\n" }), mem = memoryFiles();
+  const m = sharedCopy(mem);
+  await openCopy(m, gh);
+  gh.online = false;
+  const { list } = mem;
+  let saved = false;
+  m.browserFiles = () => ({ list: async (...args) => {
+    const files = await list(...args), now = await Promise.all(files.map(async (f) => ({ ...f, bytes: ((b) => async () => b)(await f.bytes()) })));
+    if (!saved) { saved = true; await saveCopy(m, gh, "Wiki/A.md", "saved during the look\n"); }
+    return now;
+  } });
+  await assert.rejects(m.drop(repo), (e) => e instanceof UnsentError && e.saves.length === 1 && e.saves[0].path === "Wiki/A.md");
+  assert.equal(dec(await mem.read("Wiki/A.md")), "saved during the look\n");
+});
+
+test("before dropping a copy, a vault in a dot folder is checked, and one set to another folder isn't blamed for the old files", async () => {
+  const dotted = { ...repo, folder: ".notes" }, gh = await fakeGitHub({ ".notes/A.md": "a\n" }), mem = memoryFiles();
+  const m = sharedCopy(mem);
+  await m.tree(gh, dotted, "main");
+  await m.state(dotted).syncing;
+  assert.deepEqual((await m.unsent(dotted)).saves, []);
+  gh.online = false;
+  await m.writeText(gh, dotted, ".notes/A.md", "offline\n", (await m.readText(gh, dotted, ".notes/A.md")).sha, "Edit");
+  assert.deepEqual((await m.unsent(dotted)).saves.map((s) => s.path), [".notes/A.md"]);
+  const moved = { ...repo, folder: "New" };
+  assert.deepEqual((await m.unsent(moved)).saves.map((s) => s.path), [".notes/A.md"], "a save that waits counts wherever it is");
+  m.state(moved).pending.clear();
+  m.readRecord = async () => ({ bases: {}, pending: {} });
+  assert.deepEqual((await m.unsent(moved)).saves, []);
 });

@@ -998,23 +998,37 @@ export class Mirror {
    * (two tabs that save offline write over each other's list). A folder keeps its files: there it's the saves that wait.
    */
   async unsent(r) {
-    const st = this.state(r), folder = await folderOf(mirrorId(r));
-    await this.inTime(Promise.allSettled([...st.turns.values()]), null); // a save being written now counts
-    const kept = await this.readRecord(r), arriving = await this.readArriving(r);
-    const isGitHubs = (path, sha) => !!sha && (st.bases?.get(path) === sha || st.remote.get(path) === sha || kept?.bases?.[path] === sha
+    const st = this.state(r);
+    for (let looks = 0; looks < 5; looks++) {
+      await this.inTime(Promise.allSettled([...st.turns.values()]), null); // a save being written now counts
+      const began = st.steps, found = await this.lookForUnsent(r, st);
+      if (st.steps === began) return found; // else a file was written meanwhile, maybe one already looked at
+    }
+    throw new GitHubError(423, "This vault's copy is being updated right now. Try again in a moment.");
+  }
+
+  async lookForUnsent(r, st) {
+    const folder = await folderOf(mirrorId(r));
+    const arriving = await this.readArriving(r), kept = await this.readRecord(r); // in the order a download notes them
+    const isGitHubs = ({ path, sha }) => !!sha && (st.bases?.get(path) === sha || st.remote.get(path) === sha || kept?.bases?.[path] === sha
       || !!arriving?.[path]?.includes(sha) || st.arrived.some(([p, s]) => p === path && s === sha));
-    const pending = new Map([...Object.entries(kept?.pending || {}), ...st.pending]);
-    const found = new Map();
-    if (folder) for (const [path, p] of pending) found.set(path, p.sha ?? "");
-    else {
-      const shas = new Map([...Object.entries(await this.readShas(r) || {}), ...st.shaCache]);
-      await eachAtMost(await this.browserFiles(r).list(), HASH_AT_ONCE, async (f) => {
-        if (hidden(f.path)) return;
-        found.set(f.path, shas.get(`${f.path}|${f.mtime}|${f.size}`) ?? await blobSha(await f.bytes()));
+    const pending = [...Object.entries(kept?.pending || {}), ...st.pending].map(([path, p]) => ({ path, sha: p.sha ?? "" }));
+    const found = folder ? pending : [];
+    if (!folder) {
+      const shas = new Map([...Object.entries(await this.readShas(r) || {}), ...st.shaCache]), waits = new Set(pending.map((p) => p.path));
+      // The vault's Folder setting may have changed: of the files outside it only the saves that wait count.
+      const list = (await this.browserFiles(r).list()).filter((f) => this.inVault(r, f.path) || waits.has(f.path));
+      await eachAtMost(list, HASH_AT_ONCE, async (f) => {
+        try {
+          found.push({ path: f.path, sha: shas.get(`${f.path}|${f.mtime}|${f.size}`) ?? await blobSha(await f.bytes()) });
+        } catch (e) {
+          if (e?.status !== 404) throw e; // removed by another tab meanwhile
+        }
       });
     }
-    for (const [path, { sha }] of st.late) found.set(path, sha); // the disk hasn't answered yet: not in the file so far
-    const saves = [...found].filter(([path, sha]) => !isGitHubs(path, sha)).map(([path, sha]) => ({ path, sha }));
+    // A write the disk hasn't answered yet isn't in the file so far.
+    for (const [path, { sha }] of st.late) if (st.turns.has(path)) found.push({ path, sha });
+    const saves = found.filter((s, i) => !isGitHubs(s) && found.findIndex((x) => x.path === s.path && x.sha === s.sha) === i);
     return { saves: saves.sort((a, b) => (a.path < b.path ? -1 : 1)), folder: folder?.name || "" };
   }
 
@@ -1031,15 +1045,16 @@ export class Mirror {
    */
   async useFolder(r, handle, agreed = []) {
     const now = await folderOf(mirrorId(r));
-    if (now && await Promise.resolve(now.isSameEntry?.(handle)).catch(() => false)) {
+    if (now && await this.inTime(Promise.resolve(now.isSameEntry?.(handle)).catch(() => false), false)) {
       await this.inTime(Promise.allSettled([...this.state(r).turns.values()]), null);
       await keepFolder(mirrorId(r), handle);
       this.reset(r);
       return;
     }
     await this.mayLeave(r, agreed);
+    this.reset(r); // a save or a download into the old place that hasn't been written yet is refused from here on
     await keepFolder(mirrorId(r), handle);
-    this.reset(r); // a download into the old place must not write its records again
+    this.reset(r);
     await new BrowserFiles(mirrorId(r)).clear().catch(() => {});
     await this.forget(r);
     this.reset(r);
@@ -1048,6 +1063,7 @@ export class Mirror {
   /** Back to a copy in the browser: the folder and its files stay on the disk, the app forgets it. */
   async useBrowser(r, agreed = []) {
     await this.mayLeave(r, agreed);
+    this.reset(r);
     await forgetFolder(mirrorId(r));
     this.reset(r);
     await this.forget(r);
