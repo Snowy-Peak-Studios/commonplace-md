@@ -41,7 +41,7 @@ try {
   /** The page's width, and each control of the bar that's shown: its box, its name, and whether a tap there reaches it. */
   const measure = () => page.evaluate(() => {
     const shown = [...document.querySelectorAll(".bar button, .bar summary")].filter((b) => !b.closest(".menu") && b.offsetParent);
-    return { page: document.documentElement.scrollWidth, screen: innerWidth, controls: shown.map((b) => {
+    return { title: Math.round(document.querySelector("#title").getBoundingClientRect().width), page: document.documentElement.scrollWidth, screen: innerWidth, controls: shown.map((b) => {
       const box = b.getBoundingClientRect(), at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       return { id: b.id || b.getAttribute("aria-label") || b.textContent.trim(), left: box.left, right: box.right, width: box.width, tap: b.contains(at) };
     }) };
@@ -55,6 +55,9 @@ try {
       assert.ok(c.tap, `${where}: ${c.id} is covered`);
     }
     for (const id of needed) assert.ok(now.controls.some((c) => c.id === id), `${where}: ${id} is missing`);
+    // On a phone these three are in the More menu, and the title has their room.
+    for (const id of MOVED) assert.equal(now.controls.some((c) => c.id === id), now.screen > 600, `${where}: ${id}`);
+    if (now.screen <= 600) assert.ok(now.title >= 50, `${where}: the title has only ${now.title}px`);
   };
   // Two frames for the new size, then the side panel's slide.
   const still = () => page.evaluate(async () => {
@@ -65,7 +68,7 @@ try {
   const label = (text) => page.evaluate((text) => { document.querySelector("#save-btn .label").textContent = text; }, text);
   const WIDTHS = [320, 340, 360, 375, 380, 381, 390, 412, 430, 450, 451, 600, 860, 861, 960, 961, 1280];
   const BESIDE = [861, 880, 900, 940, 961, 1000, 1040, 1060, 1100, 1160, 1200, 1280, 1440];
-  const always = ["menu-btn", "back-btn", "Read", "Edit", "reload-btn", "help-btn", "More"];
+  const always = ["menu-btn", "back-btn", "Read", "Edit", "More"], MOVED = ["forward-btn", "reload-btn", "help-btn"];
 
   await page.waitForFunction(() => document.querySelector("#mode button")?.offsetParent);
   await page.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Edit").click());
@@ -180,5 +183,39 @@ try {
   assert.match(text, /More\. /);
   assert.match(text, /Again\. /);
   console.log("PASS at 320px Save has its name, and works by keyboard and by touch");
+  // Forward, Reload and Help in the More menu of a phone: Forward by touch is in forward.mjs, these by touch and by keyboard.
+  await page.click("#mode button");
+  await page.waitForSelector(".preview h1");
+  for (const [scheme, touch] of [["light", true], ["dark", false]]) {
+    await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+    await page.setViewport({ width: 390, height: 740, hasTouch: true });
+    await still();
+    const pick = async (id) => {
+      if (touch) { await page.tap("#more summary"); await page.tap(id); return; }
+      await page.focus("#more summary"); await page.keyboard.press("Enter");
+      for (let i = 0; i < 12 && !(await page.evaluate((id) => document.activeElement.matches(id), id)); i++) await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+    };
+    assert.equal(await page.$eval("#more", (m) => m.open), false, "More starts closed");
+    await page.click("#more summary");
+    await page.screenshot({ path: `${OUT}/phone-more-${scheme}.png` });
+    const shown = await page.$$eval("#more .menu button", (all) => all.filter((b) => b.offsetParent).map((b) => b.textContent.trim()));
+    for (const name of ["Forward", "Reload", "Help and FAQ"]) assert.ok(shown.includes(name), `${name} is missing in ${shown}`);
+    await page.click("#more summary");
+    await page.evaluate(() => { document.querySelector(".preview").dataset.old = "1"; });
+    await pick("#more-reload");
+    await page.waitForFunction(() => document.querySelector(".preview h1") && !document.querySelector(".preview").dataset.old);
+    assert.equal(await page.$eval("#more", (m) => m.open), false, "More closes after a pick");
+    await pick("#more-help");
+    await page.waitForFunction(() => location.hash.startsWith("#/help") && /Help/.test(document.querySelector("#title").textContent));
+    assert.equal(await page.$eval("#more", (m) => m.open), false, "More closes after a pick");
+    await page.click("#back-btn");
+    await page.waitForFunction(() => document.querySelector("#mode button")?.offsetParent && document.querySelector(".preview h1"));
+  }
+  await page.setViewport({ width: 1280, height: 740, hasTouch: true });
+  await page.click("#more summary");
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll("#more .narrow-only")].some((b) => b.offsetParent)), false, "on a computer the menu doesn't repeat the bar's buttons");
+  await page.click("#more summary");
+  console.log("PASS on a phone Reload and Help work from the More menu, by touch and by keyboard; a computer keeps them in the bar");
 } finally { await browser.close(); }
 assert.deepEqual(errors, []);

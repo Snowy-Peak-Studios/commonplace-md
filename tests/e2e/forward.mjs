@@ -38,7 +38,7 @@ try{
   await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
   for(const [name,width,height]of[['desktop',1280,900],['phone',390,844],['small-phone',320,740]]){
    await page.setViewport({width,height,isMobile:width<600,hasTouch:width<600});await page.waitForSelector(".preview h1");await at('Home');await at('A');await at('B');await page.goBack();await wait('A');
-   assert.equal(await disabled(),false);if(width<600) await page.tap('#forward-btn'); else {await page.focus('#forward-btn');await page.keyboard.press('Enter');}await wait('B');assert.equal(await disabled(),true);
+   assert.equal(await disabled(),false);if(width<600){assert.equal(await page.$eval('#forward-btn',el=>!!el.offsetParent),false);await page.tap('#more > summary');await page.tap('#more-forward');} else {await page.focus('#forward-btn');await page.keyboard.press('Enter');}await wait('B');assert.equal(await disabled(),true);assert.equal(await page.$eval('#more-forward',el=>el.disabled),true);assert.equal(await page.$eval('#more',el=>el.open),false);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    const ordered=await page.evaluate(()=>{const ids=[...document.querySelector('.bar').children].map(el=>el.id);return ids.indexOf('forward-btn')===ids.indexOf('back-btn')+1&&ids.indexOf('up-btn')===ids.indexOf('forward-btn')+1;});assert.equal(ordered,true);
    await page.screenshot({path:`${OUT}/${name}-${scheme}.png`});console.log(`PASS ${name} ${scheme}: ordered controls, Forward and no horizontal overflow`);

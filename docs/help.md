@@ -2,7 +2,7 @@
 
 [README](../README.md) · [FAQ](faq.md) · [Getting started](getting-started.md) · [Block reference](blocks.md)
 
-These are Commonplace.md's guides. In the app, the **Help** button (the question mark in the top bar) opens them, and the first page has a **Read the help and FAQ** link too. They are the Markdown files in the app's `docs/` folder, the same text on GitHub, in the app and for AI agents.
+These are Commonplace.md's guides. In the app, the **Help** button (the question mark in the top bar; on a phone, **More (⋯) > Help and FAQ**) opens them, and the first page has a **Read the help and FAQ** link too. They are the Markdown files in the app's `docs/` folder, the same text on GitHub, in the app and for AI agents.
 
 ## Where to start
 
@@ -22,7 +22,7 @@ These are Commonplace.md's guides. In the app, the **Help** button (the question
 
 ## Using Help
 
-- **Open it:** press the question mark in the top bar, or go to `#/help` in the app's address. It works before anything is set up, so it can help with the setup.
+- **Open it:** press the question mark in the top bar (on a phone, **More (⋯) > Help and FAQ**), or go to `#/help` in the app's address. It works before anything is set up, so it can help with the setup.
 - **Move around:** the topics are in a row at the top. A link to another guide stays in Help; a link to another file, like the README or a note in the example vault, opens it on GitHub. **Back** goes to where you were.
 - **Keyboard:** **Tab** to the Help button and press **Enter**; the topics and links are reached with **Tab** too.
 - **Phone:** the same button is in the top bar.

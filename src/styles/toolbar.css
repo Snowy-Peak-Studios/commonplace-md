@@ -141,12 +141,14 @@
   white-space: nowrap;
 }
 .menu button .icon { width: 17px; height: 17px; flex: none; color: var(--muted); }
-.menu button:hover { background: var(--bg-hover); }
+.menu button:hover:not(:disabled) { background: var(--bg-hover); }
+.menu button:disabled { opacity: 0.45; }
+.menu .narrow-only { display: none; } /* shown where the bar has no room for them (phone.css) */
 
 main { flex: 1; overflow: auto; min-height: 0; scroll-padding-top: 16px; }
 
 /* Reuse the navigation arrow, pointing towards the forward history. */
-#forward-btn .icon { transform: rotate(180deg); }
+#forward-btn .icon, #more-forward .icon { transform: rotate(180deg); }
 
 /* A plain external link: nothing is shared until the person opens the form. */
 .suggestion-box {

@@ -72,6 +72,11 @@
   .local-note > .local-download { width: 40px; height: 40px; padding: 0; justify-content: center; }
   .local-note > .local-download .label { display: none; }
 }
+/* A phone: Forward, Reload and Help are in the More menu, so the page's title has their room. */
+@media (max-width: 600px) {
+  #forward-btn, #reload-btn, #help-btn { display: none; }
+  .menu .narrow-only { display: flex; }
+}
 /* A phone: with Back, Up and Inbox beside it, Save has room for its icon only. Screen readers still get its word. */
 @media (max-width: 450px) {
   .btn.save { position: relative; flex: none; width: 36px; padding: 0; }

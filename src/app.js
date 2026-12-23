@@ -890,6 +890,8 @@ function renderHeader() {
   reload.hidden = !app.repo || !usable();
   reload.title = isLocal(app.repo) ? "Reload: read the notes on this device again" : "Reload from GitHub";
   reload.setAttribute("aria-label", reload.title);
+  $("#more-reload").hidden = reload.hidden;
+  $("#more-reload").title = reload.title;
   renderLocalNote();
   renderNudge();
   const up = parentPath(f);
@@ -975,7 +977,7 @@ function trackHistory() {
   try { history.replaceState({ ...(history.state ?? {}), navDepth, navTop }, ""); } catch { /* navigation still works for the entries known in this view */ }
   navSeen = true;
   $("#back-btn").hidden = navDepth === 0;
-  $("#forward-btn").disabled = navDepth >= navTop;
+  $("#forward-btn").disabled = $("#more-forward").disabled = navDepth >= navTop;
 }
 
 /** Goes to `href` in place of the current page (no new history entry), keeping its place in the history. */
@@ -7655,7 +7657,8 @@ function start() {
     if (repo) location.hash = hrefFor(repo);
   });
   $("#back-btn").addEventListener("click", goBack);
-  $("#forward-btn").addEventListener("click", () => { if (navDepth < navTop) history.forward(); });
+  const goForward = () => { if (navDepth < navTop) history.forward(); };
+  $("#forward-btn").addEventListener("click", goForward);
   $("#up-btn").addEventListener("click", () => {
     const up = parentPath(app.file);
     if (up) location.hash = hrefFor(app.file.repo, up);
@@ -7708,6 +7711,10 @@ function start() {
   $("#nudge-reload").addEventListener("click", reloadFromGitHub);
   $("#settings-btn").addEventListener("click", () => { closeMenu(); location.hash = "#/settings"; });
   $("#help-btn").addEventListener("click", () => { location.hash = helpHref(); });
+  // On a phone these three are in the More menu, not in the bar (phone.css).
+  $("#more-forward").addEventListener("click", () => { closeMenu(); goForward(); });
+  $("#more-reload").addEventListener("click", () => { closeMenu(); reloadFromGitHub(); });
+  $("#more-help").addEventListener("click", () => { closeMenu(); location.hash = helpHref(); });
   $("#side-settings").addEventListener("click", () => { location.hash = "#/settings"; });
   $("#filter").addEventListener("input", debounce(renderTree, 120));
   // Wide tables are fitted again when the window changes size (a ResizeObserver on the page does it too, where it runs).
