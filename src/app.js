@@ -2109,13 +2109,23 @@ function isSprintNote(setup, path) {
 let pressing = false, savingField = 0, redrawTimer = 0;
 const usingForm = () => pressing || savingField > 0 || !!document.activeElement?.closest(".preview .task-form");
 
+/** Saves a task's field; from its first step on, a redraw of the form waits for it. */
+async function whileSaving(save) {
+  savingField++;
+  try { return await save(); } finally {
+    savingField--;
+    if (redrawTimer) redrawNote(); // one that waited for this comes now
+  }
+}
+
 /** Draws the open note's preview again, where it was scrolled to; when its form is in use, right after that. */
 function redrawNote() {
   clearTimeout(redrawTimer);
+  redrawTimer = 0;
   const f = app.file;
   if (f?.kind !== "md" || !f.dom?.preview.isConnected) return;
   if (f.dom.preview.querySelector(".task-form") && usingForm()) {
-    redrawTimer = setTimeout(() => { if (app.file === f) redrawNote(); }, 200);
+    redrawTimer = setTimeout(() => { redrawTimer = 0; if (app.file === f) redrawNote(); }, 200);
     return;
   }
   const scroll = $("#main").scrollTop;
@@ -2774,7 +2784,8 @@ function taskPauseControls(f, setup, props) {
 }
 
 /** A fresh revision and one write keep pause fields atomic; typing while a write finishes stays in the editor. */
-async function saveTaskPause(f, setup, control, action, targetStatus = null) {
+const saveTaskPause = (...args) => whileSaving(() => pauseTask(...args));
+async function pauseTask(f, setup, control, action, targetStatus = null) {
   if (!canWrite(f.repo) || app.file !== f) return;
   if (f.dirty || f.imageUpload || hasCaptureDraft(f)) return toast("Save your edits and ideas before changing the pause state.", "info");
   control.disabled = true;
@@ -2835,7 +2846,8 @@ const saidValue = (v, none) => (Array.isArray(v) ? (v.length ? v.map(linkName).j
  * One field changed on the open task. With no unsaved edits it's one commit of that one line, at once;
  * with some, the line changes in the text and Save keeps it with the rest.
  */
-async function setTaskField(f, field, input, control) {
+const setTaskField = (...args) => whileSaving(() => saveTaskField(...args));
+async function saveTaskField(f, field, input, control) {
   // The form can be older than the fields: the value goes where the field is kept now.
   const label = field.label;
   field = taskSetupOf(f.repo)?.fields.find((x) => x.key === field.key);
@@ -2875,7 +2887,10 @@ async function setTaskField(f, field, input, control) {
   // Now, unless someone types in another field already: then when they leave it.
   const redraw = () => {
     const now = document.activeElement;
-    if (now !== control && now?.matches(".preview .task-form input:not([type=checkbox])")) return redrawNote();
+    if (now !== control && now?.matches(".preview .task-form input:not([type=checkbox])")) {
+      control.disabled = false;
+      return redrawNote();
+    }
     const scroll = $("#main").scrollTop;
     renderPreview();
     $("#main").scrollTop = scroll;
@@ -2888,7 +2903,6 @@ async function setTaskField(f, field, input, control) {
     return toast(`${field.label} changed. Save keeps it with your other changes.`);
   }
   control.disabled = true;
-  savingField++;
   try {
     const id = String(noteProps(f.text).id ?? "").trim();
     const res = await gh.writeText(f.repo, fullPath(f.repo, f.path), next, f.sha,
@@ -2914,8 +2928,6 @@ async function setTaskField(f, field, input, control) {
       control.disabled = false;
       if (document.activeElement === document.body) control.focus(); // what was typed stays, for another try
     }
-  } finally {
-    savingField--;
   }
 }
 
@@ -7667,10 +7679,11 @@ function start() {
     }
   });
   addEventListener("hashchange", route);
-  // Back online: the saves that waited in the copies go to GitHub.
-  for (const [type, on] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false], ["dragend", false]]) {
-    addEventListener(type, () => { pressing = on; }, true);
+  // A release outside the page isn't told: leaving the window ends a press too.
+  for (const [type, on] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false], ["dragend", false], ["blur", false]]) {
+    addEventListener(type, (e) => { if (type !== "blur" || e.target === window) pressing = on; }, true);
   }
+  // Back online: the saves that waited in the copies go to GitHub.
   addEventListener("online", () => { readFailedSetups(); uploadWaiting(); });
   addEventListener("pagehide", flushDraft);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else { checkForNewer(); uploadWaiting(); } });
