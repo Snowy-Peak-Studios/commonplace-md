@@ -1744,6 +1744,7 @@ function eachBlock(elements, draw, name = blockName) {
   [...elements].forEach((el, n) => {
     const { parentNode: parent, previousSibling: before, nextSibling: after } = el, what = name(el);
     try { draw(el, n); } catch (e) {
+      if (!parent || [before, after].some((x) => x && x.parentNode !== parent)) return console.error(e); // its place is gone
       // What stands between its neighbours now goes: the block, or what had taken its place already.
       const next = () => (before ? before.nextSibling : parent.firstChild);
       while (next() && next() !== after) next().remove();

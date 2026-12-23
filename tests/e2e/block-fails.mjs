@@ -103,7 +103,17 @@ try {
     assert(await page.evaluate(() => [...document.querySelectorAll(".draw-failed")].every((e) => e.scrollWidth <= e.clientWidth)), "the message fits");
     await page.screenshot({ path: `${OUT}/block-fails-${view}-${theme}.png` });
   }
+  // By touch, on a phone: ticked and unticked with a finger.
+  await page.setViewport({ width: 390, height: 844, hasTouch: true });
+  await page.waitForFunction(() => document.querySelectorAll(".preview .draw-failed").length === 3);
+  for (const on of [true, false]) {
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
+    await page.tap(".preview input.task");
+    await page.waitForFunction((want) => document.querySelector(".preview input.task").checked === want, {}, on);
+    assert.equal((await failures()).length, 3);
+  }
   await page.setViewport({ width: 1280, height: 800 });
+  await page.waitForFunction(() => document.querySelectorAll(".preview .draw-failed").length === 3);
   await page.evaluate(() => new Promise((r) => setTimeout(r, 400))); // the new width draws the note again
 
   // Editing goes on: a text typed by the keyboard shows in the page, and a checkbox can be ticked.
