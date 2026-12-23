@@ -1691,3 +1691,75 @@ test("texts that differ only in their line endings are the same text", async () 
   assert.ok(!sameText("a\r\nb", "a\nb\n"));
   assert.ok(!sameText("a\n\nb", "a\r\nb"));
 });
+
+test("changing one property keeps every other one, however the values are written", async () => {
+  const { setProps, withProps } = await import("../src/vault.js"), { yamlLoad } = await import("../vendor/vendor.js");
+  const raws = [
+    "id: T-1\ntags:\n  - one\n\n  - two\nstatus: To Do",
+    "id: T-1\ntags:\n- one\n\n\n- two\n\nstatus: To Do\n",
+    "id: T-1\ntags:\n\n  - one\n# between the items\n  - two\n# about the status\nstatus: To Do",
+    "id: T-1\ntags: [\n  one,\n  two\n]\nstatus: To Do",
+    "id: T-1\ntags: [one, # not a ] here\n  \"a ] b\", 'it''s ]', it's]\nstatus: To Do",
+    "id: T-1\nmore: {\n  a: 1,\n\n  b: [2, 3]\n}\nstatus: To Do",
+    "about: |\n  First.\n\n  status: not this one\n\n  Last.\nstatus: To Do\nid: T-1",
+    "about: >-\n  First.\n\n    Deeper.\nstatus: To Do",
+    "about: \"First\n\n  status: \\\"not this\\\"\"\nstatus: To Do",
+    "about: 'It''s\n\n  two lines'\nstatus: To Do",
+    "about: plain words\n  that go on\n\n  after a gap\nstatus: To Do",
+    "\"status\": To Do\n'part of': x\n\"a \\\"b\\\"\": 1",
+    "status : To Do\nid : T-1",
+    "status:\ntags:\nid:",
+    "  id: T-1\n  tags:\n    - one\n\n    - two\n  status: To Do",
+    "# only a comment first\nid: T-1\n\nstatus: To Do # said so\nurl: http://example.com:80/a",
+    "nested:\n  status: inner\n\n  id: inner\nstatus: To Do",
+    "people:\n  - name: One\n\n    role: a\n  - name: Two\nstatus: To Do",
+    "c++ (x): 1\n\"@odd\": 2\nstatus: To Do",
+  ];
+  for (const raw of raws) {
+    const before = yamlLoad(raw), body = "\n---\n# Note\n\nstatus: in the text\n";
+    for (const key of [...Object.keys(before), "status", "new one", "@new: odd"]) for (const value of ["Done", "", "a: b #c", ["[[A]]", "x"]]) {
+      const text = setProps(`---\n${raw}${body}`, [[key, value]]);
+      assert.ok(text.endsWith(body), raw);
+      const now = text.slice(4, -body.length);
+      assert.deepEqual(yamlLoad(now), { ...before, [key]: value }, `${key} in\n${raw}\ngave\n${now}`);
+      assert.equal(setProps(text, [[key, value]]), text, "a second time changes nothing");
+    }
+    for (const key of Object.keys(before)) assert.equal(withProps(`---\n${raw}${body}`, [[key, "other"]], { keep: true }), `---\n${raw}${body}`, "keep finds it");
+  }
+  assert.equal(setProps("---\ntags:\n  - a\n\n  - b\n\n# Next\nstatus: To Do\n---\n", [["tags", ["c"]]]), '---\ntags: ["c"]\n\n# Next\nstatus: To Do\n---\n', "the gap and comment after it stay");
+  assert.equal(setProps("---\nstatus:Done\n---\n", [["status", "To Do"]]), "---\nstatus: To Do\n---\n", "a missing space is mended");
+});
+
+test("a quote or bracket that was never closed doesn't take the next properties along", async () => {
+  const { setProps } = await import("../src/vault.js"), { yamlLoad } = await import("../vendor/vendor.js");
+  const set = (raw, key, value) => setProps(`---\n${raw}\n---\n`, [[key, value]]).slice(4, -5);
+  const rest = 'id: T-1\npriority: High\narea: "Notes"\nassignee: ""';
+  assert.equal(set(`status: "To Do\n${rest}`, "status", "Done"), `status: Done\n${rest}`);
+  assert.equal(set(`status: 'To Do\n${rest}`, "status", "Done"), `status: Done\n${rest}`);
+  assert.equal(set("tags: [a, b\nid: 1\nlinks: [x]]", "tags", ["a"]), 'tags: ["a"]\nid: 1\nlinks: [x]]');
+  assert.equal(set("more: {a: 1\nid: 1\nlast: {b: 2}}", "more", "x"), "more: x\nid: 1\nlast: {b: 2}}");
+  assert.equal(set("about: 'tis nice\nstatus: To Do\nnote: it's", "status", "Done"), "about: 'tis nice\nstatus: Done\nnote: it's");
+  assert.equal(set(`id: 1\nstatus: "To Do`, "status", "Done"), "id: 1\nstatus: Done");
+  // Comments stay, unless they are inside the old value.
+  assert.equal(set("status: T\n\n  # note for b\nb: 1", "status", "Done"), "status: Done\n\n  # note for b\nb: 1");
+  assert.equal(set("tags:\n  - a\n  # why b\n  - b\n  # after\nb: 1", "tags", ["c"]), 'tags: ["c"]\n  # after\nb: 1');
+  const block = set("about: |\n  text\n  # a heading\nb: 1", "about", "x");
+  assert.equal(block, "about: x\nb: 1");
+  assert.deepEqual(yamlLoad(block), { about: "x", b: 1 });
+  // Long lines and many lines stay quick.
+  const start = performance.now();
+  set(`a${" ".repeat(50000)}b\nstatus: To Do`, "status", "Done");
+  set(`${"a: [\n".repeat(5000)}status: To Do`, "status", "Done");
+  assert.ok(performance.now() - start < 2000);
+});
+
+test("a reviewer or rating written another way is found", async () => {
+  const { withReviewer, withRating, taskSetup } = await import("../src/vault.js");
+  const setup = taskSetup({ folder: "Tasks", fields: { reviewer: { on: true }, requested_by: { on: true } } });
+  for (const line of ['"reviewer": Bob', "reviewer : Bob", 'reviewer: "Bob"']) {
+    const text = `---\n${line}\nrequested_by: Ann\n---\n`;
+    assert.equal(withReviewer(setup, text), text);
+  }
+  assert.match(withReviewer(setup, '---\nreviewer: ""\n"requested_by": Ann\n---\n'), /^reviewer: Ann$/m);
+  for (const line of ["rating: 3", '"rating": 3', "rating : 3"]) assert.equal(withRating(`---\na: 1\n${line}\nb: 2\n---\nbody`, null), "---\na: 1\nb: 2\n---\nbody");
+});

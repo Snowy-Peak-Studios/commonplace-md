@@ -137,6 +137,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node newtasks.mjs <screenshots-folder>` and `node capture-attachments.mjs <screenshots-folder>` use fictional vaults kept in the browser and fail on any GitHub call. The first checks that Add saves the note at once, a failed save (the ideas stay as an unsaved change, also through a draft), an edit made by another tool, Windows line endings, and editing the list. The second checks pasted and picked files. Desktop/phone light/dark screenshots.
 
+## Changing properties
+
+`node properties.mjs <screenshots-folder>` uses a fictional task in the browser and refuses external requests. Its properties are written in unusual but valid ways: a list with an empty line in it, brackets over several lines, a name in quotes, a space before the colon. Changing the status and priority, and removing a relation, must leave every other property as it was. Keyboard and touch, desktop and phone, light and dark.
+
 ## Late page loads
 
 `node late-pages.mjs <screenshots-folder>` uses fictional vaults in the browser and a made-up token; every GitHub request is answered by the check. It holds back a slow step, opens another page, then lets the step finish: a note, a failed note or a file list must not replace Settings or Help, and saving a token, looking for vaults, removing a vault or opening an invite must not bring its page back or break the note opened meanwhile. Staying on the page still shows the result. Desktop and phone, light and dark.

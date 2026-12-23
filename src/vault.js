@@ -1266,6 +1266,86 @@ export function taskState(text) {
 const yamlValue = (s) => Array.isArray(s) ? `[${s.map((x) => JSON.stringify(String(x))).join(", ")}]`
   : (/^[\p{L}\p{N}][\p{L}\p{N} ._()-]*$/u.test(s) && !/\s$/.test(s) ? s : JSON.stringify(s));
 
+const propKey = (key) => (/^[\p{L}\p{N}_](?:[\p{L}\p{N} _./()-]*[\p{L}\p{N}_./()-])?$/u.test(key) ? key : JSON.stringify(key));
+
+/** A line's key, and its `head`: the key as written, with its colon. Null when the line isn't `key: value`. */
+function lineKey(line) {
+  const quoted = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)')[ \t]*:(?=[ \t]|$)/.exec(line);
+  if (quoted) {
+    let key = quoted[1] ?? quoted[2].replaceAll("''", "'");
+    if (quoted[1] != null) try { key = JSON.parse(`"${quoted[1]}"`); } catch { /* another YAML escape: as written */ }
+    return { key, head: quoted[0] };
+  }
+  const colon = /^[\s#"']/.test(line) ? -1 : line.search(/:(?:[ \t]|$)/);
+  return colon > 0 ? { key: line.slice(0, colon).trimEnd(), head: line.slice(0, colon + 1) } : null;
+}
+
+/** Where a text that starts with a quote or bracket closes it, with only a comment after it on that line; else -1. */
+function closingAt(text) {
+  let depth = 0, i = 0;
+  for (; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      // Inside brackets a quote counts only where a value can start: [it's, fine].
+      if (i && !/[[{,:\s]/.test(text[i - 1])) continue;
+      for (i++; i < text.length; i++) {
+        if (c === '"' && text[i] === "\\") i++;
+        else if (text[i] === c && c === "'" && text[i + 1] === c) i++;
+        else if (text[i] === c) break;
+      }
+    } else if (c === "[" || c === "{") depth++;
+    else if (c === "]" || c === "}") depth--;
+    else if (c === "#" && /\s/.test(text[i - 1])) { while (i + 1 < text.length && text[i + 1] !== "\n") i++; }
+    if (depth <= 0) break;
+  }
+  return i < text.length && /^[ \t]*(?:#.*)?(?:\n|$)/.test(text.slice(i + 1)) ? i : -1;
+}
+
+/**
+ * The properties in a front matter's text, in order: each one's key (null when a line isn't `key: value`), where it
+ * starts and ends, and its `head`. A value's own lines belong to it: a list with one item per line, indented text,
+ * brackets or quotes over several lines, and the empty lines and comments between them. The next line that starts
+ * with a key always ends it, so a quote or bracket that was never closed can't take the properties after it along.
+ * `pad` is what every property is indented with, usually nothing.
+ */
+function propertyLines(raw) {
+  const lines = [];
+  for (let at = 0; at <= raw.length;) {
+    const end = raw.indexOf("\n", at) < 0 ? raw.length : raw.indexOf("\n", at);
+    lines.push({ from: at, to: end, text: raw.slice(at, end) });
+    at = end + 1;
+  }
+  const idle = (l) => /^[ \t]*(?:#.*)?$/.test(l.text);
+  const pad = /^[ \t]*/.exec(lines.find((l) => !idle(l))?.text ?? "")[0];
+  const goesOn = (l) => l.text.startsWith(pad) && /^(?:[ \t]+[^ \t]|-(?:[ \t]|$))/.test(l.text.slice(pad.length));
+  for (const l of lines) l.key = l.text.startsWith(pad) && !goesOn(l) ? lineKey(l.text.slice(pad.length)) : null;
+  const found = [];
+  for (let i = 0; i < lines.length;) {
+    const first = lines[i];
+    if (idle(first)) { i++; continue; }
+    let next = i + 1, last = i;
+    while (next < lines.length && !lines[next].key) next++;
+    const head = first.key ? pad + first.key.head : "", value = first.text.slice(head.length).trimStart();
+    if (first.key && /^[[{"']/.test(value)) {
+      const at = first.to - value.length, close = closingAt(raw.slice(at, lines[next - 1].to));
+      while (close >= 0 && at + close > lines[last].to) last++;
+    }
+    // In a block of text (`|` or `>`) an indented `#` is a word; elsewhere it's a comment, and stays unless more follows.
+    const block = /^[|>]/.test(value);
+    for (let j = last + 1; j < next; j++) {
+      if (goesOn(lines[j]) && (block || !idle(lines[j]))) last = j;
+      else if (!idle(lines[j])) break;
+    }
+    found.push({ key: first.key?.key ?? null, from: first.from, to: lines[last].to, head, text: first.text });
+    i = last + 1;
+  }
+  return { pad, found };
+}
+
+/** The property called `key`, also one written without the space after its colon. */
+const findProperty = ({ pad, found }, key) => found.find((p) => p.key === key)
+  ?? found.find((p) => p.key === null && p.text.startsWith(`${pad}${key}:`));
+
 /**
  * A task note claimed by `who`: its front matter's `status` becomes "In Progress" and its `assignee` `who`,
  * each line changed in place (or added at the end of the front matter); `more` sets other properties in the
@@ -1283,10 +1363,9 @@ export function setProps(text, entries) {
   if (!fm) return null;
   let raw = fm.raw;
   for (const [key, value] of entries) {
-    const line = `${key}: ${yamlValue(value)}`;
-    // The old value's own lines go too: a list written one item per line (`- "[[A]]"`), or anything indented.
-    const re = new RegExp(`^${key}:.*(?:\\n(?:[ \\t]+.*|-(?:[ \\t].*)?))*$`, "m");
-    raw = re.test(raw) ? raw.replace(re, () => line) : raw.trim() ? `${raw}\n${line}` : line;
+    const props = propertyLines(raw), old = findProperty(props, key);
+    const line = `${old?.head || `${props.pad}${propKey(key)}:`} ${yamlValue(value)}`;
+    raw = old ? raw.slice(0, old.from) + line + raw.slice(old.to) : raw.trim() ? `${raw}\n${line}` : line;
   }
   // The front matter starts right after the opening `---` line.
   return `---\n${raw}${src.slice(4 + fm.raw.length)}`;
@@ -1494,8 +1573,9 @@ export function isSetupTask(setup, path) {
 export function withProps(text, entries, { keep = false } = {}) {
   const src = toLf(text);
   const fm = splitFrontMatter(src);
-  if (!fm) return entries.length ? `---\n${entries.map(([k, v]) => `${k}: ${yamlValue(v)}`).join("\n")}\n---\n${src}` : src;
-  const todo = keep ? entries.filter(([k]) => !new RegExp(`^${k}:`, "m").test(fm.raw)) : entries;
+  if (!fm) return entries.length ? `---\n${entries.map(([k, v]) => `${propKey(k)}: ${yamlValue(v)}`).join("\n")}\n---\n${src}` : src;
+  const has = keep && propertyLines(fm.raw);
+  const todo = keep ? entries.filter(([k]) => !findProperty(has, k)) : entries;
   return todo.length ? setProps(src, todo) : src;
 }
 
@@ -1539,8 +1619,12 @@ export function withReviewer(setup, text, who = "") {
   const field = setup?.fields.find((f) => f.key === "reviewer" && f.on);
   if (!field) return text;
   // One plain line each (`reviewer: ""`, `requested_by: Ann`), read without a YAML parser.
-  const raw = splitFrontMatter(toLf(text))?.raw ?? "";
-  const line = (prop) => (new RegExp(`^${prop}:[ \t]*(.*)$`, "m").exec(raw)?.[1] ?? "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+  const props = propertyLines(splitFrontMatter(toLf(text))?.raw ?? "");
+  const line = (prop) => {
+    const p = findProperty(props, prop);
+    const value = p ? p.text.slice(p.head.length || props.pad.length + prop.length + 1) : "";
+    return value.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+  };
   if (line(field.prop)) return text;
   const reviewer = line(fieldProp(setup, "requested_by")) || String(who ?? "").trim();
   return reviewer ? withProps(text, [[field.prop, reviewer]]) : text;
@@ -2383,7 +2467,8 @@ export function withRating(text, n) {
   if (n == null) {
     const fm = splitFrontMatter(src);
     if (!fm) return src;
-    const raw = fm.raw.replace(/^rating:.*(?:\n|$)/m, "").replace(/\n$/, "");
+    const old = findProperty(propertyLines(fm.raw), "rating");
+    const raw = old ? (fm.raw.slice(0, old.from) + fm.raw.slice(old.to + 1)).replace(/\n$/, "") : fm.raw;
     return raw === fm.raw ? src : `---\n${raw}${src.slice(4 + fm.raw.length)}`;
   }
   if (!Number.isInteger(n) || n < 0 || n > RATING_MAX) throw new Error(`A rating is 0 to ${RATING_MAX} stars.`);
