@@ -4905,7 +4905,7 @@ function scrollToHeading(heading, behavior = "smooth") {
 /** Opens what is folded around a heading: the callout, block or list item it's in, and the sections of the headings above. */
 function unfoldTo(el) {
   // Only the app's own arrows: a note's HTML can hold anything.
-  const open = (x) => x.classList.contains("folded") && [...x.querySelectorAll(".fold")].find((b) => foldButtons.has(b))?.click();
+  const open = (x) => x.classList.contains("folded") && [...x.querySelectorAll(".fold")].find((b) => foldButtons.has(b) && b.closest(".folded") === x)?.click();
   for (let x = el; x && !x.matches(".preview, .note-body"); x = x.parentElement) {
     if (x.tagName === "DETAILS") {
       x.open = true;
