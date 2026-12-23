@@ -186,3 +186,5 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Token access and repair
 
 `node token-access.mjs <screenshot directory>` intercepts every GitHub request with fictional credentials and refuses writes. It checks main and owner source labels, retained owner tokens after a main-token save, direct recovery by keyboard and touch, exact owner replacement, repo source labels, local use without network requests and desktop/375 px phone screenshots in light and dark. No real token is needed. `BASE` defaults to port 8795.
+
+`node note-safety.mjs <screenshots-folder>` opens a made-up hostile note, on its own and embedded, on a computer (light and dark) and at 390 px. It fails when the note's style code, forms, dialogs, pop-ups or ids reach the page, when the note covers any part of the app around it, or when something is fetched from another site. It also checks that task boxes, table alignment, text colour, details, callouts and anchors still work. It uses a local vault in the browser and no token.

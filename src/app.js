@@ -181,7 +181,33 @@ function toast(message, type = "info", ms = 3200) {
   toastTimer = setTimeout(() => el.classList.remove("show"), type === "error" ? Math.max(ms, 6000) : ms);
 }
 
-const sanitize = (html) => DOMPurify.sanitize(html, { ADD_ATTR: ["open"] });
+/**
+ * A note's HTML, safe to show: a note may come from someone else, so besides scripts it also loses what could change or
+ * cover the app: style code, forms and their fields (a task's checkbox stays), dialogs and pop-ups, ids the app uses,
+ * and inline styles other than those for text and table cells. The words inside stay. `.preview` keeps the rest within
+ * the page (preview.css).
+ */
+const sanitize = (html) => DOMPurify.sanitize(html, {
+  ADD_ATTR: ["open"],
+  FORBID_TAGS: ["style", "form", "button", "select", "option", "optgroup", "datalist", "textarea", "fieldset", "dialog"],
+  FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "command", "commandfor", "autofocus"],
+});
+const NOTE_STYLES = /^(color|background-color|text-align|vertical-align|white-space|width|max-width|height|font-(size|style|weight|family|variant.*)|text-decoration.*|list-style-type|(border|padding)(-.*)?)$/;
+const styleReader = document.createElement("i").style; // on no page, so nothing it reads is applied or fetched
+DOMPurify.addHook("uponSanitizeElement", (node, data) => {
+  if (data.tagName === "input" && node.getAttribute("type")?.toLowerCase() !== "checkbox") node.remove();
+});
+DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
+  if (data.attrName === "style") {
+    styleReader.cssText = data.attrValue;
+    const kept = [...styleReader].filter((name) => NOTE_STYLES.test(name) && !/url\(|image/i.test(styleReader.getPropertyValue(name)));
+    data.attrValue = kept.map((name) => `${name}: ${styleReader.getPropertyValue(name)};`).join(" ");
+    data.keepAttr = kept.length > 0;
+  } else if (data.attrName === "id") {
+    const own = document.getElementById(data.attrValue);
+    if (own && !own.closest(".preview")) data.keepAttr = false;
+  }
+});
 const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
 const dirName = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const shownName = (path) => baseName(path).replace(/\.md$/i, "");

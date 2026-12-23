@@ -8,6 +8,8 @@
   overflow-wrap: break-word;
   padding-top: 14px;
 }
+/* A note's own HTML can use any class, also the app's that stand over the page: here they stay inside the note. */
+@media screen { .preview { contain: layout; } }
 .preview > .note-body > :first-child { margin-top: 0.6em; }
 /* Comfortable lines (Settings › This device › Line length, html.line-limit from applyLineLength in src/app.js): a note's
    own text stops at --line-length characters; tables, blocks, bases, diagrams, pictures and code keep the whole width.
