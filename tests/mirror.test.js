@@ -1458,3 +1458,25 @@ test("a file chosen for upload while GitHub is out of reach goes as it was then"
   assert.equal(dec(await mem.read("Wiki/A.md")), "another tool's text\n");
   assert.equal(m.changedPaths(repo).size, 1);
 });
+
+test("a save that waits never goes to another repo than the one it was made for, unless the person uploads it there", async () => {
+  const { gh, mem, m } = await silentGitHub({ "Wiki/A.md": "a\n" });
+  gh.online = false;
+  await m.writeText(gh, repo, "Wiki/New.md", "private\n", null, "Add");
+  gh.online = true; gh.silent = false;
+  const sentTo = [], { writeText } = gh;
+  gh.writeText = async (r, ...rest) => { sentTo.push(`${r.owner}/${r.repo}:${r.branch}`); return writeText.call(gh, r, ...rest); };
+  // The same id, but the vault's settings name another repo or branch now; also after a reload.
+  const org = { ...repo, owner: "org" };
+  await m.flush(org);
+  await m.flush({ ...repo, branch: "public" });
+  const later = sharedCopy(mem);
+  await openCopy(later, gh);
+  await later.flush(org);
+  assert.deepEqual(sentTo, []);
+  const [held] = await m.waitingList(org);
+  assert.equal(held.path, "Wiki/New.md");
+  assert.match(held.error, /saved for o\/notes \(main\)/);
+  await m.upload(org, "Wiki/New.md", "Add");
+  assert.deepEqual(sentTo, ["org/notes:main"]);
+});

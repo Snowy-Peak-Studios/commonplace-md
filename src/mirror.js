@@ -10,6 +10,8 @@ import { BrowserFiles, FolderFiles, folderOf, folderPermission, keepFolder, forg
 
 export const mirrorId = (r) => `mirror:${r.id}`;
 const prefixOf = (r) => (r.folder ? `${r.folder.replace(/\/+$/, "")}/` : "");
+/** Where a vault's saves go, for the ones that wait: its settings can name another repo by the time they upload. */
+const goesTo = (r) => `${r.owner}/${r.repo} (${r.branch || "main"})`;
 const hidden = (rel) => rel.split("/").some((seg) => seg.startsWith("."));
 /** GitHub can't be reached: no connection (status 0) or GitHub itself is down. */
 export const unreachable = (e) => e instanceof GitHubError && (e.status === 0 || e.status >= 500);
@@ -143,7 +145,7 @@ export class Mirror {
         syncing: null,
         github: null, // the GitHub client last used, to upload with later
         remoteKnown: false, // `remote` comes from GitHub's tree this session
-        pending: new Map(), // path -> { base, sha, at, message, state: "" | "conflict" | "gone", error, sent }: saves waiting to upload (`sha`: the text saved; `sent`: shas GitHub may have got although no answer came)
+        pending: new Map(), // path -> { base, sha, at, message, state: "" | "conflict" | "gone", error, sent, to }: saves waiting to upload (`sha`: the text saved; `to`: the repo it was saved for; `sent`: shas GitHub may have got although no answer came)
         flushing: null,
         late: new Map(), // path -> { sha, opened }: a save the person was told failed, whose write had begun
       });
@@ -696,7 +698,7 @@ export class Mirror {
       // Saved again before it went: one commit, with each different message (a claim, then an edit) kept.
       const said = before && !before.message.split("; ").includes(message) ? `${before.message}; ${message}` : before?.message ?? message;
       // Every save waits because an upload got no answer, and GitHub may have it all the same.
-      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "", sent: [...(before?.sent ?? []).filter((x) => x !== sha), sha] });
+      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "", to: goesTo(r), sent: [...(before?.sent ?? []).filter((x) => x !== sha), sha] });
       return sha;
     });
     const sha = await this.inTime(step, null);
@@ -825,7 +827,12 @@ export class Mirror {
       let uploaded = 0;
       if (!files || !github) return { uploaded, waiting: st.pending.size };
       if (!st.bases) await this.load(r, files);
-      const list = [...st.pending].filter(([, p]) => !p.state).sort((a, b) => a[1].at - b[1].at).map(([path]) => path);
+      // Never to another repo than the one it was saved for, unless the person uploads it there (upload()).
+      const elsewhere = (p) => !!p.to && p.to !== goesTo(r);
+      for (const p of st.pending.values()) {
+        if (elsewhere(p)) p.error = `It was saved for ${p.to}, and this vault is ${goesTo(r)} now. Open it, and upload it only if it belongs here.`;
+      }
+      const list = [...st.pending].filter(([, p]) => !p.state && !elsewhere(p)).sort((a, b) => a[1].at - b[1].at).map(([path]) => path);
       // What the person chose to upload is the file as it is now, whatever another tool writes before it goes.
       for (const path of list) {
         const p = st.pending.get(path);
@@ -842,7 +849,7 @@ export class Mirror {
       }
       for (const path of list) {
         const p = st.pending.get(path); // as it is now: saved again, or settled, since the list was made
-        if (!p || p.state) continue;
+        if (!p || p.state || elsewhere(p)) continue;
         if (!this.live(r, st)) break;
         delete p.error;
         let bytes;
@@ -960,10 +967,11 @@ export class Mirror {
   /** Uploads a file changed here by another tool (or waiting) now: it's checked against its base like any save. */
   async upload(r, path, message) {
     const st = this.state(r);
-    if (!st.pending.has(path)) st.pending.set(path, { base: st.bases.get(path) ?? null, at: Date.now(), message, state: "" });
+    if (!st.pending.has(path)) st.pending.set(path, { base: st.bases.get(path) ?? null, at: Date.now(), message, state: "", to: goesTo(r) });
     else {
       const p = st.pending.get(path);
       p.state = "";
+      p.to = goesTo(r);
       delete p.sha; // the file as it is now, whoever wrote it
     }
     return this.flush(r);
@@ -972,7 +980,7 @@ export class Mirror {
   /** A note deleted or moved on GitHub while its save waited: uploads it again, as a new note at the same path. */
   async recreate(r, path) {
     const p = this.state(r).pending.get(path);
-    if (p) Object.assign(p, { base: null, state: "", sha: undefined }); // the file as it is now
+    if (p) Object.assign(p, { base: null, state: "", sha: undefined, to: goesTo(r) }); // the file as it is now
     return this.flush(r);
   }
 

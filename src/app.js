@@ -28,7 +28,7 @@ import { createEditor, createCommentEditor, setEditorText, createMergeView, lang
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, carryProps, reviveDates } from "./bases.js";
-import { store, readDrafts, packDrafts, upgradeRepo, sameRepo, joinRepos, upgradeInboxOverview, artFor, keepArt } from "./store.js";
+import { store, readDrafts, packDrafts, upgradeRepo, sameRepo, samePlace, joinRepos, upgradeInboxOverview, artFor, keepArt } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView } from "./print.js";
 import { exportPdf } from "./pdf-export.js";
@@ -336,10 +336,15 @@ if (app.repos.some((r) => upgradeRepo(r) !== r)) {
 /** The list of vaults as this tab last read or stored it: what differs in the storage now is another tab's doing. */
 let knownRepos = structuredClone(app.repos);
 
-/** Takes a list from another tab. An unchanged vault stays the same object; a changed one is read again when it opens. */
+/** Vaults whose files are read again when they open next, although one was being read when its settings changed. */
+const staleTrees = new Set();
+
+/** Takes a joined list. An unchanged vault stays the same object; a changed one is read again when it opens. */
 function takeRepos(list, had = app.repos) {
   const next = list.map((r) => had.find((x) => x.id === r.id && sameRepo(x, r)) ?? r);
-  forgetTrees(app.repos.filter((r) => !next.includes(r)).map((r) => r.id));
+  const changed = app.repos.filter((r) => !next.includes(r)).map((r) => r.id);
+  for (const id of changed) staleTrees.add(id);
+  forgetTrees(changed);
   app.repos = next;
 }
 
@@ -347,8 +352,16 @@ function takeRepos(list, had = app.repos) {
 function syncRepos() {
   const stored = store.get("repos");
   if (!Array.isArray(stored)) return;
-  takeRepos(joinRepos(knownRepos, app.repos, stored));
-  knownRepos = stored;
+  const list = joinRepos(knownRepos, app.repos, stored);
+  // The vault being read keeps its object while its files are the same ones, so the open note stays as it is.
+  const reading = app.file?.repo ?? app.repo;
+  const i = list.findIndex((r) => r.id === reading?.id);
+  if (i >= 0 && app.repos.includes(reading) && list[i] !== reading && samePlace(list[i], reading)) {
+    for (const k of Object.keys(reading)) delete reading[k];
+    list[i] = Object.assign(reading, list[i]);
+  }
+  takeRepos(list);
+  knownRepos = stored.filter((r) => typeof r?.id === "string");
 }
 
 /**
@@ -787,6 +800,7 @@ function markActive(path = app.file?.path) {
 
 function renderRepoPicker() {
   fill($("#repo-select"), ...app.repos.map((r) => h("option", { value: r.id, selected: r.id === app.repo?.id }, isLocal(r) ? `${r.label} · on this device` : r.label)));
+  if (app.repo && !app.repos.some((r) => r.id === app.repo.id)) $("#repo-select").selectedIndex = -1; // removed in another tab
 }
 
 function renderWho() {
@@ -1007,7 +1021,7 @@ async function route() {
   }
   const nav = ++app.nav;
   const switched = app.repo !== repo;
-  if (switched && app.repo?.id === repo.id) app.trees.delete(repo.id); // its settings changed in another tab
+  if (switched && staleTrees.delete(repo.id)) app.trees.delete(repo.id); // its settings changed in another tab
   if (switched) {
     app.repo = repo;
     store.set("lastRepo", repo.id);
@@ -1065,7 +1079,7 @@ async function mayLeave(depthBefore) {
   const f = app.file;
   if (!f) return true;
   const { parts } = parseHash();
-  if (parts[0] === f.repo.id && parts.slice(1).join("/") === f.path) return true;
+  if (parts[0] === f.repo.id && parts.slice(1).join("/") === f.path && (!app.repos.some((r) => r.id === f.repo.id) || app.repos.includes(f.repo))) return true;
   if (f.imageUpload) {
     toast("Wait for the upload to finish.", "info");
     return restoreNoteRoute(f, depthBefore);
@@ -3437,10 +3451,14 @@ async function openOverviewSetup() {
 
 window.addEventListener("storage", (event) => {
   if (event.key === "commonplace:repos") {
-    const none = !app.repos.length;
+    const had = app.repos, none = !had.length;
     syncRepos();
     renderRepoPicker();
     if (none && app.repos.length && !$("#main .settings-page")) route(); // the first vault: no more "nothing here yet"
+    const open = app.file?.repo;
+    if (open && had.some((r) => r.id === open.id) && !app.repos.some((r) => r.id === open.id)) {
+      toast(`${open.label} was removed in another tab. ${app.file.dirty ? "Copy the text you haven't saved before you leave this note." : "Pick another vault to go on."}`, "error", 12000);
+    }
   }
   if (event.key === "commonplace:fonts") applyFonts();
   if (event.key === "commonplace:noteWidth" || event.key === "commonplace:noteWidthCustom") applyNoteWidth();
@@ -6718,12 +6736,19 @@ async function addLocalVault({ startWith = "empty" } = {}) {
           }
         }
         problem.textContent = restoring ? `Restoring ${starter.files.length} files…` : "Setting it up…";
-        let made = null;
+        let made = null, release = null;
         try {
           const seed = opening ? [] : starter?.files ?? emptyVault(label, kind);
-          syncRepos(); // another tab may have taken the name
           let id = `local-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "vault"}`;
-          while (app.repos.some((x) => x.id === id)) id += "-2";
+          for (;;) { // another tab may have the name, or be making a vault with it right now
+            syncRepos();
+            if (!app.repos.some((x) => x.id === id) && (release = await holdName(id))) {
+              syncRepos();
+              if (!app.repos.some((x) => x.id === id)) break;
+              release();
+            }
+            id += "-2";
+          }
           const r = {
             id, local: kind, owner: "", repo: "", branch: "", folder: "",
             home: "Home.md", inbox: "", inboxes: "", notes: "", template: "", vault: false, ...starter?.settings, label,
@@ -6750,9 +6775,20 @@ async function addLocalVault({ startWith = "empty" } = {}) {
           }
           problem.textContent = e.message;
           return false;
+        } finally {
+          release?.();
         }
       } },
     ],
+  });
+}
+
+/** Holds a new vault's id while its files are made, for every tab. Resolves to what lets it go, or null when it's held. */
+function holdName(id) {
+  if (!navigator.locks) return Promise.resolve(() => {});
+  return new Promise((resolve) => {
+    navigator.locks.request(`commonplace:vault:${id}`, { ifAvailable: true }, (lock) => (lock ? new Promise((letGo) => resolve(letGo)) : resolve(null)))
+      .catch(() => resolve(() => {}));
   });
 }
 
@@ -6765,6 +6801,11 @@ async function removeLocalVault(r) {
     ? "The app forgets it. The folder and its notes stay on the disk, so you can add it again."
     : "Its notes are deleted from this browser and can't be brought back. Download a copy first to keep them.", "Remove", true);
   if (!ok) return;
+  syncRepos();
+  if (!app.repos.includes(r)) { // another tab changed it, or made a new vault with its name
+    toast(`${r.label} changed in another tab, so nothing was removed. Look at the list again.`, "error");
+    return refreshSettings();
+  }
   if (app.file?.repo.id === r.id && (app.file.dirty || hasCaptureDraft(app.file))) return toast(`Not removed: ${shownName(app.file.path)} has unsaved changes. Save or discard them first.`, "error");
   try { await local.remove(r); } catch (e) { toast(e.message, "error"); }
   keepRepos(app.repos.filter((x) => x.id !== r.id));
@@ -6986,8 +7027,8 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
           icon("trash"), loc ? "Remove this vault" : "Remove this repo"))));
   };
   const newCard = () => repoCard({ owner: store.get("user")?.login || "", branch: "main", home: "README.md" }, true);
-  const drawn = app.repos; // another tab may change the list while the form is open
-  forms.append(...drawn.map((r) => repoCard(r)));
+  forms.append(...app.repos.map((r) => repoCard(r)));
+  const drawn = structuredClone(app.repos); // as the form shows them: another tab may change the list while it's open
   if (adding || !app.repos.length) forms.append(newCard());
   const saveRepos = () => {
     const ids = new Set();
@@ -7013,13 +7054,13 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       ids.add(id);
       return { id, ...r, label: r.label || `${r.owner}/${r.repo}` };
     }).filter((r) => r && (isLocal(r) || (r.owner && r.repo)));
-    // A repo removed by hand isn't added back by the look for vaults on GitHub; one added again is.
-    const kept = new Set(repos.map(repoKey));
+    keepRepos(repos, drawn);
+    // A repo removed by hand (in any tab) isn't added back by the look for vaults on GitHub; one added again is.
+    const kept = new Set(app.repos.map(repoKey));
     const discovery = store.get("discovery") || {};
     const removed = new Set((discovery.removed || []).filter((k) => !kept.has(k)));
     for (const r of drawn) if (!isLocal(r) && !kept.has(repoKey(r))) removed.add(repoKey(r));
     store.set("discovery", { ...discovery, removed: [...removed] });
-    keepRepos(repos, drawn);
     app.trees.clear();
     app.repo = null;
     renderRepoPicker();

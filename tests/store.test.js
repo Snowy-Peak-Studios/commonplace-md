@@ -119,7 +119,12 @@ test("two tabs' lists of vaults join: what either added or changed stays, what e
   const renamed = { ...notes, label: "My notes" }, moved = { ...notes, folder: "Wiki" };
   assert.equal(joinRepos(base, base, [renamed, work])[0].label, "My notes");
   assert.equal(joinRepos(base, [moved, work], base)[0].folder, "Wiki");
-  assert.deepEqual(joinRepos(base, [moved, work], [renamed, work])[0], moved);
+  assert.deepEqual(joinRepos(base, [moved, work], [renamed, work])[0], { ...notes, label: "My notes", folder: "Wiki" }, "different fields: both");
+  assert.equal(joinRepos(base, [{ ...notes, label: "Mine" }, work], [renamed, work])[0].label, "Mine");
+  // Where a vault is goes as one: never the owner from one tab with the repo from the other.
+  const other = joinRepos(base, [{ ...notes, repo: "mine" }, work], [{ ...notes, owner: "org", branch: "dev", label: "L" }, work])[0];
+  assert.deepEqual(other, { ...notes, repo: "mine", label: "L" });
+  assert.deepEqual(joinRepos(base, base, [null, "x", {}, notes, work]), base, "what isn't a vault is left out");
   assert.equal(joinRepos(base, base, structuredClone(base))[0], notes, "an unchanged vault stays the same object");
   // Added in both tabs: the same repo once, another one with the same id under an id of its own.
   const mine = { ...diary, id: "x", local: undefined, owner: "O", repo: "X", branch: "main", label: "Mine" };

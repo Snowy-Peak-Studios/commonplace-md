@@ -118,5 +118,74 @@ try {
   await a.evaluate(() => { location.hash = "#/notes/Home.md"; });
   await a.waitForFunction(() => /Some text/.test(document.querySelector(".preview")?.innerText ?? ""));
   assert.deepEqual(await labels(a), ["Notes", "Cooking"]);
+
+  // Its name changes in the other tab while text is typed here: the text stays, also when only the address's heading changes.
+  const change = (page, fields) => page.evaluate((fields) => {
+    const list = JSON.parse(localStorage.getItem("commonplace:repos"));
+    Object.assign(list.find((r) => r.id === "notes"), fields);
+    localStorage.setItem("commonplace:repos", JSON.stringify(list));
+  }, fields);
+  const typed = () => a.$eval(".cm-content", (e) => e.innerText.includes("typed here"));
+  await a.bringToFront();
+  await a.evaluate(() => [...document.querySelectorAll("#mode button")][1].click());
+  await a.waitForSelector(".cm-content");
+  await a.click(".cm-content");
+  await a.keyboard.type("typed here ");
+  await change(b, { label: "Renamed" });
+  await shows(a, ["Renamed", "Cooking"]);
+  await a.evaluate(() => { location.hash = "#/notes/Home.md?h=Home"; });
+  await a.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+  assert(await typed(), "the typed text is still in the editor");
+  assert(!(await a.$("dialog[open]")));
+  // Another place for its files: the app asks before the note closes, and Stay keeps the text.
+  await change(b, { folder: "Wiki" });
+  await a.evaluate(() => { location.hash = "#/notes/Home.md?h=Some"; });
+  await (await button(a, "Stay", "dialog[open]")).click();
+  await a.waitForFunction(() => !document.querySelector("dialog[open]"));
+  assert(await typed(), "Stay keeps the typed text");
+  await change(b, { folder: "" });
+  await a.keyboard.down("Control"); await a.keyboard.press("s"); await a.keyboard.up("Control");
+  await a.waitForFunction(() => /Saved/.test(document.querySelector("#toast").textContent));
+  console.log("PASS text typed in a note stays while the other tab changes its vault");
+
+  // A vault whose folder changed is read again, also after a visit to another vault.
+  const cooking = await a.evaluate(() => JSON.parse(localStorage.getItem("commonplace:repos")).find((r) => r.label === "Cooking").id);
+  const files = () => a.$$eval("#tree a.file", (all) => all.map((x) => x.textContent.trim()));
+  await a.evaluate(() => { location.hash = "#/notes/Home.md"; });
+  await a.waitForFunction(() => document.querySelector("#repo-select").value === "notes");
+  await change(b, { folder: "Elsewhere" });
+  await a.evaluate((id) => { location.hash = `#/${id}`; }, cooking);
+  await a.waitForFunction((id) => document.querySelector("#repo-select").value === id, {}, cooking);
+  await a.evaluate(() => { location.hash = "#/notes"; });
+  await a.waitForFunction(() => document.querySelector("#repo-select").value === "notes");
+  await a.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+  assert.deepEqual(await files(), [], "the folder's own files, not the list from before");
+  await change(b, { folder: "" });
+  console.log("PASS a vault whose folder changed in the other tab is read again");
+
+  // A repo removed in one tab stays on the list of repos not to add again, whatever an older form saves.
+  await b.evaluate(() => localStorage.setItem("commonplace:repos", JSON.stringify([...JSON.parse(localStorage.getItem("commonplace:repos")),
+    { id: "wiki", label: "Wiki", owner: "someone", repo: "wiki", branch: "main", folder: "", home: "README.md" }])));
+  await shows(a, ["Renamed", "Cooking", "Wiki"]);
+  await b.reload({ waitUntil: "networkidle0" });
+  await settings(a);
+  await settings(b);
+  await (await (await card(b, "Wiki")).$(".btn.danger")).click();
+  await (await button(b, "Save repos")).click();
+  await shows(a, ["Renamed", "Cooking"]);
+  await a.bringToFront();
+  await rename(a, "Renamed", "Notes");
+  assert.deepEqual(await stored(a), ["Notes", "Cooking"]);
+  assert.deepEqual(await a.evaluate(() => JSON.parse(localStorage.getItem("commonplace:discovery")).removed), ["someone/wiki"]);
+  console.log("PASS a repo removed in one tab isn't found again because of the other's form");
+
+  // While one tab is still making a vault's files, the other's vault with the same name gets an id of its own.
+  await b.evaluate(() => new Promise((held) => { navigator.locks.request("commonplace:vault:local-twin", () => { held(); return new Promise((r) => { window.letGo = r; }); }); }));
+  await add(a, "Twin");
+  await b.evaluate(() => window.letGo());
+  await add(b, "Twin");
+  const twins = await b.evaluate(() => JSON.parse(localStorage.getItem("commonplace:repos")).filter((r) => r.label === "Twin").map((r) => r.id));
+  assert.deepEqual(twins, ["local-twin-2", "local-twin"]);
+  console.log("PASS two vaults made with one name keep an id each");
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

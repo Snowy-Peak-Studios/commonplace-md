@@ -113,20 +113,34 @@ export function sameRepo(a, b) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => JSON.stringify(a[k] || "") === JSON.stringify(b[k] || ""));
 }
 
+const PLACE = ["owner", "repo", "branch", "folder"];
+/** Whether two entries point at the same files. */
+export const samePlace = (a, b) => PLACE.every((k) => (a[k] || "") === (b[k] || ""));
+
+/** A vault changed in two tabs: each field as `mine` changed it, else as `theirs` has it. Where it is goes as one. */
+function joinRepo(base, mine, theirs) {
+  const out = { ...theirs };
+  const changed = (k) => JSON.stringify(mine[k] || "") !== JSON.stringify(base[k] || "");
+  for (const k of new Set([...Object.keys(base), ...Object.keys(mine)])) if (!PLACE.includes(k) && changed(k)) out[k] = mine[k];
+  if (!samePlace(mine, base)) for (const k of PLACE) out[k] = mine[k];
+  return [mine, theirs].find((r) => sameRepo(r, out)) ?? out;
+}
+
 const placeOf = (r) => (r.local ? `local:${r.id}` : [r.owner, r.repo].join("/").toLowerCase() + `:${r.branch || ""}:${r.folder || ""}`);
 
 /**
  * One list of vaults from two tabs: `base` is the list this tab started from, `mine` the one it wants to keep, `theirs`
- * the one stored now. What each added or changed stays, and what either removed goes. When both changed a vault, `mine`
- * is the newer. The entries are the given objects, so an unchanged one is still the same vault to the app.
+ * the one stored now. What each added or changed stays, and what either removed goes. When both changed the same field of
+ * a vault, `mine` is the newer. An unchanged entry is the given object, so it's still the same vault to the app.
  */
 export function joinRepos(base, mine, theirs) {
   const find = (list, id) => list.find((r) => r.id === id);
   const out = [];
   for (const r of theirs) {
+    if (typeof r?.id !== "string") continue; // not a vault
     const was = find(base, r.id), now = find(mine, r.id);
     if (!was) out.push(r); // added in another tab
-    else if (now) out.push(sameRepo(now, was) && !sameRepo(now, r) ? r : now);
+    else if (now) out.push(joinRepo(was, now, r));
   }
   for (const r of mine) {
     if (find(base, r.id)) continue; // kept above, or removed in another tab
