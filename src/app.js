@@ -1925,61 +1925,69 @@ const noneFor = (repo, title, of, said) => h("section", { class: "subtasks", "ar
 
 // ---- a task's fields as a form (the project's task setup) ----
 
-/** Each repo's task setup, read once from its .commonplace.json: repo id -> { setup, load }. */
+/** Each repo's task setup, read once from its .commonplace.json: repo id -> { setup, load, place, failed }. */
 const setups = new Map();
+/** Where a vault's files are: one that moved to another repo takes nothing along that was read at the old place. */
+const vaultPlace = (repo) => JSON.stringify([repo.owner, repo.repo, repo.branch, repo.folder, repo.local]);
+const knownSetup = (repo) => (setups.get(repo.id)?.place === vaultPlace(repo) ? setups.get(repo.id) : null);
 /** The repo's task setup if it's been read, else null (and `loadTaskSetup` reads it). */
-const taskSetupOf = (repo) => setups.get(repo.id)?.setup ?? null;
-
+const taskSetupOf = (repo) => knownSetup(repo)?.setup ?? null;
 const SETUP_AGAIN = 30000;
 
 /**
  * Reads a repo's task setup; with no file, or no `tasks` in it, the fields repos always had. When it can't be read (no
- * connection), the ones last read on this device; `failed` is when that was, and it's read again a while later.
+ * connection), the ones last read on this device; `failed` is when that was. A while later it's read again, and nobody
+ * waits for that: the setup known so far is given at once, and the note is drawn again when the new one is different.
  */
 function loadTaskSetup(repo, force = false) {
-  const known = setups.get(repo.id);
+  const known = knownSetup(repo);
   if (known && !force && !(known.failed && Date.now() - known.failed > SETUP_AGAIN)) return known.load;
-  const entry = { setup: known?.setup ?? null, load: null, failed: 0 };
+  const entry = { setup: known?.setup ?? null, load: null, place: vaultPlace(repo), failed: 0 };
   const current = () => setups.get(repo.id) === entry;
-  entry.load = readMarker(repo)
+  const read = readMarker(repo)
     .then((m) => {
       let tasks = null;
       try { tasks = m.text ? JSON.parse(m.text).tasks ?? null : null; } catch { return taskSetup(null); } // not valid JSON
-      if (current() && !isLocal(repo)) keepTaskFields(repo, tasks);
+      if (current() && app.repos.some((r) => r.id === repo.id) && !isLocal(repo)) keepTaskFields(repo, tasks);
       return taskSetup(tasks);
     }, () => {
       entry.failed = Date.now();
       return known?.setup ?? taskSetup((isLocal(repo) ? null : keptTaskFields(repo)) ?? null);
     })
     .then((s) => {
-      const changed = known?.setup && JSON.stringify(known.setup) !== JSON.stringify(s);
       entry.setup = s;
-      if (changed && current()) {
-        forgetTaskNotes(repo);
-        if (app.file?.repo === repo) redrawNote();
-        paintSideTaskIds(repo);
-      }
+      if (!known?.setup || !current() || JSON.stringify(known.setup) === JSON.stringify(s)) return s;
+      entry.load = Promise.resolve(s);
+      forgetTaskNotes(repo);
+      if (app.file?.repo === repo) redrawNote();
+      paintSideTaskIds(repo);
       return s;
     });
+  entry.load = known?.setup ? Promise.resolve(known.setup) : read;
+  if (known?.setup) read.catch((e) => console.error(e));
   setups.set(repo.id, entry);
   return entry.load;
 }
 
-/** The connection is back: the setups that couldn't be read are read now. */
+/** The setups that couldn't be read are read again: the connection may be back. */
 function readFailedSetups() {
-  for (const r of app.repos) if (setups.get(r.id)?.failed) loadTaskSetup(r, true);
+  for (const r of app.repos) if (knownSetup(r)?.failed) loadTaskSetup(r, true);
 }
 
 /** A setup saved from Task fields is the one to use from now on. */
 function useTaskSetup(repo, setup) {
-  setups.set(repo.id, { setup, load: Promise.resolve(setup) });
+  setups.set(repo.id, { setup, load: Promise.resolve(setup), place: vaultPlace(repo) });
   if (!isLocal(repo)) keepTaskFields(repo, taskSetupJson(setup));
   forgetTaskNotes(repo);
 }
 
 /** Other fields can mean another tasks folder, so which notes are tasks is worked out again. */
 function forgetTaskNotes(repo) {
-  for (const what of ["tasks", "sprints"]) propLoads.delete(`${repo.id}:${what}`);
+  for (const what of ["tasks", "sprints"]) {
+    const entry = propLoads.get(`${repo.id}:${what}`);
+    if (entry) entry.version = null; // the fields known so far stay until it's read
+  }
+  for (const k of suggestLoads.keys()) if (k.startsWith(`${repo.id}:`)) suggestLoads.delete(k);
 }
 
 /**
@@ -1993,7 +2001,7 @@ const propLoads = new Map();
 const READ_AGAIN = { first: 5000, longest: 300000 };
 function notesWithProps(repo, what, wanted) {
   const tree = app.trees.get(repo.id);
-  const key = `${repo.id}:${what}`, place = JSON.stringify([repo.owner, repo.repo, repo.branch, repo.folder, repo.local]);
+  const key = `${repo.id}:${what}`, place = vaultPlace(repo);
   const known = propLoads.get(key)?.place === place ? propLoads.get(key) : null;
   if (!tree) return { notes: null };
   if (known?.version === tree.version) {
@@ -2094,9 +2102,20 @@ function isSprintNote(setup, path) {
   return !!field && /\.md$/i.test(path) && path.toLowerCase().startsWith(`${field.folder.toLowerCase()}/`);
 }
 
+/** The task fields being typed in that a redraw waits for. */
+const redrawAfter = new WeakSet();
 /** Draws the open note's preview again, where it was scrolled to. */
 function redrawNote() {
   if (app.file?.kind !== "md" || !app.file.dom?.preview.isConnected) return;
+  // Taking away a field someone is typing in would save the half of it: the note is drawn when they leave the field.
+  const typing = document.activeElement;
+  if (typing?.matches(".task-form input:not([type=checkbox])") && app.file.dom.preview.contains(typing)) {
+    if (!redrawAfter.has(typing)) {
+      redrawAfter.add(typing);
+      typing.addEventListener("blur", () => { redrawAfter.delete(typing); setTimeout(redrawNote); }, { once: true });
+    }
+    return;
+  }
   const scroll = $("#main").scrollTop;
   renderPreview();
   $("#main").scrollTop = scroll;
@@ -7637,7 +7656,7 @@ function start() {
   addEventListener("online", () => { readFailedSetups(); uploadWaiting(); });
   addEventListener("pagehide", flushDraft);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else { checkForNewer(); uploadWaiting(); } });
-  setInterval(() => { checkForNewer(); uploadWaiting(); }, CHECK_EVERY);
+  setInterval(() => { checkForNewer(); readFailedSetups(); uploadWaiting(); }, CHECK_EVERY);
   addEventListener("beforeunload", (e) => { if (app.file?.dirty || app.file?.imageUpload || hasCaptureDraft(app.file)) e.preventDefault(); });
   matchMedia("(min-width: 1180px)").addEventListener("change", () => applyMode());
   // Diagrams are drawn in the scheme's colours, so a scheme change redraws them.

@@ -16,7 +16,7 @@ const BOARD = "# Garden board\n\n```board\ncolumns: Seed, Grown\n```\n";
 const docs = { "Home.md": "# Home\n\nStart here.\n", "Board.md": BOARD, "Jobs/Weed.md": task(1, "Weed", "Seed"), "Jobs/Water.md": task(2, "Water", "Grown") };
 const settings = (label) => JSON.stringify({ tasks: { folder: "Jobs", fields: { status: { prop: "stage", values: ["Seed", "Grown"] } }, custom: [{ name: label, prop: "bed", kind: "text" }] } });
 let marker = settings("Garden bed"), online = true, failing = false;
-const errors = [];
+const errors = [], writes = [];
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true });
 const context = await browser.createBrowserContext();
 
@@ -42,6 +42,7 @@ async function open() {
       }
       return r.respond(json({ data: { repository } }));
     }
+    if (r.method() === "PUT") { writes.push(u.pathname); return r.respond(json({ message: "no" }, 403)); }
     if (u.pathname === "/user") return r.respond(json({ login: "example-user" }));
     if (u.pathname === "/user/repos") return r.respond(json([]));
     if (/^\/repos\/[^/]+\/[^/]+$/.test(u.pathname)) return r.respond(json({ permissions: { push: true } }));
@@ -101,8 +102,17 @@ try {
   console.log("PASS a vault's own task fields stay right when the app loads with no connection");
 
   // Back online, with a field renamed on GitHub meanwhile: taken without a reload, on the page that is open.
+  // Someone is typing in a field just then: it isn't taken away, and the half of a word isn't saved.
   marker = settings("Raised bed"); online = true;
+  const who = await page.evaluateHandle(() => [...document.querySelectorAll(".task-form input")].find((e) => /assignee/i.test(e.closest("label, .tf-field, div")?.textContent ?? "") || e.placeholder === "Who"));
+  await who.click();
+  await page.keyboard.type("Pa");
   await page.evaluate(() => dispatchEvent(new Event("online")));
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual(await who.evaluate((e) => [e.isConnected, e.value, document.activeElement === e]), [true, "Pa", true], "the field stays while someone types");
+  assert.deepEqual(writes, [], "nothing half-typed is saved");
+  await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace");
+  await who.evaluate((e) => e.blur());
   await page.waitForFunction(() => document.querySelector(".task-form")?.innerText.toLowerCase().includes("raised bed"));
   console.log("PASS newer fields are taken when the connection is back");
 
@@ -112,7 +122,12 @@ try {
   console.log("PASS they stay right when only the settings can't be read");
 
   // A vault removed from the list takes its fields along.
-  await page.evaluate(async () => { const { pruneTaskFields } = await import("./src/store.js"); pruneTaskFields([]); });
-  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("commonplace:taskFields"))), {});
+  const stored = () => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("commonplace:taskFields"))));
+  assert.deepEqual(await stored(), ["example-owner/example-notes"]);
+  const other = await context.newPage();
+  await other.goto(BASE + "tests/e2e/README.md"); // another tab removes it from the list
+  await other.evaluate(() => localStorage.setItem("commonplace:repos", "[]"));
+  await page.waitForFunction(() => localStorage.getItem("commonplace:taskFields") === "{}", { timeout: 5000 });
+  console.log("PASS a removed vault's fields go from the device");
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }
