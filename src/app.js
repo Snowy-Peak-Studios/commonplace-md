@@ -1950,31 +1950,55 @@ function useTaskSetup(repo, setup) {
  * Some notes' properties (every task, or every sprint), read once per tree version from the bases' cache:
  * `${repo id}:${what}` -> { version, notes, load }. Until a new version is read, the last one's notes are
  * shown; the open note is drawn again when it's in. `unread`: the notes that couldn't be read (no connection just
- * then). They keep the fields last known, and are read again at a later draw, or once one of them was opened.
+ * then). They keep the fields last known until readMissed gets them. `place`: a vault moved to another repo starts anew.
  */
 const propLoads = new Map();
-const READ_AGAIN_AFTER = 5000;
+const READ_AGAIN = { first: 5000, longest: 300000 };
 function notesWithProps(repo, what, wanted) {
   const tree = app.trees.get(repo.id);
-  const key = `${repo.id}:${what}`;
-  const known = propLoads.get(key);
+  const key = `${repo.id}:${what}`, place = JSON.stringify([repo.owner, repo.repo, repo.branch, repo.folder, repo.local]);
+  const known = propLoads.get(key)?.place === place ? propLoads.get(key) : null;
   if (!tree) return { notes: null };
-  const again = known?.version === tree.version;
-  const isRead = (p) => Object.hasOwn(baseCache("baseProps", repo), tree.files.get(p));
-  if (again && !(known.unread.length && (Date.now() - known.at > READ_AGAIN_AFTER || known.unread.some(isRead)))) return known;
-  const entry = { version: tree.version, notes: known?.notes ?? null, unread: known?.unread ?? [], at: Date.now() };
+  if (known?.version === tree.version) {
+    if (known.unread.length) readMissed(repo, tree, key, known);
+    return known;
+  }
+  const entry = { version: tree.version, place, notes: known?.notes ?? null, unread: known?.unread ?? [], loading: true, wait: READ_AGAIN.first };
   entry.load = baseNotes(repo, tree, [...tree.files.keys()].filter(wanted))
     .then((notes) => {
-      const unread = new Set(notes.map((n) => n.path).filter((p) => !isRead(p)));
-      const last = new Map(unread.size ? known?.notes?.map((n) => [n.path, n]) : []);
-      const changed = !again || unread.size !== known.unread.length;
+      const cache = baseCache("baseProps", repo), last = new Map(known?.notes?.map((n) => [n.path, n]));
+      entry.unread = notes.map((n) => n.path).filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
+      const unread = new Set(entry.unread);
       entry.notes = notes.map((n) => (unread.has(n.path) && last.get(n.path)) || n);
-      entry.unread = [...unread];
-      entry.at = Date.now();
-      if (changed) redrawNote();
-    }, () => { propLoads.delete(key); });
+      Object.assign(entry, { loading: false, at: Date.now() });
+      redrawNote();
+    }, () => { if (propLoads.get(key) === entry) propLoads.delete(key); });
   propLoads.set(key, entry);
   return entry;
+}
+
+/**
+ * The notes of a load that couldn't be read: one that was opened since is taken in at once, with no request. The others
+ * are asked for again, only they and one time after another, waiting longer each time some are still missing.
+ */
+function readMissed(repo, tree, key, entry) {
+  const takeIn = () => {
+    const cache = baseCache("baseProps", repo), props = (p) => cache[tree.files.get(p)];
+    const got = new Set(entry.unread.filter(props));
+    if (!got.size) return false;
+    entry.unread = entry.unread.filter((p) => !got.has(p));
+    entry.notes = entry.notes.map((n) => (got.has(n.path) ? { path: n.path, props: reviveDates(props(n.path)) } : n));
+    return true;
+  };
+  if (!entry.at) return; // the first load is still under way
+  takeIn();
+  if (entry.loading || !entry.unread.length || Date.now() - entry.at < entry.wait) return;
+  entry.loading = true;
+  baseNotes(repo, tree, entry.unread).catch(() => {}).then(() => {
+    const changed = takeIn();
+    Object.assign(entry, { loading: false, at: Date.now(), wait: Math.min(entry.wait * 2, READ_AGAIN.longest) });
+    if (changed && propLoads.get(key) === entry) redrawNote();
+  });
 }
 const taskNotes = (repo, setup) => notesWithProps(repo, "tasks", (p) => isSetupTask(setup, p));
 const sprintNotes = (repo, setup) => notesWithProps(repo, "sprints", (p) => isSprintNote(setup, p));

@@ -13,8 +13,8 @@ const cors = { "Access-Control-Allow-Origin": "*" };
 const json = (data, status = 200) => ({ status, contentType: "application/json", headers: cors, body: JSON.stringify(data) });
 const task = (id, name, status) => `---\nid: G-${id}\nstatus: ${status}\n---\n\n# ${name}\n`;
 const BOARD = "# Garden board\n\n```board\ncolumns: To Do, In Progress, Done\n```\n";
-let docs = { "Home.md": "# Home\n\nStart here.\n", "Board.md": BOARD, "Tasks/Weed.md": task(1, "Weed", "To Do"), "Tasks/Water.md": task(2, "Water", "In Progress"), "Tasks/Plant.md": task(3, "Plant", "Done") }, online = true, missing = "";
-const errors = [], writes = [];
+let docs = { "Home.md": "# Home\n\nStart here.\n", "Board.md": BOARD, "Tasks/Weed.md": task(1, "Weed", "To Do"), "Tasks/Water.md": task(2, "Water", "In Progress"), "Tasks/Plant.md": task(3, "Plant", "Done") }, online = true, missing = "", slow = "";
+const errors = [], writes = [], reads = [];
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true });
 const context = await browser.createBrowserContext();
 
@@ -36,7 +36,7 @@ async function open() {
       if (query.includes("defaultBranchRef")) return r.respond(json({ data: { repository: { defaultBranchRef: { name: "main" }, object: null } } }));
       for (const [, name, oid] of query.matchAll(/(b\d+): object\(oid: "([a-f0-9]+)"\)/g)) {
         const found = Object.entries(docs).find(([, text]) => hash(text) === oid);
-        repository[name] = !found || found[0] === missing ? null : { text: found[1], isBinary: false };
+        repository[name] = !found || found[0] === missing || found[0] === slow ? null : { text: found[1], isBinary: false };
       }
       return r.respond(json({ data: { repository } }));
     }
@@ -55,7 +55,9 @@ async function open() {
     const blob = u.pathname.split("/git/blobs/")[1];
     const path = blob ? Object.keys(docs).find((p) => hash(docs[p]) === blob) : decodeURIComponent(u.pathname.split("/contents/")[1] ?? "");
     const text = docs[path];
-    if (path === missing) return r.respond(json({ message: "Server Error" }, 502));
+    if (blob) reads.push(path);
+    if (path === slow) await new Promise((r) => setTimeout(r, 6000)); // asked for, and refused in the end
+    if (path === missing || path === slow) return r.respond(json({ message: "Server Error" }, 502));
     if (text == null) return r.respond(json({ message: "Not Found" }, 404));
     if (blob && /raw/.test(r.headers().accept ?? "")) return r.respond({ status: 200, contentType: "application/octet-stream", headers: cors, body: text });
     return r.respond(json({ content: Buffer.from(text).toString("base64"), encoding: "base64", sha: hash(text) }));
@@ -153,7 +155,7 @@ try {
   docs["Tasks/Prune.md"] = task(5, "Prune", "In Progress"); missing = "Tasks/Prune.md";
   await reload();
   await board(now, "one new task can't be read");
-  assert.match(await unread(), /^1 task couldn't be read just now/);
+  assert.match(await unread(), /^1 note couldn't be read just now/);
   for (const [view, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]]) for (const theme of ["light", "dark"]) {
     await page.setViewport({ width, height });
     await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
@@ -174,11 +176,31 @@ try {
   await board({ ...now, "In Progress": ["Prune", "Water"], Done: ["Edge", "Plant", "Rake"] }, "the board reads it again by itself later");
   docs["Tasks/Water.md"] = task(2, "Water", "Done"); missing = "Tasks/Water.md";
   await page.click("#reload-btn");
-  await page.waitForFunction(() => /1 task couldn't be read/.test(document.querySelector(".board-unread")?.textContent ?? ""));
+  await page.waitForFunction(() => /1 note couldn't be read/.test(document.querySelector(".board-unread")?.textContent ?? ""));
   await board({ ...now, "In Progress": ["Prune", "Water"], Done: ["Edge", "Plant", "Rake"] }, "a changed task that can't be read keeps its last known column");
   missing = "";
   await go("Tasks/Water.md", "Water");
   await board({ ...now, "In Progress": ["Prune"], Done: ["Edge", "Plant", "Rake", "Water"] }, "and moves once it was read");
   console.log("PASS a task that can't be read for a moment is named, and comes back");
+
+  // Two that can't be read, one of them slow to say so: the other shows as soon as it was opened, and nothing asks in a loop.
+  docs["Tasks/Hoe.md"] = task(7, "Hoe", "To Do"); docs["Tasks/Lawn.md"] = task(8, "Lawn", "To Do"); missing = "Tasks/Hoe.md"; slow = "Tasks/Lawn.md";
+  const two = { "To Do": ["Weed"], "In Progress": ["Prune"], Done: ["Edge", "Plant", "Rake", "Water"] };
+  await reload();
+  await go("Board.md", "Garden board");
+  await page.waitForFunction(() => /2 notes couldn't be read/.test(document.querySelector(".board-unread")?.textContent ?? ""), { timeout: 15000 });
+  await new Promise((r) => setTimeout(r, 5200));
+  await go("Home.md", "Home"); await go("Board.md", "Garden board"); // it asks for both again, and Lawn takes its time
+  missing = ""; reads.length = 0;
+  await go("Tasks/Hoe.md", "Hoe");
+  await board({ ...two, "To Do": ["Hoe", "Weed"] }, "the opened one doesn't wait for the slow one");
+  assert.match(await unread(), /^1 note/);
+  await new Promise((r) => setTimeout(r, 7000));
+  assert.ok(reads.length <= 3, `few requests: ${reads}`);
+  slow = "";
+  await page.click("#reload-btn");
+  await board({ ...two, "To Do": ["Hoe", "Lawn", "Weed"] }, "Reload reads the slow one");
+  assert.equal(await unread(), "");
+  console.log("PASS an opened task shows at once while another is still slow, with few requests");
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }
