@@ -52,6 +52,20 @@ test("tasks that block each other are a circle, apart from those that only wait 
   assert.deepEqual([broken.circles, ids(broken.ready)], [[], ["T-1"]], "a finished task ends the circle");
 });
 
+test("a task that isn't read is never offered, and holds up the tasks that name it", () => {
+  const notes = [t("T-1", { blocked_by: by("T-2") }), { path: "Tasks/T-2.md", props: {} }, t("T-3", { blocked_by: by("T-4") }), t("T-5")];
+  const resolve = (name) => `Tasks/${name}.md`; // T-4 is in the file list, but not among the notes yet
+  const found = readyTasks(notes, { setup: on, resolve, unread: ["Tasks/T-2.md", "Tasks/T-4.md"] });
+  assert.deepEqual(ids(found.ready), ["T-5"]);
+  assert.deepEqual(found.waiting.map((x) => [x.id, x.waits.map((w) => [w.path, w.unread]), x.missing]), [["T-3", [["Tasks/T-4.md", true]], []], ["T-1", [["Tasks/T-2.md", true]], []]]);
+});
+
+test("odd values in a note's properties don't stop the rest", () => {
+  const odd = { toString: 1 };
+  const found = look([t("T-1", { status: odd, type: odd, priority: [odd, "High"], assignee: null }), t("T-2", { id: odd }), t("T-3", { status: ["Done"] })]);
+  assert.deepEqual(found.ready.map((x) => [x.id, x.status, x.priority]), [["T-1", "", "High"], ["", "To Do", ""]]);
+});
+
 test("long chains and big circles are worked out quickly", () => {
   const n = 3000, chain = Array.from({ length: n }, (_, i) => t(`T-${i}`, i ? { blocked_by: by(`T-${i - 1}`) } : {}));
   const paths = new Map(chain.map((x) => [x.props.id, x.path])), resolve = (name) => paths.get(name) ?? null;

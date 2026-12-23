@@ -1865,14 +1865,21 @@ export function blockedTasks(notes, { setup = null, resolve }) {
  * - `circles`: groups of tasks that block each other, so none of them can start.
  * Every task is { path, id, status, assignee, priority }, with `missing`: the names in its Blocked by that lead to no task.
  * They don't block. Null when Blocked by is off in the setup.
+ * `unread`: paths of tasks that nothing is known of. They're in neither list, but a task that names one waits for it,
+ * as { unread: true }: it may be open.
  */
-export function readyTasks(notes, { setup = null, resolve }) {
+export function readyTasks(all, { setup = null, resolve, unread = [] }) {
   const field = relationFields(setup).find((f) => f.key === "blocked_by");
   if (!field) return null;
   const key = Object.fromEntries(["status", "assignee", "type", "priority"].map((k) => [k, fieldProp(setup, k)]));
-  const text = (v) => String((Array.isArray(v) ? v.find((x) => !blank(x)) : v) ?? "").trim();
-  const tasks = new Map(notes.filter((n) => !isDoneStatus(n.props[key.status], setup)).map((n) => [n.path, {
-    path: n.path, waits: [], unblocks: [], missing: [],
+  const text = (v) => {
+    const first = Array.isArray(v) ? v.find((x) => typeof x !== "object") : v;
+    return first == null || (typeof first === "object" && !(first instanceof Date)) ? "" : String(first).trim();
+  };
+  const dark = new Set(unread);
+  const notes = [...all.filter((n) => !dark.has(n.path)), ...[...dark].map((path) => ({ path, props: {} }))];
+  const tasks = new Map(notes.filter((n) => !isDoneStatus(text(n.props[key.status]), setup)).map((n) => [n.path, {
+    path: n.path, unread: dark.has(n.path), waits: [], unblocks: [], missing: [],
     ...Object.fromEntries(["status", "assignee", "type", "priority"].map((k) => [k, text(n.props[key[k]])])), id: text(n.props.id),
   }]));
   const known = new Set(notes.map((n) => n.path));
@@ -1890,14 +1897,14 @@ export function readyTasks(notes, { setup = null, resolve }) {
   }
   const order = byOrder();
   const sort = (list) => list.map((t) => ({ t, path: t.path, props: t })).sort(order).map((x) => x.t);
-  const all = sort([...tasks.values()]);
-  for (const t of all) for (const list of ["waits", "unblocks"]) t[list] = sort(t[list]);
+  const open = sort([...tasks.values()]);
+  for (const t of open) for (const list of ["waits", "unblocks"]) t[list] = sort(t[list]);
   return {
     // `occupies` knows a setup's own word for In Progress, like Doing.
-    ready: all.filter((t) => !t.waits.length && isFree({ props: t }) && !occupies({ [key.status]: t.status }, setup))
+    ready: open.filter((t) => !t.unread && !t.waits.length && isFree({ props: t }) && !occupies({ [key.status]: t.status }, setup))
       .sort((a, b) => b.unblocks.length - a.unblocks.length),
-    waiting: all.filter((t) => t.waits.length),
-    circles: blockCircles(all),
+    waiting: open.filter((t) => t.waits.length),
+    circles: blockCircles(open),
   };
 }
 

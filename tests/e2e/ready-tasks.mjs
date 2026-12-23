@@ -29,6 +29,7 @@ const docs = {
 };
 const errors = [], writes = [];
 let down = false; // GitHub can't be reached
+let lost = new Set(), asked = 0; // notes GitHub gives no answer for, and how often a text was asked for
 let passed = 0;
 const check = async (name, fn) => { try { await fn(); passed++; console.log("PASS " + name); } catch (e) { errors.push(`${name}: ${e.message}`); console.log("FAIL " + name + "\n" + e.message); } };
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true });
@@ -49,13 +50,14 @@ async function open(scheme = "light", size = { width: 1280, height: 900 }, wait 
     if (u.pathname === "/graphql") {
       const query = JSON.parse(r.postData()).query, repository = {};
       if (query.includes("defaultBranchRef")) return r.respond(json({ data: { repository: { defaultBranchRef: { name: "main" }, object: { text: docs[".commonplace.json"], oid: hash(docs[".commonplace.json"]) } } } }));
-      for (const [, name, oid] of query.matchAll(/(b\d+): object\(oid: "([a-f0-9]+)"\)/g)) { const text = Object.values(docs).find((t) => hash(t) === oid); repository[name] = text == null ? null : { text, isBinary: false }; }
+      for (const [, name, oid] of query.matchAll(/(b\d+): object\(oid: "([a-f0-9]+)"\)/g)) { const text = Object.values(docs).find((t) => hash(t) === oid); asked++; repository[name] = text == null || lost.has(text) ? null : { text, isBinary: false }; }
       return r.respond(json({ data: { repository } }));
     }
     if (r.method() !== "GET") { writes.push(`${r.method()} ${u.pathname}`); return r.respond(json({}, 403)); }
     if (u.pathname === "/user") return r.respond(json({ login: "example-user" }));
     if (u.pathname === "/user/repos") return r.respond(json([]));
     if (/^\/repos\/[^/]+\/[^/]+$/.test(u.pathname)) return r.respond(json({ permissions: { push: true } }));
+    if (u.pathname.includes("/git/blobs/")) return r.respond(json({}, 502));
     if (u.pathname.includes("/commits/")) return r.respond({ status: 200, contentType: "text/plain", headers: cors, body: "head" });
     if (u.pathname.includes("/git/trees/")) return r.respond(json({ tree: Object.entries(docs).map(([path, text]) => ({ path, type: "blob", sha: hash(text), size: Buffer.byteLength(text) })), truncated: false }));
     if (u.pathname.includes("/contents/")) { const text = docs[decodeURIComponent(u.pathname.split("/contents/")[1])]; return r.respond(text == null ? json({}, 404) : json({ content: Buffer.from(text).toString("base64"), sha: hash(text) })); }
@@ -122,6 +124,20 @@ for (const [name, scheme, size] of [["desktop-dark", "dark", { width: 1280, heig
     await p.tap('.ready-tasks [aria-label="Can start now"] li a');
     await p.waitForFunction(() => location.hash.includes("Write%20the%20guide.md"));
   }
+  await p.browserContext().close();
+});
+await check("tasks that can't be read aren't offered, hold up the ones that name them, and aren't asked for again and again", async () => {
+  lost = new Set([docs["Tasks/Fix the button.md"], docs["Tasks/Draw the pictures.md"], docs["Tasks/Old one.md"]]);
+  const p = await open();
+  await p.waitForFunction(() => /couldn’t be read just now/.test(document.querySelector(".ready-tasks").textContent));
+  assert.deepEqual((await part(p, "Can start now")).map((x) => x.slice(0, 3)), ["T-1"]);
+  const waiting = await part(p, "Waiting");
+  assert(waiting.some((x) => /^T-8.*Waits for Old one \(not read\)/.test(x)), waiting.join(" | "));
+  assert.match(await p.$eval(".rt-note", (e) => e.textContent), /^3 tasks couldn’t be read just now, so they aren’t listed/);
+  const before = asked;
+  for (let i = 0; i < 5; i++) { await p.evaluate((i) => { location.hash = i % 2 ? "#/plan/Home.md" : "#/plan/Tasks/Print%20it.md"; }, i); await new Promise((done) => setTimeout(done, 200)); }
+  assert(asked - before <= 3, `${asked - before} more texts asked for`);
+  lost = new Set();
   await p.browserContext().close();
 });
 await check("a long list folds its end away", async () => {

@@ -371,11 +371,11 @@ Shows the order the tasks can be done in, from each task's **Blocked by** field:
 ```ready-tasks
 ```
 
-It has no options. A task can start by the same rules as in [top-tasks](#top-tasks): a finished blocker doesn't count, and claimed or paused tasks and epics aren't offered. Free tasks that still need a decision, or aren't written out yet, are left out, and a line says how many. A task counts as unblocked when it names this one in its Blocked by, even if it waits for others too.
+It has no options. A task can start by the same rules as in [top-tasks](#top-tasks): a finished blocker doesn't count, and claimed or paused tasks and epics aren't offered. One difference: a paused task that `top-tasks` offers again after its waiting days stays out of this list until someone resumes it. Free tasks that still need a decision, or aren't written out yet, are left out, and a line says how many. A task counts as unblocked when it names this one in its Blocked by, even if it waits for others too.
 
 Two or more tasks that block each other can never start, so a warning at the top names them. A Blocked by that leads to no task doesn't block; the row says which name it is.
 
-The block follows the project's Task fields, so renamed properties, another tasks folder and your own statuses work. It needs the Blocked by field, which **Set up task fields** turns on. It only reads, and works offline with the notes this device has. Put it directly in a note, outside embeds.
+The block follows the project's Task fields, so renamed properties, another tasks folder and your own statuses work. It needs the Blocked by field, which **Set up task fields** turns on. It only reads, and works offline with the notes this device has. A task whose note can't be read isn't offered, since it may be taken or done, and a task that names it waits. Put it directly in a note, outside embeds.
 
 ## date-reminders
 
