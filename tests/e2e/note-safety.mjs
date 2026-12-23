@@ -44,6 +44,8 @@ const HOSTILE = `# From someone else
 
 <svg width="9" height="9"><rect class="far" width="9" height="9" fill="url(https://example.com/f.svg#a)"></rect></svg>
 
+<div style="margin: ${"1".repeat(60)}/ var(--a); margin-top: ${"1".repeat(60)}/ var(--a)">Slow</div>
+
 <label for="new-btn" class="press">Press me</label>
 
 <a id="print-note"></a><svg width="9" height="9"><a href="https://example.com/"><circle r="4"></circle></a></svg>
@@ -196,6 +198,14 @@ try {
     await page.evaluate(() => document.querySelectorAll(".preview details").forEach((d) => { d.open = true; }));
     await new Promise((r) => setTimeout(r, 300));
     assert.equal((await box(false)).covered, 0, `${path}: the note covers the app`);
+    if (path.endsWith(".md")) assert.ok(await page.evaluate(() => {
+      const banners = document.querySelector(".banners"), message = document.createElement("div");
+      message.style.height = "60px";
+      banners.append(message);
+      const b = message.getBoundingClientRect(), seen = document.elementFromPoint(b.left + b.width / 2, b.top + 30) === message;
+      message.remove();
+      return seen;
+    }), `${path}: the note covers the app's messages`);
   }
   console.log("PASS nor can a property, a task's title or a base's cell");
   // A picture longer than the text beside it shows in full.

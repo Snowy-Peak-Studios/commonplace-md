@@ -197,7 +197,7 @@ const NOTE_STYLES = new RegExp("^(color|background-color|opacity|text-(align|tra
   + "|(align|justify)-.*|grid-template-columns|break-(before|after|inside)|(border|padding)-(?!image).*|margin-.*|fill.*|stroke.*|stop-.*)$");
 /** Values that fetch something, hide what they are, or pull a box out over its neighbours; url(#id) is a drawing's own. */
 const badStyle = (name, value) => /url\((?!["']?#)|image|gradient|attr\(|\\|var\((?!\s*--[\w-]+\s*\))/i.test(value)
-  || (name.startsWith("margin") && !/^((auto|[\d.]+[a-z%]*|var\(--[\w-]+\))\s*)+$/i.test(value));
+  || (name.startsWith("margin") && !value.trim().split(/\s+/).every((part) => /^(auto|[\d.]+[a-z%]*|var\(--[\w-]+\))$/i.test(part)));
 const styleReader = document.createElement("i").style; // on no page, so nothing it reads is applied or fetched
 /** The inline styles a note may have, out of the ones it gives. */
 function noteStyle(text) {

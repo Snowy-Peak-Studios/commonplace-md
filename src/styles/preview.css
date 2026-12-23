@@ -16,6 +16,7 @@
   .preview, .preview:not([data-slide]) > .note-body, .embed-body { transform: translate(0); }
   .preview > .note-body { clip-path: inset(0 -100000px -100000px); }
   .embed-body { overflow: auto; }
+  .banners { position: relative; z-index: 1; } /* the app's own messages stay above any note */
   .doc.editing .preview { overflow-x: clip; }
 }
 .preview > .note-body > :first-child { margin-top: 0.6em; }
