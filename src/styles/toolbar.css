@@ -12,6 +12,10 @@
   padding-top: env(safe-area-inset-top);
   border-bottom: 1px solid var(--line);
   background: var(--bg);
+  /* Its buttons shrink with its own width (phone.css). Above the page, so the More menu opens over it. */
+  container: bar / inline-size;
+  position: relative;
+  z-index: 40;
 }
 .title {
   flex: 1;

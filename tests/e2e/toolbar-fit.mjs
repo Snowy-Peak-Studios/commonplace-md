@@ -64,6 +64,7 @@ try {
   const extras = (on) => page.evaluate((ids, on) => { for (const id of ids) document.getElementById(id).hidden = !on; }, EXTRA, on);
   const label = (text) => page.evaluate((text) => { document.querySelector("#save-btn .label").textContent = text; }, text);
   const WIDTHS = [320, 340, 360, 375, 380, 381, 390, 412, 430, 450, 451, 600, 860, 861, 960, 961, 1280];
+  const BESIDE = [861, 880, 900, 940, 961, 1000, 1040, 1060, 1100, 1160, 1200, 1280, 1440];
   const always = ["menu-btn", "back-btn", "Read", "Edit", "reload-btn", "help-btn", "More"];
 
   await page.waitForFunction(() => document.querySelector("#mode button")?.offsetParent);
@@ -86,6 +87,25 @@ try {
       await extras(false);
     }
     console.log(`PASS the bar of a ${state} note fits at ${WIDTHS.length} widths, with Inbox and Up too`);
+    // Beside a side panel of any width, up to half the window: the bar has less room than the window says.
+    for (const width of BESIDE) {
+      await page.setViewport({ width, height: 740, hasTouch: true });
+      await new Promise((r) => setTimeout(r, 150)); // the panel is fitted to a new window a moment later
+      for (const side of [200, 280, 340, 400, 460, 520, 600]) {
+        if (side > 200 && side - 60 >= width / 2) continue;
+        const panel = Math.min(side, Math.round(width / 2));
+        await page.evaluate((w) => document.documentElement.style.setProperty("--side-w", `${w}px`), panel);
+        const needed = state === "changed" ? [...always, "save-btn"] : always;
+        await still();
+        await fits(`${state} note beside a ${panel}px panel`, needed);
+        await extras(true);
+        if (state === "changed") await label("Upload");
+        await fits(`${state} note with Inbox and Up beside a ${panel}px panel`, [...needed, ...EXTRA]);
+        if (state === "changed") await label("Save");
+        await extras(false);
+      }
+    }
+    console.log(`PASS the bar of a ${state} note fits beside a panel of any width`);
   }
 
   for (const scheme of ["light", "dark"]) for (const [name, width] of [["narrow", 320], ["phone", 390], ["desktop", 1280]]) {
@@ -95,6 +115,33 @@ try {
     await new Promise((r) => setTimeout(r, 250));
     await page.screenshot({ path: `${OUT}/${name}-${scheme}.png` });
   }
+  await extras(false);
+  // The panel dragged as wide as it goes in a small window.
+  await page.setViewport({ width: 900, height: 740, hasTouch: true });
+  await new Promise((r) => setTimeout(r, 150));
+  const edge = await page.$eval("#side-resize", (e) => { const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + 300 }; });
+  await page.mouse.move(edge.x, edge.y);
+  await page.mouse.down();
+  await page.mouse.move(800, edge.y, { steps: 5 });
+  await page.mouse.up();
+  await still();
+  assert.equal(await page.$eval("#side", (e) => Math.round(e.getBoundingClientRect().width)), 450);
+  await extras(true);
+  await fits("the panel dragged to half the window", [...always, "save-btn", ...EXTRA]);
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+    await new Promise((r) => setTimeout(r, 250));
+    await page.screenshot({ path: `${OUT}/wide-panel-${scheme}.png` });
+  }
+  await page.click("#more summary");
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll("#more .menu button")].filter((b) => b.offsetParent).every((b) => {
+    const box = b.getBoundingClientRect();
+    return box.right <= innerWidth && b.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  })), "the More menu opens over the page beside a wide panel");
+  await page.screenshot({ path: `${OUT}/wide-panel-more.png` });
+  await page.click("#more summary");
+  await extras(false);
+  console.log("PASS with the panel dragged to half the window, the bar fits and More opens over the page");
   await extras(false);
   await page.setViewport({ width: 320, height: 740, hasTouch: true });
   assert.equal(await page.$eval("#save-btn", (b) => b.title), "Save");
