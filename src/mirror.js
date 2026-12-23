@@ -998,17 +998,9 @@ export class Mirror {
    * (two tabs that save offline write over each other's list). A folder keeps its files: there it's the saves that wait.
    */
   async unsent(r) {
-    const st = this.state(r);
-    for (let looks = 0; looks < 5; looks++) {
-      await this.inTime(Promise.allSettled([...st.turns.values()]), null); // a save being written now counts
-      const began = st.steps, found = await this.lookForUnsent(r, st);
-      if (st.steps === began) return found; // else a file was written meanwhile, maybe one already looked at
-    }
-    throw new GitHubError(423, "This vault's copy is being updated right now. Try again in a moment.");
-  }
-
-  async lookForUnsent(r, st) {
-    const folder = await folderOf(mirrorId(r));
+    const st = this.state(r), folder = await folderOf(mirrorId(r));
+    await this.inTime(Promise.allSettled([...st.turns.values()]), null); // a save being written now counts
+    const began = st.steps;
     const arriving = await this.readArriving(r), kept = await this.readRecord(r); // in the order a download notes them
     const isGitHubs = ({ path, sha }) => !!sha && (st.bases?.get(path) === sha || st.remote.get(path) === sha || kept?.bases?.[path] === sha
       || !!arriving?.[path]?.includes(sha) || st.arrived.some(([p, s]) => p === path && s === sha));
@@ -1026,6 +1018,8 @@ export class Mirror {
         }
       });
     }
+    // Written during this look, maybe after its file was looked at: a save, or a download, which is GitHub's.
+    for (const [path, { n, sha }] of st.seen) if (n > began && sha) found.push({ path, sha });
     // A write the disk hasn't answered yet isn't in the file so far.
     for (const [path, { sha }] of st.late) if (st.turns.has(path)) found.push({ path, sha });
     const saves = found.filter((s, i) => !isGitHubs(s) && found.findIndex((x) => x.path === s.path && x.sha === s.sha) === i);

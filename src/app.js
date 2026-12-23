@@ -6344,7 +6344,7 @@ let leavingCopy = false;
  * One question at a time: looking through a big copy takes a moment.
  */
 async function leaveCopy(r, title, leave) {
-  if (leavingCopy) return false;
+  if (leavingCopy) { toast("Still looking through a copy. Try again in a moment."); return false; }
   leavingCopy = true;
   try { return await askToLeave(r, title, leave); } finally { leavingCopy = false; }
 }

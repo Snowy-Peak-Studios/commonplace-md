@@ -1304,3 +1304,16 @@ test("before dropping a copy, a vault in a dot folder is checked, and one set to
   m.readRecord = async () => ({ bases: {}, pending: {} });
   assert.deepEqual((await m.unsent(moved)).saves, []);
 });
+
+test("a download that runs while a copy is looked through is no reason to ask or to refuse", async () => {
+  const start = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`Wiki/${i}.md`, `note ${i}\n`]));
+  const gh = await fakeGitHub(start), mem = memoryFiles(), m = sharedCopy(mem), { write } = mem;
+  mem.write = async (...args) => { await new Promise((resolve) => setTimeout(resolve, 2)); return write(...args); };
+  const { list } = mem;
+  m.browserFiles = () => ({ list: async (...args) => { const files = await list(...args); await new Promise((resolve) => setTimeout(resolve, 20)); return files; } });
+  await m.tree(gh, repo, "main");
+  const before = m.state(repo).steps, waiting = m.unsent(repo);
+  assert.deepEqual((await waiting).saves, []);
+  assert(m.state(repo).steps > before, "files arrived meanwhile");
+  await m.state(repo).syncing;
+});
