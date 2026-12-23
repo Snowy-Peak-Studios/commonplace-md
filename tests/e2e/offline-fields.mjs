@@ -104,15 +104,20 @@ try {
   // Back online, with a field renamed on GitHub meanwhile: taken without a reload, on the page that is open.
   // Someone is typing in a field just then: it isn't taken away, and the half of a word isn't saved.
   marker = settings("Raised bed"); online = true;
-  const who = await page.evaluateHandle(() => [...document.querySelectorAll(".task-form input")].find((e) => /assignee/i.test(e.closest("label, .tf-field, div")?.textContent ?? "") || e.placeholder === "Who"));
+  const who = await page.$('.task-form input[placeholder="Who"]');
   await who.click();
   await page.keyboard.type("Pa");
   await page.evaluate(() => dispatchEvent(new Event("online")));
   await new Promise((r) => setTimeout(r, 1500));
   assert.deepEqual(await who.evaluate((e) => [e.isConnected, e.value, document.activeElement === e]), [true, "Pa", true], "the field stays while someone types");
   assert.deepEqual(writes, [], "nothing half-typed is saved");
+  // Pressing a button next: the form stays until the click is through.
   await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace");
-  await who.evaluate((e) => e.blur());
+  const box = await page.$eval(".properties summary, details summary", (e) => { e.scrollIntoView({ block: "center" }); const b = e.getBoundingClientRect(); return { x: b.x + 20, y: b.y + b.height / 2, open: e.parentElement.open }; });
+  await page.mouse.move(box.x, box.y); await page.mouse.down();
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(await who.evaluate((e) => e.isConnected), true, "nothing is drawn again while the button is down");
+  await page.mouse.up();
   await page.waitForFunction(() => document.querySelector(".task-form")?.innerText.toLowerCase().includes("raised bed"));
   console.log("PASS newer fields are taken when the connection is back");
 

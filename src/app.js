@@ -1948,7 +1948,7 @@ function loadTaskSetup(repo, force = false) {
     .then((m) => {
       let tasks = null;
       try { tasks = m.text ? JSON.parse(m.text).tasks ?? null : null; } catch { return taskSetup(null); } // not valid JSON
-      if (current() && app.repos.some((r) => r.id === repo.id) && !isLocal(repo)) keepTaskFields(repo, tasks);
+      if (current() && app.repos.some((r) => r.id === repo.id && vaultPlace(r) === entry.place) && !isLocal(repo)) keepTaskFields(repo, tasks);
       return taskSetup(tasks);
     }, () => {
       entry.failed = Date.now();
@@ -2102,18 +2102,20 @@ function isSprintNote(setup, path) {
   return !!field && /\.md$/i.test(path) && path.toLowerCase().startsWith(`${field.folder.toLowerCase()}/`);
 }
 
-/** The task fields being typed in that a redraw waits for. */
-const redrawAfter = new WeakSet();
-/** Draws the open note's preview again, where it was scrolled to. */
+/**
+ * Whether someone is busy with the task's form: taking a field away then would save half a word, lose the click that
+ * comes next, or show the old value while the new one is being saved.
+ */
+let pressing = false, savingField = 0, redrawTimer = 0;
+const usingForm = () => pressing || savingField > 0 || !!document.activeElement?.closest(".preview .task-form");
+
+/** Draws the open note's preview again, where it was scrolled to; when its form is in use, right after that. */
 function redrawNote() {
-  if (app.file?.kind !== "md" || !app.file.dom?.preview.isConnected) return;
-  // Taking away a field someone is typing in would save the half of it: the note is drawn when they leave the field.
-  const typing = document.activeElement;
-  if (typing?.matches(".task-form input:not([type=checkbox])") && app.file.dom.preview.contains(typing)) {
-    if (!redrawAfter.has(typing)) {
-      redrawAfter.add(typing);
-      typing.addEventListener("blur", () => { redrawAfter.delete(typing); setTimeout(redrawNote); }, { once: true });
-    }
+  clearTimeout(redrawTimer);
+  const f = app.file;
+  if (f?.kind !== "md" || !f.dom?.preview.isConnected) return;
+  if (f.dom.preview.querySelector(".task-form") && usingForm()) {
+    redrawTimer = setTimeout(() => { if (app.file === f) redrawNote(); }, 200);
     return;
   }
   const scroll = $("#main").scrollTop;
@@ -2834,6 +2836,10 @@ const saidValue = (v, none) => (Array.isArray(v) ? (v.length ? v.map(linkName).j
  * with some, the line changes in the text and Save keeps it with the rest.
  */
 async function setTaskField(f, field, input, control) {
+  // The form can be older than the fields: the value goes where the field is kept now.
+  const label = field.label;
+  field = taskSetupOf(f.repo)?.fields.find((x) => x.key === field.key);
+  if (!field) return toast(`Not changed: tasks have no field “${label}” any more.`, "error");
   if (field.key === "status") {
     const setup = taskSetupOf(f.repo), current = noteProps(f.text), status = String(input).trim().toLowerCase();
     if (isPausedStatus(status) && !isPaused(current, field.prop)) return saveTaskPause(f, setup, control, "pause", input);
@@ -2866,7 +2872,10 @@ async function setTaskField(f, field, input, control) {
     }
   } catch (e) { return toast(`Not changed: ${e.message}`, "error"); }
   if (next === toLf(f.text)) return;
+  // Now, unless someone types in another field already: then when they leave it.
   const redraw = () => {
+    const now = document.activeElement;
+    if (now !== control && now?.matches(".preview .task-form input:not([type=checkbox])")) return redrawNote();
     const scroll = $("#main").scrollTop;
     renderPreview();
     $("#main").scrollTop = scroll;
@@ -2879,6 +2888,7 @@ async function setTaskField(f, field, input, control) {
     return toast(`${field.label} changed. Save keeps it with your other changes.`);
   }
   control.disabled = true;
+  savingField++;
   try {
     const id = String(noteProps(f.text).id ?? "").trim();
     const res = await gh.writeText(f.repo, fullPath(f.repo, f.path), next, f.sha,
@@ -2900,7 +2910,12 @@ async function setTaskField(f, field, input, control) {
     toast(`${field.label}: ${saidValue(value, "cleared")}`, "ok");
   } catch (e) {
     toast(e.isConflict ? `Not changed: ${shownName(f.path)} changed on ${savedOn(f.repo)}. Reload it first.` : `Not changed: ${e.message}`, "error");
-    if (control.isConnected) control.disabled = false;
+    if (control.isConnected) {
+      control.disabled = false;
+      if (document.activeElement === document.body) control.focus(); // what was typed stays, for another try
+    }
+  } finally {
+    savingField--;
   }
 }
 
@@ -7653,10 +7668,13 @@ function start() {
   });
   addEventListener("hashchange", route);
   // Back online: the saves that waited in the copies go to GitHub.
+  for (const [type, on] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false], ["dragend", false]]) {
+    addEventListener(type, () => { pressing = on; }, true);
+  }
   addEventListener("online", () => { readFailedSetups(); uploadWaiting(); });
   addEventListener("pagehide", flushDraft);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else { checkForNewer(); uploadWaiting(); } });
-  setInterval(() => { checkForNewer(); readFailedSetups(); uploadWaiting(); }, CHECK_EVERY);
+  setInterval(() => { checkForNewer(); if (!document.hidden) readFailedSetups(); uploadWaiting(); }, CHECK_EVERY);
   addEventListener("beforeunload", (e) => { if (app.file?.dirty || app.file?.imageUpload || hasCaptureDraft(app.file)) e.preventDefault(); });
   matchMedia("(min-width: 1180px)").addEventListener("change", () => applyMode());
   // Diagrams are drawn in the scheme's colours, so a scheme change redraws them.
