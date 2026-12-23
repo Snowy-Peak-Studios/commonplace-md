@@ -411,4 +411,30 @@ try {
   assert.equal(await diskText(f.page), f.docs["Note.md"]);
   assert.deepEqual(f.errors, []); await f.context.close();
   console.log("PASS a combined note kept as a draft still reaches the folder when it's saved later");
+
+  // Saved offline, then edited and saved again online before the first save went up: both edits stay, also after a reload.
+  for (const [reopened, elsewhere] of [[false, false], [true, false], [false, true], [true, true]]) {
+    const name = `${reopened ? "app reopened offline" : "same session"}, ${elsewhere ? "changed on GitHub meanwhile" : "GitHub unchanged"}`;
+    f = await fixture(); f.setOffline(true);
+    const edited = second(initial), last = edited.replace("First line", "My first line");
+    await f.edit(edited); await f.page.click("#save-btn");
+    await f.page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("Saved on this device"));
+    if (reopened) {
+      await f.page.reload({ waitUntil: "networkidle0" });
+      await f.page.waitForFunction(() => document.querySelector(".doc")?.textContent.includes("not on GitHub yet"));
+    }
+    assert.equal(f.writes.length, 0, name);
+    await f.edit(last);
+    if (elsewhere) f.setRemote(theirs);
+    f.setOffline(false); await f.page.click("#save-btn"); await saved(f.page);
+    const all = elsewhere ? last.replace("Last line", "Their last line") : last;
+    assert.equal(f.docs["Note.md"], all, name); assert.equal(await editorText(f.page), all, name);
+    await f.page.reload({ waitUntil: "networkidle0" });
+    await f.page.waitForSelector("#mode"); await f.page.evaluate(() => document.querySelectorAll("#mode button")[1].click());
+    await f.page.waitForSelector(".cm-content[contenteditable=true]");
+    assert.equal(await editorText(f.page), all, name + ", after a reload"); assert.equal(f.docs["Note.md"], all, name + ", after a reload");
+    assert.equal(await f.page.evaluate(() => document.body.textContent.includes("Not on GitHub")), false, name);
+    assert.equal(await f.page.$("dialog[open]"), null, name); assert.deepEqual(f.errors, []); await f.context.close();
+  }
+  console.log("PASS a note saved offline and then again online keeps both edits, also after the app was reopened or GitHub changed");
 } finally { await browser.close(); }
