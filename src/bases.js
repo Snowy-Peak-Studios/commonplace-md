@@ -53,15 +53,15 @@ export function noteProps(text) {
 /**
  * `typed` (what the person wrote while a save was running) with the properties that save added to `before`. A property
  * they changed themselves meanwhile stays theirs, and front matter that can't be read right now is left alone.
+ * `assignee` is that field's property name in this project.
  */
-export function carryProps(before, saved, typed) {
+export function carryProps(before, saved, typed, assignee = "assignee") {
   const was = noteProps(before), mine = noteProps(typed);
   if (!Object.keys(mine).length) return typed;
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const added = Object.entries(noteProps(saved)).filter(([k, v]) => !same(v, was[k]));
-  const free = added.filter(([k]) => same(mine[k], was[k]));
+  const free = Object.entries(noteProps(saved)).filter(([k, v]) => !same(v, was[k]) && same(mine[k], was[k]));
   // An assignment's ID belongs to the assignee it was saved with.
-  return withProps(typed, free.length === added.length ? free : free.filter(([k]) => k !== ASSIGNMENT_ID));
+  return withProps(typed, same(mine[assignee], was[assignee]) ? free : free.filter(([k]) => k !== ASSIGNMENT_ID));
 }
 
 const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;

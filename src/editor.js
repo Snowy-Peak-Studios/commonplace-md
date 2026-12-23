@@ -446,7 +446,7 @@ export function setEditorText(view, text, { undo = true } = {}) {
   while (end < most - start && old[old.length - 1 - end] === text[text.length - 1 - end]) end++;
   view.dispatch({ changes: { from: start, to: old.length - end, insert: text.slice(start, text.length - end) }, filter: false,
     // CodeMirror's Transaction class, which the vendored file doesn't export by name.
-    annotations: undo ? [] : view.state.update({}).constructor.addToHistory.of(false) });
+    annotations: undo ? [] : view.state.update({}).constructor.addToHistory?.of(false) ?? [] });
 }
 
 /** Their version on the left (read-only), mine on the right (editable). */

@@ -5217,7 +5217,7 @@ async function save() {
     // Saving can add the current sprint and the assignee: the editor gets them too, or the next save would drop them.
     const changed = merged || text !== toLf(before);
     let next = f.text === before ? text : f.text;
-    if (changed && !merged && f.text !== before) next = carryProps(before, text, f.text);
+    if (changed && !merged && f.text !== before) next = carryProps(before, text, f.text, fieldProp(taskSetupOf(f.repo), "assignee"));
     else if (merged && f.text !== before) {
       const carried = mergeNotes(before, f.text, text, { frontMatter: f.kind === "md" });
       if (carried.conflicts || carried.limited) {

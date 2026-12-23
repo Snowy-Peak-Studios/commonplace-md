@@ -261,6 +261,11 @@ test("what a save added joins the text typed meanwhile", () => {
   // The person's own change to a field wins, and the assignment's ID doesn't join another assignee.
   const own = carryProps(before, saved, before.replace("\n---\n#", "\nassignee: Bo\n---\n#"));
   assert.deepEqual(noteProps(own), { status: "In Progress", part_of: "[[Search & filters]]", sprint: "[[Sprint 2]]", assignee: "Bo" });
+  // Another field of their own leaves the assignee and its ID together, also under the project's own name for it.
+  const later = carryProps(before, saved, before.replace("Sprint 1", "Sprint 3"));
+  assert.equal(later, saved.replace("Sprint 2", "Sprint 3"));
+  const who = (name) => saved.replace("assignee: Ann", `owner: ${name}`);
+  assert.equal(noteProps(carryProps(before, who("Ann"), before.replace("\n---\n#", "\nowner: Bo\n---\n#"), "owner")).assignment_id, undefined);
   // Front matter that is half typed, or gone, stays as it is.
   for (const typed of [before.replace("status: In Progress", "status: [In"), "# A\nOne"]) assert.equal(carryProps(before, saved, typed), typed);
 });
