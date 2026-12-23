@@ -25,7 +25,8 @@ export function overviewSourceLabels(sources, repos) {
 export function mountOverview(el, optionsText, api) {
   const { h, fill, icon } = api;
   let options;
-  try { options = overviewOptions(optionsText); } catch (e) { fill(el, h("p", { class: "note error" }, e.message)); return; }
+  const arrow = el.querySelector(":scope > .fold"); // the block's own, made while this module loaded
+  try { options = overviewOptions(optionsText); } catch (e) { fill(el, arrow, h("p", { class: "note error" }, e.message)); return; }
   let generation = 0;
   const entries = options.sources.map((source) => ({ source, state: "loading", rows: [], snapshot: null, files: new Map(), repo: null }));
   const current = (g) => generation === g && api.current();
@@ -38,7 +39,6 @@ export function mountOverview(el, optionsText, api) {
   const box = h("section", { class: "attention inbox-overview", "aria-label": `Inbox overview: ${options.context}` },
     h("div", { class: "suggest-head" }, icon("inbox"), h("strong", {}, options.context), button),
     h("p", { class: "muted" }, "Read-only · open an item to act in its source vault"), summary, sourceDetails, list);
-  const arrow = el.querySelector(":scope > .fold"); // the block's own, made while this module loaded
   fill(el, arrow, box);
   const sourceLabel = (entry) => entry.repo?.label || (entry.source.kind === "github" ? `${entry.source.owner}/${entry.source.repo}` : entry.source.vault);
   const origin = (entry) => entry.source.kind === "github" ? `${entry.source.owner}/${entry.source.repo} · ${entry.source.branch} · ${entry.source.folder || "/"}` : "Only on this device";

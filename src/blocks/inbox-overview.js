@@ -41,7 +41,7 @@ function fillInboxOverview(root, f, context) {
     loadOverviewModule().then((mod) => {
       if (!current()) return;
       mod.mountOverview(el, options, { h, fill, icon, current, repos: () => app.repos, href: hrefFor, reviewSummary,
-        folds: (list) => fillFolds(list, f.repo, f.path, "overview:"),
+        folds: (list) => context.drawPart(() => fillFolds(list, f.repo, f.path, "overview:")),
         read: readOverviewSource,
         prune: (keys) => {
           const kept = store.get("inboxOverviewSourceSettings", {});
@@ -51,7 +51,7 @@ function fillInboxOverview(root, f, context) {
         },
         forget: (key) => { const kept = store.get("inboxOverviewSourceSettings", {}); if (kept && typeof kept === "object") { delete kept[key]; store.set("inboxOverviewSourceSettings", kept); } },
       });
-    }).catch(() => { if (current()) fill(el, h("p", { class: "note error" }, "Couldn't load the inbox overview. Reload and try again.")); });
+    }).catch(() => { if (current()) fill(el, el.querySelector(":scope > .fold"), h("p", { class: "note error" }, "Couldn't load the inbox overview. Reload and try again.")); });
   });
 }
 

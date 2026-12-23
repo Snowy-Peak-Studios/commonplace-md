@@ -4285,9 +4285,9 @@ function emptyBlock(block) {
  * it asks for their arrows each time, with a `scope` that keeps its folds apart; the page's own pass leaves them alone.
  */
 function fillFolds(root, repo, fromPath, scope = "") {
-  let folds = foldsOf(repo, fromPath);
-  // Read again at each change: the page and the overview share one saved list.
-  const change = (edit) => { folds = foldsOf(repo, fromPath); edit(folds); saveFolds(repo, fromPath, folds); };
+  const folds = foldsOf(repo, fromPath);
+  // The page and the overview share one saved list, so a change goes into what is saved now, not over it.
+  const change = (edit) => { const saved = foldsOf(repo, fromPath); edit(folds); edit(saved); saveFolds(repo, fromPath, saved); };
   const mine = (el) => scope || !el.closest(".inbox-overview");
   const headings = [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(mine);
   const headingCounts = new Map();
@@ -4316,7 +4316,8 @@ function fillFolds(root, repo, fromPath, scope = "") {
   }
   const blockCounts = new Map();
   const blockRows = blocks.map((block) => {
-    const type = [...block.classList].sort().join(".") || block.tagName.toLowerCase();
+    // A kept block still has the classes its fold gave it.
+    const type = [...block.classList].filter((c) => !["has-fold", "fold-block", "folded"].includes(c)).sort().join(".") || block.tagName.toLowerCase();
     const occurrence = blockCounts.get(type) || 0;
     blockCounts.set(type, occurrence + 1);
     return { block, key: `block:${type}:${occurrence}` };
@@ -4335,7 +4336,7 @@ function fillFolds(root, repo, fromPath, scope = "") {
     button.showFoldState = show;
     button.addEventListener("click", (event) => {
       event.preventDefault();
-      const folded = button.getAttribute("aria-expanded") === "true";
+      const folded = !folds.has(key);
       change((x) => (folded ? x.add(key) : x.delete(key)));
       show(folded);
       refreshHidden();
@@ -4351,13 +4352,13 @@ function fillFolds(root, repo, fromPath, scope = "") {
     if (quiet.has(row.block)) continue;
     if (row.block.tagName === "DETAILS" && !folds.has(row.key) && !folds.has(`open:${row.key}`) && !row.block.open) folds.add(row.key);
     const callout = row.block.matches(".callout");
+    // The overview's box is kept when the page is drawn again, with the arrow it had.
+    for (const old of row.block.querySelectorAll(":scope > .fold")) if (foldButtons.has(old)) old.remove();
     // A folded callout keeps its title, so what it hides is what's in its body.
     const count = [...((callout && row.block.querySelector(":scope > .callout-body")) || row.block).children].length;
     // A callout with a title alone has nothing to fold.
     if (callout && !count) continue;
     row.block.classList.add("has-fold", "fold-block");
-    // The overview's box is kept when the page is drawn again, with the arrow it had.
-    for (const old of row.block.querySelectorAll(":scope > .fold")) if (foldButtons.has(old)) old.remove();
     const button = buttonFor(row.key, callout ? "callout" : "block", count, (folded) => {
       row.block.classList.toggle("folded", folded);
       if (row.block.tagName === "DETAILS") row.block.open = !folded;
@@ -4380,7 +4381,7 @@ function fillFolds(root, repo, fromPath, scope = "") {
   }
   for (const li of [...root.querySelectorAll("li")].filter(mine)) {
     if (![...li.children].some((c) => c.tagName === "UL" || c.tagName === "OL") || li.querySelector(":scope > .fold, :scope > p > .fold")) continue;
-    const key = listItemKey(li, fromPath);
+    const key = scope + listItemKey(li, fromPath);
     const button = h("button", { type: "button", class: "fold" }, icon("chevron"));
     foldButtons.add(button);
     const show = (folded) => {
