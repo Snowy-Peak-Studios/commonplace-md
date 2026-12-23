@@ -149,6 +149,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node new-note.mjs <screenshots-folder>` uses fictional vaults in the browser and refuses external requests. A new note, task or subtask must open with the cursor under its title, so typing works at once and stays apart from a note template's own text. It must not take the focus when another note opens, when the person types in another box meanwhile, or after **Stay** on a changed note. Making the note of an open "No such file" page must show it. Keyboard and touch, desktop and phone, light and dark. `BASE` defaults to port 8842.
 
+## Links to headings
+
+`node heading-links.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. A note's own list of contents (`[Goals](#goals)`) must scroll to each heading and keep the note open: also a heading with punctuation or an emoji, a repeated one, one in a folded section or a task's section, a second press, and with unsaved text. A heading that isn't there says so. A link to another page's heading opens it there. Keyboard and touch, desktop and phone, light and dark. `BASE` defaults to port 8843.
+
 ## Drafts
 
 `node drafts.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. A draft must stay after only looking at the note, reloading, or writing and saving something new, until **Restore them** or **Discard**. Restoring over new text keeps that text as a draft. The same note open in two tabs must not lose or bring back the other's draft, and saving a draft from before a change to the file must show both versions. When the browser's storage is full, the note must say so and **Keep as a draft** must not leave it. Keyboard and touch, desktop and phone, light and dark.

@@ -1140,7 +1140,7 @@ async function openFile(repo, tree, path, heading, nav) {
   renderShortcuts();
   renderFile();
   checkDraft();
-  if (heading) scrollToHeading(heading);
+  if (heading) scrollToHeading(heading, "instant"); // the page may be drawn again soon, which would stop a smooth scroll
 }
 
 /** Opens a file that was just made: a note in Edit mode, ready to type in (route then calls startWriting). */
@@ -3992,14 +3992,17 @@ function decorate(root, repo, fromPath) {
 
 /**
  * Plain Markdown links to other files in the repo, `[Add a vault](Add%20a%20vault.md)`, open that file in the
- * app, as they do on GitHub. A link to a file the repo doesn't have is left as it is.
+ * app, as they do on GitHub, and `[Goals](#goals)` goes to that heading of the same file. A link to a file the repo
+ * doesn't have is left as it is.
  */
 function fillLinks(root, repo, fromPath) {
   const tree = app.trees.get(repo.id);
   if (!tree) return;
   for (const a of root.querySelectorAll("a[href]:not(.wikilink)")) {
     const link = relativeLink(a.getAttribute("href"), fromPath);
-    if (link && tree.files.has(link.path)) a.setAttribute("href", hrefFor(repo, link.path, link.heading));
+    if (!link || !tree.files.has(link.path)) continue;
+    a.setAttribute("href", hrefFor(repo, link.path, link.heading));
+    if (link.path === fromPath) Object.assign(a.dataset, { path: fromPath, heading: link.heading ?? "" });
   }
 }
 
@@ -4857,19 +4860,48 @@ function onPreviewClick(e) {
     if (box.closest(".embed-page")) return e.preventDefault();
     return toggleTask(box);
   }
-  const a = e.target.closest("a.wikilink");
+  const a = e.target.closest("a.wikilink, a[data-path]");
   if (!a) return;
+  if (!a.matches(".wikilink")) { // a Markdown link to a heading of the page it's on; in an embedded page, it opens that page
+    if (a.dataset.path !== app.file.path || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    const { heading } = a.dataset;
+    if (heading && scrollToHeading(heading)) return;
+    if (heading && norm(heading) !== "top") return toast(`This page has no heading “${heading}”.`, "error");
+    return $("#main").scrollTo({ top: 0, behavior: "smooth" });
+  }
   e.preventDefault();
   if (!a.dataset.path) return toast(`No page is called “${a.dataset.target}”.`, "error");
   if (a.dataset.path === app.file.path) return scrollToHeading(a.dataset.heading);
   location.hash = a.getAttribute("href");
 }
 
-function scrollToHeading(heading) {
-  if (!heading || !app.file?.dom) return;
-  const want = norm(heading);
-  const el = [...app.file.dom.preview.querySelectorAll(":scope > [data-heading], .note-body > [data-heading]")].find((x) => norm(x.dataset.heading) === want);
-  el?.scrollIntoView({ block: "start", behavior: "smooth" });
+/** Shows a heading of the open note: by its text, else by the address GitHub gives it (`whats-new` for “What's new?”). */
+function scrollToHeading(heading, behavior = "smooth") {
+  if (!heading || !app.file?.dom) return false;
+  const want = norm(heading), seen = new Map();
+  const address = (text, ids) => helpSlug(text, ids).replace(/^-+|-+$/g, "");
+  const all = [...app.file.dom.preview.querySelectorAll(":is(h1, h2, h3, h4, h5, h6, .note-section)[data-heading]")].filter((x) => !x.closest(".embed-page"));
+  const slugs = all.map((x) => address(x.dataset.heading, seen));
+  const el = (want && (all.find((x) => x.matches(".preview > *, .note-body > *") && norm(x.dataset.heading) === want)
+    ?? all.find((x) => norm(x.dataset.heading) === want))) || all[slugs.indexOf(address(heading))];
+  if (!el) return false;
+  unfoldTo(el);
+  el.scrollIntoView({ block: "start", behavior });
+  return true;
+}
+
+/** Opens the folded sections that hide a heading: each heading above it of a higher level, also around the block it's in. */
+function unfoldTo(el) {
+  for (let x = el; x && !x.matches(".preview, .note-body"); x = x.parentElement) {
+    let level = /^H[1-6]$/.test(x.tagName) ? Number(x.tagName[1]) : 7;
+    for (let above = x.previousElementSibling; above; above = above.previousElementSibling) {
+      const n = /^H[1-6]$/.test(above.tagName) ? Number(above.tagName[1]) : 7;
+      if (n >= level) continue;
+      level = n;
+      if (above.classList.contains("folded")) above.querySelector(":scope > .fold")?.click();
+    }
+  }
 }
 
 /** Ticking a checkbox in the preview changes its line; Save commits it. */
