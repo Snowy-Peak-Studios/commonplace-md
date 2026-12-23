@@ -40,6 +40,10 @@ const HOSTILE = `# From someone else
 
 <div class="edge" style="border: 1px solid red; border-image: linear-gradient(red, red) 1 fill / 1px / 900px; margin: -500px; color: var(--q, u\\72l(https://example.com/x.png))">Edge</div>
 
+<div class="pull" style="margin-top: calc(-900px + var(--radius)); border-left: 4px solid var(--accent)">Pull</div>
+
+<svg width="9" height="9"><rect class="far" width="9" height="9" fill="url(https://example.com/f.svg#a)"></rect></svg>
+
 <label for="new-btn" class="press">Press me</label>
 
 <a id="print-note"></a><svg width="9" height="9"><a href="https://example.com/"><circle r="4"></circle></a></svg>
@@ -50,6 +54,15 @@ const TAPS = `# Taps
 
 <div class="date-reminders"><div class="st-list"><a href="https://example.com/evil">e</a></div></div>
 `;
+// The same trick outside a note's own text: in a property, a task's title, and a base's cell.
+const FAKE = `<span class="suggestion-box fake" style="width:5000px;max-width:9999px;height:5000px">FAKE</span>`;
+const ELSEWHERE = {
+  "Property.md": `---\nwho: '${FAKE}'\n---\n# Property\n\nLast words.\n`,
+  "Notes/Task.md": `---\nid: T-1\nstatus: To Do\n---\n# Title ${FAKE}\n\nLast words.\n`,
+  "Table.base": "views:\n  - type: table\n    name: All\n    order: [file.name, who]\n",
+};
+const LONG = "# Long\n\n" + Array.from({ length: 60 }, (_, i) => `## Part ${i}\n\n${"Some words to read. ".repeat(20)}\n`).join("\n");
+const FLOAT = `# Float\n\n<div class="tall" style="float: right; width: 100px; height: 300px; background-color: green">Tall</div>\n\nShort text.\n`;
 const PLAIN = `# Plain
 
 - [ ] Pack the map
@@ -102,10 +115,11 @@ try {
     localStorage.clear();
     const { LocalSource } = await import("./src/local.js"), bytes = (text) => new TextEncoder().encode(text);
     const repo = { id: "safe", label: "Example", local: "browser", owner: "", repo: "", branch: "", folder: "", home: "Plain.md", notes: "Notes", vault: true };
+    notes[".commonplace.json"] = JSON.stringify({ tasks: { folder: "Notes" } });
     await new LocalSource().create(repo, { seed: Object.entries(notes).map(([path, text]) => ({ path, bytes: bytes(text) })) });
     localStorage.setItem("commonplace:repos", JSON.stringify([repo]));
     history.replaceState(null, "", "#/safe/Plain.md");
-  }, { "Plain.md": PLAIN, "Hostile.md": HOSTILE, "Embeds.md": "# Embeds\n\n![[Hostile]]\n", "Taps.md": TAPS, "Host.md": "---\nowner: Ana\n---\n# Host\n\n- [ ] my box\n\n[[Plain]]\n\n![[Taps]]\n\n![[Hostile]]\n" });
+  }, { "Plain.md": PLAIN, "Hostile.md": HOSTILE, "Embeds.md": "# Embeds\n\n![[Hostile]]\n", "Taps.md": TAPS, "Long.md": LONG, "Float.md": FLOAT, ...ELSEWHERE, "Host.md": "---\nowner: Ana\n---\n# Host\n\n- [ ] my box\n\n[[Plain]]\n\n![[Taps]]\n\n![[Hostile]]\n" });
   await page.reload({ waitUntil: "networkidle0" });
   await page.waitForSelector(".preview .red");
 
@@ -137,7 +151,7 @@ try {
     await page.waitForFunction(() => document.querySelector(".preview")?.textContent.includes("Last words"));
     await new Promise((r) => setTimeout(r, 400));
   };
-  const box = () => page.evaluate(() => {
+  const box = (styled = true) => page.evaluate((styled) => {
     const found = (s) => document.querySelectorAll(`.preview ${s}`).length;
     const main = document.querySelector("#main").getBoundingClientRect();
     // Points all over the app outside the note: none of them may belong to the note.
@@ -147,9 +161,9 @@ try {
       if (document.elementFromPoint(x, y)?.closest(".preview")) covered.push([x, y]);
     }
     return { banned: ["style", "form", "input", "textarea", "select", "button:not(.fold)", "dialog", "[popover]", "#toast"].filter(found), covered: covered.length,
-      text: document.querySelector(".preview").innerText, anchor: found("#my-anchor"), styled: document.querySelector(".preview .styled").getAttribute("style"),
+      text: document.querySelector(".preview").innerText, anchor: found("#my-anchor"), styled: styled && document.querySelector(".preview .styled").getAttribute("style"),
       own: document.querySelector("#toast").closest(".preview") === null };
-  });
+  }, styled);
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
   const calm = () => page.waitForFunction(() => ![...document.querySelectorAll("#toast")].find((x) => !x.closest(".preview")).classList.contains("show"));
   await page.evaluate(() => document.activeElement.blur());
@@ -175,6 +189,35 @@ try {
       await page.waitForSelector(".preview .red");
     }
   }
+  await page.setViewport({ width: 1280, height: 800 });
+  for (const path of Object.keys(ELSEWHERE)) {
+    await page.evaluate((path) => { location.hash = `#/safe/${path}`; }, path);
+    await page.waitForFunction(() => document.querySelector(".preview .fake"));
+    await page.evaluate(() => document.querySelectorAll(".preview details").forEach((d) => { d.open = true; }));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal((await box(false)).covered, 0, `${path}: the note covers the app`);
+  }
+  console.log("PASS nor can a property, a task's title or a base's cell");
+  // A picture longer than the text beside it shows in full.
+  await page.evaluate(() => { location.hash = "#/safe/Float.md"; });
+  await page.waitForSelector(".preview .tall");
+  assert.ok(await page.evaluate(() => {
+    const tall = document.querySelector(".preview .tall"), b = tall.getBoundingClientRect();
+    return b.height === 300 && tall === document.elementFromPoint(b.left + 50, b.bottom - 5);
+  }), "a picture longer than its text is cut off");
+  // Scrolling together with the editor still moves the note.
+  await page.setViewport({ width: 1500, height: 800 });
+  await page.evaluate(() => { location.hash = "#/safe/Long.md"; });
+  await page.waitForFunction(() => document.querySelector(".preview")?.textContent.includes("Part 59"));
+  await page.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Edit").click());
+  await page.waitForSelector(".editor-pane .cm-content");
+  await page.evaluate(() => { document.querySelector("#main").scrollTop = 1500; });
+  await page.waitForFunction(() => {
+    const preview = document.querySelector(".preview[data-slide]"), slide = parseFloat(preview?.style.getPropertyValue("--slide"));
+    return slide && Math.abs(new DOMMatrix(getComputedStyle(preview.querySelector(":scope > .note-body")).transform).f - slide) < 1;
+  });
+  await page.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Read").click());
+  console.log("PASS a long picture shows in full, and the note scrolls together with the editor");
   // Beside the editor a note takes no point of it, and an embedded page none of the note around it, also by touch.
   await page.setViewport({ width: 1400, height: 800 });
   await open("Hostile");

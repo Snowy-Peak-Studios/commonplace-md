@@ -9,11 +9,12 @@
   padding-top: 14px;
 }
 /* A note's own HTML can use any class, also the app's that stand over the page. The transform moves nothing: it keeps
-   them inside their note, and an embedded page inside its box. Cut off at the top, so a note doesn't cover its task's
-   fields; beside the editor also at the side. Anything wide can still be reached by scrolling. */
+   them inside the page, inside the note's own text, and an embedded page inside its box. (Scrolling together with the
+   editor has a transform of its own, in document.css.) The text is cut off at the top only, so it doesn't cover its
+   task's fields, and beside the editor at the side. Anything wide or long can still be reached by scrolling. */
 @media screen {
-  .preview > .note-body, .embed-body { transform: translate(0); }
-  .preview > .note-body { overflow-y: clip; }
+  .preview, .preview:not([data-slide]) > .note-body, .embed-body { transform: translate(0); }
+  .preview > .note-body { clip-path: inset(0 -100000px -100000px); }
   .embed-body { overflow: auto; }
   .doc.editing .preview { overflow-x: clip; }
 }

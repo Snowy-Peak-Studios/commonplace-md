@@ -196,17 +196,19 @@ const NOTE_STYLES = new RegExp("^(color|background-color|opacity|text-(align|tra
   + "|letter-spacing|font-.*|list-style-(type|position)|(min-|max-)?(width|height)|float|clear|display|flex-.*|(row-|column-)?gap|column-(count|width)"
   + "|(align|justify)-.*|grid-template-columns|break-(before|after|inside)|(border|padding)-(?!image).*|margin-.*|fill.*|stroke.*|stop-.*)$");
 /** Values that fetch something, hide what they are, or pull a box out over its neighbours; url(#id) is a drawing's own. */
-const badStyle = (name, value) => /url\((?!["']?#)|image|gradient|\\|var\((?!\s*--[\w-]+\s*\))/i.test(value) || (name.startsWith("margin") && value.includes("-") && !value.includes("var("));
+const badStyle = (name, value) => /url\((?!["']?#)|image|gradient|attr\(|\\|var\((?!\s*--[\w-]+\s*\))/i.test(value)
+  || (name.startsWith("margin") && !/^((auto|[\d.]+[a-z%]*|var\(--[\w-]+\))\s*)+$/i.test(value));
 const styleReader = document.createElement("i").style; // on no page, so nothing it reads is applied or fetched
 /** The inline styles a note may have, out of the ones it gives. */
 function noteStyle(text) {
   styleReader.cssText = text;
   const kept = new Map();
-  for (let name of styleReader) {
-    let value = styleReader.getPropertyValue(name);
-    if (!NOTE_STYLES.test(name)) continue;
-    // `border: 1px solid var(--line)` has its value in the short name only.
-    if (!value) value = styleReader.getPropertyValue(name = name.split("-")[0]);
+  for (const long of styleReader) {
+    if (!NOTE_STYLES.test(long)) continue;
+    // `border-left: 1px solid var(--line)` has its value in a short name only.
+    const [a, b] = long.split("-");
+    const name = [long, `${a}-${b}`, `${a}-radius`, a].find((x) => styleReader.getPropertyValue(x));
+    const value = name && styleReader.getPropertyValue(name);
     if (value && !badStyle(name, value)) kept.set(name, value);
   }
   return [...kept].map(([name, value]) => `${name}: ${value};`).join(" ");
@@ -223,7 +225,7 @@ DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
   } else if (data.attrName === "id") {
     const own = document.getElementById(data.attrValue);
     if (APP_IDS.test(data.attrValue) || (own && !own.closest(".preview"))) data.keepAttr = false;
-  }
+  } else if (/^(fill|stroke|filter|mask|clip-path|marker.*)$/.test(data.attrName) && badStyle(data.attrName, data.attrValue)) data.keepAttr = false;
 });
 const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
 const dirName = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
