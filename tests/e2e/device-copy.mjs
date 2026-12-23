@@ -148,6 +148,7 @@ try {
     await later.evaluate(() => { location.hash = "#/"; });
     await later.evaluate(() => { location.hash = "#/settings"; });
     const button = await later.waitForFunction((text) => {
+      if (location.hash !== "#/settings") location.hash = "#/settings"; // the way to Home can finish later than ours
       const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim() === text);
       for (let up = b?.parentElement; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true;
       return b;

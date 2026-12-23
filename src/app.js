@@ -4923,7 +4923,8 @@ async function moveTaskSprint(repo, card, edits, control, said) {
   if (!field || prop !== field.prop) { toast("Sprints are off in this repo's Task fields.", "error"); return false; }
   const saved = await changeTask(repo, card.path, prop, value, control, { fresh: true, said,
     allow: (now) => linkName(String(now[prop] ?? "")) === linkName(String(card.sprintRaw ?? "")) && String(now[status] ?? "").trim() === card.status });
-  if (control.isConnected) redrawNote();
+  // Also when the block was drawn again meanwhile: that still showed the old sprint.
+  if (app.file?.repo === repo) redrawNote();
   return saved;
 }
 

@@ -84,7 +84,7 @@ try{
   assert(Math.max(...layout.widths)-Math.min(...layout.widths)<=1,'the sprint columns are equally wide: '+layout.widths);
   assert(layout.lines>2,'a long title wraps');assert.equal(layout.spill,0,'nothing spills out of a card');
   assert.equal(layout.opacity,'1','a finished card is not faded');assert(!layout.strike.includes('line-through'),'a finished title is not crossed out');
-  assert.deepEqual(await f.page.$$eval('.dp-done',es=>es.map(e=>[e.querySelector('.dp-meta').textContent,getComputedStyle(e.querySelector('.dp-meta'),'::before').content.includes('✓')]).sort()),
+  assert.deepEqual(await f.page.evaluate(()=>[...document.querySelectorAll('.dp-done')].map(e=>[e.querySelector('.dp-meta').textContent,getComputedStyle(e.querySelector('.dp-meta'),'::before').content.includes('✓')]).sort()),
     [['Cancelled',false],['Done',true]],'done work has a check mark, cancelled work has none');
   console.log('PASS long titles wrap in narrow, equal columns and finished cards stay readable');
   for(const scheme of ['light','dark']){
