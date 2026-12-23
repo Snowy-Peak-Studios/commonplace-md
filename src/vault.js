@@ -1035,10 +1035,13 @@ const FINISHED = /^(done|cancell?ed|won'?t do)$/i;
 /** A task put off with Pause or "Not now" (Paused, or the older Waiting): on the paused list, out of the suggestions. */
 const isWaiting = (n) => isPaused(n.props);
 
+/** Free to start: nobody has it, its status isn't one of started, put off, blocked or over, and it's no epic. */
+const isFree = (n) => blank(n.props.assignee) && !NOT_FREE.test(String(n.props.status ?? "").trim()) && !isEpic(n);
+
 export function suggestTasks(notes, { areas = [], count = 3, blocked = null, order = "priority-newest" } = {}) {
   const want = listProp(areas);
   return notes
-    .filter((n) => isTaskPath(n.path) && blank(n.props.assignee) && !NOT_FREE.test(String(n.props.status ?? "").trim()) && !isEpic(n)
+    .filter((n) => isTaskPath(n.path) && isFree(n)
       && !blocked?.has(n.path)
       && (!want.length || want.includes(String(n.props.area ?? "").trim().toLowerCase())))
     .sort(byOrder(order))
@@ -1852,6 +1855,79 @@ export function blockedTasks(notes, { setup = null, resolve }) {
     if (open) out.add(n.path);
   }
   return out;
+}
+
+/**
+ * What can start and what waits, from every task's [{ path, props }], by the vault's own field names:
+ * - `ready`: the tasks free to start, by the same rules as `suggestTasks`, that no open task blocks; each with `unblocks`,
+ *   the open tasks whose Blocked by names it. The most of those first, then by priority and newest.
+ * - `waiting`: the open tasks with an open blocker, each with `waits`, those blockers. By priority and newest.
+ * - `circles`: groups of tasks that block each other, so none of them can start.
+ * Every task is { path, id, status, assignee, priority }, with `missing`: the names in its Blocked by that lead to no task.
+ * They don't block. Null when Blocked by is off in the setup.
+ */
+export function readyTasks(notes, { setup = null, resolve }) {
+  const field = relationFields(setup).find((f) => f.key === "blocked_by");
+  if (!field) return null;
+  const key = Object.fromEntries(["status", "assignee", "type", "priority"].map((k) => [k, fieldProp(setup, k)]));
+  const text = (v) => String((Array.isArray(v) ? v.find((x) => !blank(x)) : v) ?? "").trim();
+  const tasks = new Map(notes.filter((n) => !isDoneStatus(n.props[key.status], setup)).map((n) => [n.path, {
+    path: n.path, waits: [], unblocks: [], missing: [],
+    ...Object.fromEntries(["status", "assignee", "type", "priority"].map((k) => [k, text(n.props[key[k]])])), id: text(n.props.id),
+  }]));
+  const known = new Set(notes.map((n) => n.path));
+  for (const n of notes) {
+    const task = tasks.get(n.path);
+    if (!task) continue;
+    for (const name of linkList(n.props[field.prop])) {
+      const to = resolve(name, n.path);
+      if (!known.has(to)) task.missing.push(name);
+      else if (to !== n.path && tasks.has(to) && !task.waits.includes(tasks.get(to))) {
+        task.waits.push(tasks.get(to));
+        tasks.get(to).unblocks.push(task);
+      }
+    }
+  }
+  const order = byOrder();
+  const sort = (list) => list.map((t) => ({ t, path: t.path, props: t })).sort(order).map((x) => x.t);
+  const all = sort([...tasks.values()]);
+  for (const t of all) for (const list of ["waits", "unblocks"]) t[list] = sort(t[list]);
+  return {
+    // `occupies` knows a setup's own word for In Progress, like Doing.
+    ready: all.filter((t) => !t.waits.length && isFree({ props: t }) && !occupies({ [key.status]: t.status }, setup))
+      .sort((a, b) => b.unblocks.length - a.unblocks.length),
+    waiting: all.filter((t) => t.waits.length),
+    circles: blockCircles(all),
+  };
+}
+
+/** The groups of tasks that wait for each other, each in the order its members are in `tasks`. */
+function blockCircles(tasks) {
+  // Take away what can come free, one after another; what's left is in a circle or waits for one.
+  const open = new Map(tasks.map((t) => [t, t.waits.length]));
+  const free = tasks.filter((t) => !t.waits.length);
+  for (let t; (t = free.pop());) {
+    open.delete(t);
+    for (const next of t.unblocks) {
+      open.set(next, open.get(next) - 1);
+      if (!open.get(next)) free.push(next);
+    }
+  }
+  const reach = (from, way) => {
+    const seen = new Set(), todo = [from];
+    for (let t; (t = todo.pop());) for (const next of t[way]) if (open.has(next) && !seen.has(next)) { seen.add(next); todo.push(next); }
+    return seen;
+  };
+  const circles = [], done = new Set();
+  for (const t of tasks) {
+    if (!open.has(t) || done.has(t)) continue;
+    const before = reach(t, "waits");
+    if (!before.has(t)) continue;
+    const after = reach(t, "unblocks"), circle = tasks.filter((x) => before.has(x) && after.has(x));
+    for (const x of circle) done.add(x);
+    circles.push(circle);
+  }
+  return circles;
 }
 
 /**

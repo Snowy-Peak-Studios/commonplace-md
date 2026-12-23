@@ -66,6 +66,8 @@ const SHELL = [
   "src/blocks/occupied.js",
   "src/blocks/page-lists.css",
   "src/blocks/page-lists.js",
+  "src/blocks/ready-tasks.css",
+  "src/blocks/ready-tasks.js",
   "src/blocks/sprint-chart.css",
   "src/blocks/sprint-chart.js",
   "src/blocks/task-boxes.css",

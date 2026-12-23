@@ -1809,7 +1809,7 @@ function eachBlock(elements, draw, name = blockName) {
 const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
   app, md, mirror, h, fill, eachBlock, drawPart, drawFailed, sanitize, isLocal, shownName, dirName, cleanDir, fullPath, hrefFor, linkEnv, loginFor,
   loadTree, redrawNote, readNotes, readMarker, baseCache, keepBaseCache, chunks, BLOBS_PER_QUERY, IS_SHA,
-  notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes,
+  notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes, taskStates,
   overviewPrefs, loadOverviewModule, fillFolds, reviewSummary, taskBoard, moveTaskSprint, suggestBox, attentionBox,
   baseView, subtasksBox, relationsBox, commitsBox, taskHistoryBox, sprintBox, assetsBox, ratingRow, otherTaskBox, otherSprintBox,
   APP_NAME, toast, canWrite, renderHeader, renderPreview, applyPreviewEdit, fillImages, fillMedia, treeChanged, wroteCommit, save,

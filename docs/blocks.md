@@ -25,6 +25,7 @@ In **Edit**, **Insert** in the editing row beside the formatting controls, lists
 | [board](#board) | Task cards in status columns |
 | [delivery-plan](#delivery-plan) | Tasks on a timeline of sprints, one row per epic or area |
 | [calendar](#calendar) | Notes and tasks on their dates, by day, week or month |
+| [ready-tasks](#ready-tasks) | Tasks that can start now, what each unblocks, and what waits |
 | [date-reminders](#date-reminders) | Open tasks due today or overdue, from their due dates |
 | [ai-work-time](#ai-work-time) | Recorded AI work time grouped as a chart |
 | [base](#base) | Tables with filters, formulas and views |
@@ -359,6 +360,22 @@ group: area-type
 ```
 
 The only supported setting is `group`: `area-type` (default), `area` or `type`. Tasks need the corresponding grouping properties and valid AI time records. The block uses the project's task settings and stays inert in embedded pages.
+
+## ready-tasks
+
+Shows the order the tasks can be done in, from each task's **Blocked by** field:
+
+- **Can start now:** the tasks nobody has taken that wait for no other. Each shows how many open tasks it unblocks, and which ones. The tasks that unblock the most come first, then the highest priority and the newest.
+- **Waiting:** the open tasks that wait, each with the open tasks it waits for, their status and who has them.
+
+```ready-tasks
+```
+
+It has no options. A task can start by the same rules as in [top-tasks](#top-tasks): a finished blocker doesn't count, and claimed or paused tasks and epics aren't offered. Free tasks that still need a decision, or aren't written out yet, are left out, and a line says how many. A task counts as unblocked when it names this one in its Blocked by, even if it waits for others too.
+
+Two or more tasks that block each other can never start, so a warning at the top names them. A Blocked by that leads to no task doesn't block; the row says which name it is.
+
+The block follows the project's Task fields, so renamed properties, another tasks folder and your own statuses work. It needs the Blocked by field, which **Set up task fields** turns on. It only reads, and works offline with the notes this device has. Put it directly in a note, outside embeds.
 
 ## date-reminders
 

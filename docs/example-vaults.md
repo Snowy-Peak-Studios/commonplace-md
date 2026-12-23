@@ -45,6 +45,7 @@ example-vault/
 │   ├── Calendar.md              tasks and sprints on their dates, by day, week or month
 │   ├── Delivery plan.md         what lands in which sprint, one row per epic
 │   ├── Due soon.md              the open tasks that are overdue or due soon
+│   ├── Ready tasks.md           the tasks that can start now, what each unblocks, and what the others wait for
 │   ├── Sprint burndown.md       one sprint's open work, day by day
 │   └── Sprint velocity.md       how much each ended sprint finished
 ├── Set up tasks.md              how to set up your tasks' fields, with a link that opens Task fields
@@ -57,7 +58,7 @@ example-vault/
 ├── Bases/
 │   ├── Tasks.base               a base with four views (By status, By parent, Open, Done), a formula, groups, sorts and filters
 │   └── Sprints.base             the sprints, with a Current sprint view (start <= today() and end >= today())
-├── Tasks/                       seven task notes with id, status, priority, area, assignee, requested_by and optional reviewer properties, and checklists;
+├── Tasks/                       eight task notes with id, status, priority, area, assignee, requested_by and optional reviewer properties, and checklists;
 │                                an epic, Get set up, with three of them under it (part_of); sprints and estimates
 ├── Sprints/
 │   ├── Sprint 1.md              a sprint: start, end and goal; its page lists its tasks by status
