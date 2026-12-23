@@ -6338,10 +6338,10 @@ function renderLocalNote() {
 const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 /**
- * Drops or moves a repo's copy (`leave`, given the paths the person agreed to lose). When saves in it aren't on GitHub
- * yet, it names them and asks first; `folder` is where the copy is now, "" for the browser. Resolves to whether it's done.
+ * Drops or moves a repo's copy (`leave`, given the saves the person agreed to lose). When saves in it aren't on GitHub
+ * yet, it names them and asks first. Resolves to whether it's done.
  */
-async function leaveCopy(r, { title, ok, folder = "" }, leave) {
+async function leaveCopy(r, title, leave) {
   const SHOWN = 6;
   for (let agreed = []; ;) {
     try {
@@ -6349,20 +6349,20 @@ async function leaveCopy(r, { title, ok, folder = "" }, leave) {
       return true;
     } catch (e) {
       if (!(e instanceof UnsentError)) { toast(e.message, "error"); return false; }
-      const n = e.paths.length, one = n === 1;
+      const n = e.saves.length, one = n === 1;
       const sure = await modal({
         title,
-        text: `${one ? "1 note is" : `${n} notes are`} saved only on this device, not on GitHub yet. ` + (folder
-          ? `${one ? "Its file stays" : "Their files stay"} in ${folder}, but the app will no longer upload ${one ? "it" : "them"}.`
+        text: `${one ? "1 note has a save that isn't" : `${n} notes have saves that aren't`} on GitHub yet. ` + (e.folder
+          ? `${one ? "Its file stays" : "Their files stay"} in ${e.folder}, but the app will no longer upload ${one ? "it" : "them"}.`
           : `If you go on, ${one ? "that save is" : "those saves are"} deleted and can't be brought back.`),
         body: [
-          h("ul", {}, e.paths.slice(0, SHOWN).map((p) => h("li", {}, shownName(inRepo(r, p)))), n > SHOWN ? h("li", {}, `and ${n - SHOWN} more`) : null),
-          h("p", {}, `To keep ${one ? "it" : "them"}, press Cancel and upload first: Settings › This device lists what waits.`),
+          h("ul", {}, e.saves.slice(0, SHOWN).map((s) => h("li", {}, shownName(inRepo(r, s.path)))), n > SHOWN ? h("li", {}, `and ${n - SHOWN} more`) : null),
+          h("p", {}, `To upload ${one ? "it" : "them"} first, press Cancel and open the vault${mirror.info(r).needsAllow ? ", press Allow the folder" : ""}. Settings › This device then lists what waits.`),
         ],
-        buttons: [{ label: "Cancel", value: false }, { label: ok, kind: "danger", value: true }],
+        buttons: [{ label: "Cancel", value: false }, { label: e.folder ? "Go on without uploading" : `Go on and lose ${one ? "it" : "them"}`, kind: "danger", value: true }],
       });
       if (!sure) return false;
-      agreed = e.paths;
+      agreed = e.saves;
     }
   }
 }
@@ -6382,10 +6382,9 @@ function copyField(r) {
     if (app.repo?.id === r.id && !readingVault()) app.repo = null;
     refreshSettings();
   };
-  const toFolder = async (folder = "") => {
+  const toFolder = async () => {
     const handle = await pickCopyFolder(r);
-    if (!handle || !(await leaveCopy(r, { title: `Move the copy to ${handle.name}?`, ok: folder ? "Move it anyway" : "Move it and lose them", folder },
-      (agreed) => mirror.useFolder(r, handle, agreed)))) return;
+    if (!handle || !(await leaveCopy(r, `Move the copy to ${handle.name}?`, (agreed) => mirror.useFolder(r, handle, agreed)))) return;
     toast(`The copy is kept in ${handle.name} now.`, "ok");
     changed();
   };
@@ -6396,9 +6395,9 @@ function copyField(r) {
         clone ? h("span", {}, " It's a git clone: pull with ", h("code", {}, "git pull --rebase --autostash"),
           ", since the app's commits reach it as changed files until it pulls (a plain git pull can stop).") : null);
       fill(actions,
-        canPickFolder() ? h("button", { class: "btn small", type: "button", onclick: () => toFolder(folder) }, icon("folder"), "Pick another folder") : null,
+        canPickFolder() ? h("button", { class: "btn small", type: "button", onclick: toFolder }, icon("folder"), "Pick another folder") : null,
         h("button", { class: "btn small", type: "button", onclick: async () => {
-          if (!(await leaveCopy(r, { title: "Keep the copy in this browser?", ok: "Move it anyway", folder }, (agreed) => mirror.useBrowser(r, agreed)))) return;
+          if (!(await leaveCopy(r, "Keep the copy in this browser?", (agreed) => mirror.useBrowser(r, agreed)))) return;
           toast(`The copy is kept in this browser now. ${folder} and its files stay on the disk.`, "ok", 6000);
           changed();
         } }, icon("device"), "Keep it in this browser instead"));
@@ -6406,7 +6405,7 @@ function copyField(r) {
       fill(text, "Kept in this browser, so the vault opens with no connection. ",
         canPickFolder() ? "It can be a folder on the disk instead, like the repo's clone: other tools and agents then read the same files, and each commit updates them."
           : isBrave() ? noFolderText("it stays in this browser. Once it's on, it can be a folder on the disk instead, like the repo's clone.") : null);
-      fill(actions, canPickFolder() ? h("button", { class: "btn small", type: "button", onclick: () => toFolder() }, icon("folder"), "Keep it in a folder") : null);
+      fill(actions, canPickFolder() ? h("button", { class: "btn small", type: "button", onclick: toFolder }, icon("folder"), "Keep it in a folder") : null);
     }
   })();
   return h("div", { class: "field full copy-field" }, h("span", {}, "Copy on this device"), text, actions);
@@ -7011,7 +7010,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       fill(li, icon("device"), h("span", {}, h("b", {}, r.label), folder ? ` · in the folder ${folder}`
         : size?.files ? ` · in this browser, ${size.files} files, ${formatSize(size.bytes)}` : " · in this browser, nothing kept yet"),
       !folder && size?.files ? h("button", { class: "btn small", type: "button", title: "It's downloaded again the next time the vault opens", onclick: async () => {
-        if (!(await leaveCopy(r, { title: `Drop the copy of ${r.label}?`, ok: "Drop it and lose them" }, (agreed) => mirror.drop(r, agreed)))) return;
+        if (!(await leaveCopy(r, `Drop the copy of ${r.label}?`, (agreed) => mirror.drop(r, agreed)))) return;
         forgetTrees([r.id]);
         toast(`${r.label}'s copy is dropped from this browser.`, "ok");
         refreshSettings();

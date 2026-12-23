@@ -1190,28 +1190,76 @@ test("a new file in an offline batch doesn't replace one that's there", async ()
   assert.equal(textOf(mem), "home\n");
 });
 
+/** Two sessions (tabs) of one browser copy share its files and its kept record. */
+function sharedCopy(mem, store = {}) {
+  const m = new Mirror();
+  m.diskWait = 50;
+  m.files = async (r) => { m.state(r).files = mem; return mem; };
+  m.browserFiles = () => mem;
+  m.readRecord = async () => (store.record ? structuredClone(store.record) : undefined);
+  m.writeRecord = async (r, record) => { store.record = structuredClone(record); };
+  m.readArriving = m.readShas = async () => null;
+  m.changeArriving = m.saveShas = async () => {};
+  return m;
+}
+const openCopy = async (m, gh) => { await m.tree(gh, repo, "main"); await m.state(repo).syncing; };
+const saveCopy = async (m, gh, path, text) => m.writeText(gh, repo, path, text, (await m.readText(gh, repo, path)).sha, "Edit");
+const unsentPaths = async (m) => (await m.unsent(repo)).saves.map((s) => s.path);
+
 test("a copy with saves that wait isn't dropped or moved until the person agrees to lose exactly those", async () => {
-  const m = mirrorWith(memoryFiles());
-  let kept = { pending: { "Wiki/From another tab.md": { base: null, at: 1 } } };
-  m.readRecord = async () => kept;
-  m.state(repo).pending.set("Wiki/A.md", { base: null, at: 2 });
-  m.state(repo).changed.add("Wiki/Changed.md");
-  const all = ["Wiki/A.md", "Wiki/Changed.md", "Wiki/From another tab.md"];
-  const refused = (e) => e instanceof UnsentError && assert.deepEqual(e.paths, all) === undefined;
-  await assert.rejects(m.drop(repo), refused);
+  const gh = await fakeGitHub({ "Wiki/A.md": "a\n", "Wiki/B.md": "b\n" }), mem = memoryFiles(), store = {};
+  const m = sharedCopy(mem, store), other = sharedCopy(mem, store);
+  await openCopy(m, gh);
+  await openCopy(other, gh);
+  await m.mayLeave(repo, []); // nothing waits: nothing to ask
+  gh.online = false;
+  // Each tab writes its own list over the other's; the files still tell.
+  await saveCopy(other, gh, "Wiki/B.md", "b, offline\n");
+  await saveCopy(m, gh, "Wiki/A.md", "a, offline\n");
+  let agreed;
+  const refused = (e) => { assert(e instanceof UnsentError); agreed = e.saves; assert.deepEqual(agreed.map((s) => s.path), ["Wiki/A.md", "Wiki/B.md"]); return true; };
   await assert.rejects(m.useBrowser(repo), refused);
   await assert.rejects(m.useFolder(repo, { name: "clone" }), refused);
-  await assert.rejects(m.drop(repo, ["Wiki/A.md"]), refused, "a save that came after the question is asked about too");
+  await assert.rejects(m.drop(repo), refused);
   assert.equal(m.state(repo).pending.size, 1, "a refusal changes nothing");
-  await m.drop(repo, all);
+  await saveCopy(m, gh, "Wiki/A.md", "a, saved again after the question\n");
+  await assert.rejects(m.drop(repo, agreed), refused, "a newer save is asked about again");
+  await m.drop(repo, agreed);
   assert.equal(m.state(repo).pending.size, 0);
-  // Nothing opened in this session: the kept list alone says what waits.
-  const fresh = new Mirror();
-  fresh.readRecord = async () => kept;
-  await assert.rejects(fresh.drop(repo), UnsentError);
-  kept = null;
-  await fresh.drop(repo);
+});
+
+test("the question before dropping a copy names only what GitHub doesn't have, also when the vault wasn't opened", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a\n", "Wiki/B.md": "b\n" }), mem = memoryFiles(), store = {};
+  const m = sharedCopy(mem, store), other = sharedCopy(mem, store);
+  await openCopy(m, gh);
+  mem.edit("Wiki/A.md", "written, but the app closed before it was noted\n");
+  assert.deepEqual(await unsentPaths(sharedCopy(mem, store)), ["Wiki/A.md"]);
+  mem.edit("Wiki/A.md", "a\n");
+  assert.deepEqual(await unsentPaths(sharedCopy(mem, store)), []);
+  // Another tab uploads what this one still lists; while an upload runs, what has gone isn't named.
+  gh.online = false;
+  await saveCopy(m, gh, "Wiki/A.md", "a, offline\n");
+  await saveCopy(m, gh, "Wiki/B.md", "b, offline\n");
+  await other.waitingList(repo);
+  gh.online = true;
+  const { writeText } = gh;
+  let during;
+  gh.writeText = async (r, path, ...rest) => { if (path === "Wiki/B.md") during = await unsentPaths(m); return writeText.call(gh, r, path, ...rest); };
+  assert.deepEqual(await m.flush(repo), { uploaded: 2, waiting: 0 });
+  assert.deepEqual(during, ["Wiki/B.md"]);
+  assert.deepEqual(await unsentPaths(other), []);
+  // A save whose write the disk hasn't answered yet counts too.
+  gh.online = false;
+  const { sha } = await m.readText(gh, repo, "Wiki/A.md"), { write } = mem;
+  let done;
+  mem.write = async (...args) => { await new Promise((resolve) => { done = resolve; }); return write(...args); };
+  const saving = m.writeText(gh, repo, "Wiki/A.md", "slow\n", sha, "Edit").catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(await unsentPaths(m), ["Wiki/A.md"]);
+  done();
+  await saving;
   // A list that can't be read is no reason to go on.
+  const fresh = sharedCopy(memoryFiles());
   fresh.readRecord = async () => { throw new GitHubError(0, "storage refused"); };
   await assert.rejects(fresh.drop(repo), GitHubError);
 });

@@ -200,6 +200,34 @@ try {
   await press("Keep it in a folder");
   await later.waitForFunction(() => /Kept in the folder Picked/.test(document.querySelector("main").textContent));
   assert.equal(await later.$("dialog[open]"), null);
+
+  // From a folder: its files stay, the app only stops uploading them. The same folder picked again asks nothing.
+  const waits = (paths) => later.evaluate(async (paths) => {
+    const { idb } = await import("./src/local.js"), key = "bases:mirror:copy";
+    const record = (await idb("meta", "readonly", (s) => s.get(key))) ?? { bases: {} };
+    record.pending = Object.fromEntries(paths.map((p) => [p, { base: null, sha: "0".repeat(40), at: 1, message: "Edit", state: "" }]));
+    await idb("meta", "readwrite", (s) => s.put(record, key));
+  }, paths);
+  await waits(["Bread.md"]);
+  await later.reload({ waitUntil: "load" });
+  await press("Pick another folder");
+  await later.waitForFunction(() => /The copy is kept in Picked now/.test(document.querySelector("#toast").textContent));
+  assert.equal(await later.$("dialog[open]"), null);
+  assert.deepEqual(await pending(), ["Bread.md"], "the same folder keeps what waits");
+  await press("Keep it in this browser instead");
+  const leave = (await asked()).text;
+  assert.match(leave, /1 note has a save that isn't on GitHub yet\. Its file stays in Picked/); assert.doesNotMatch(leave, /deleted/);
+  await later.keyboard.press("Enter");
+  await gone();
+  assert.deepEqual(await pending(), ["Bread.md"]);
+  await later.evaluate(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Other", { create: true }); });
+  await press("Pick another folder");
+  assert.match((await asked()).text, /Move the copy to Other[^]*Its file stays in Picked/);
+  await later.screenshot({ path: `${OUT}/device-copy-other-folder.png` });
+  await later.evaluate(() => document.querySelector("dialog[open] .btn.danger").click());
+  await later.waitForFunction(() => /Kept in the folder Other/.test(document.querySelector("main").textContent));
+  assert.deepEqual(await pending(), []);
+  console.log("PASS leaving a folder says its files stay; the same folder picked again keeps what waits");
   console.log("PASS once agreed the copy is dropped, and with nothing waiting nothing is asked");
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
 } finally { await browser.close(); }

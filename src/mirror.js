@@ -96,11 +96,13 @@ function persist() {
   try { navigator.storage?.persist?.().catch(() => {}); } catch { /* not offered */ }
 }
 
-/** Leaving a copy would lose these saves (`paths`), and the person hasn't agreed to that. */
+/** Leaving a copy would lose these saves ([{ path, sha }]), and the person hasn't agreed to that. */
 export class UnsentError extends Error {
-  constructor(paths) {
+  /** `folder`: the name of the folder the copy is in, "" for the browser. */
+  constructor(saves, folder = "") {
     super("Some notes in this copy aren't on GitHub yet.");
-    this.paths = paths;
+    this.saves = saves;
+    this.folder = folder;
   }
 }
 
@@ -985,27 +987,56 @@ export class Mirror {
     for (const key of ["bases", "arriving"]) await idb("meta", "readwrite", (s) => s.delete(`${key}:${mirrorId(r)}`)).catch(() => {});
   }
 
-  /**
-   * What GitHub doesn't have yet and leaving the copy would lose, as full paths: the saves that wait, and in the
-   * browser also files changed there (a folder keeps its files). The kept list is read too: this session may not have
-   * opened the vault, another tab may have saved, and a folder that waits for an OK can't be looked into.
-   */
-  async unsent(r) {
-    const kept = await this.readRecord(r), folder = await folderOf(mirrorId(r)), st = this.state(r);
-    return [...new Set([...Object.keys(kept?.pending || {}), ...st.pending.keys(), ...(folder ? [] : st.changed)])].sort();
+  /** The browser's copy, also when this session last saw the copy in a folder. */
+  browserFiles(r) {
+    return new BrowserFiles(mirrorId(r));
   }
 
-  /** Throws an UnsentError when leaving the copy would lose a save that isn't in `agreed`. */
+  /**
+   * What GitHub doesn't have yet and leaving the copy would lose: { saves: [{ path, sha }], folder }. The browser's
+   * files are deleted, so each is compared with the versions known to be GitHub's: the list of what waits can miss one
+   * (two tabs that save offline write over each other's list). A folder keeps its files: there it's the saves that wait.
+   */
+  async unsent(r) {
+    const st = this.state(r), folder = await folderOf(mirrorId(r));
+    await this.inTime(Promise.allSettled([...st.turns.values()]), null); // a save being written now counts
+    const kept = await this.readRecord(r), arriving = await this.readArriving(r);
+    const isGitHubs = (path, sha) => !!sha && (st.bases?.get(path) === sha || st.remote.get(path) === sha || kept?.bases?.[path] === sha
+      || !!arriving?.[path]?.includes(sha) || st.arrived.some(([p, s]) => p === path && s === sha));
+    const pending = new Map([...Object.entries(kept?.pending || {}), ...st.pending]);
+    const found = new Map();
+    if (folder) for (const [path, p] of pending) found.set(path, p.sha ?? "");
+    else {
+      const shas = new Map([...Object.entries(await this.readShas(r) || {}), ...st.shaCache]);
+      await eachAtMost(await this.browserFiles(r).list(), HASH_AT_ONCE, async (f) => {
+        if (hidden(f.path)) return;
+        found.set(f.path, shas.get(`${f.path}|${f.mtime}|${f.size}`) ?? await blobSha(await f.bytes()));
+      });
+    }
+    for (const [path, { sha }] of st.late) found.set(path, sha); // the disk hasn't answered yet: not in the file so far
+    const saves = [...found].filter(([path, sha]) => !isGitHubs(path, sha)).map(([path, sha]) => ({ path, sha }));
+    return { saves: saves.sort((a, b) => (a.path < b.path ? -1 : 1)), folder: folder?.name || "" };
+  }
+
+  /** Throws an UnsentError when leaving the copy would lose a save that isn't in `agreed`, as it is now. */
   async mayLeave(r, agreed) {
-    const paths = await this.unsent(r);
-    if (paths.some((p) => !agreed.includes(p))) throw new UnsentError(paths);
+    const { saves, folder } = await this.unsent(r);
+    if (saves.some((s) => !agreed.some((a) => a.path === s.path && a.sha === s.sha))) throw new UnsentError(saves, folder);
   }
 
   /**
    * Keeps the copy in a folder from now on (the browser's copy is dropped); the folder's files are used as they are.
-   * This, `useBrowser` and `drop` refuse while saves wait, except those the person agreed to lose (`agreed`, paths).
+   * This, `useBrowser` and `drop` refuse while saves wait, except those the person agreed to lose (`agreed`, from the
+   * UnsentError). The folder it's in already, picked again to be allowed, keeps all that's known about the copy.
    */
   async useFolder(r, handle, agreed = []) {
+    const now = await folderOf(mirrorId(r));
+    if (now && await Promise.resolve(now.isSameEntry?.(handle)).catch(() => false)) {
+      await this.inTime(Promise.allSettled([...this.state(r).turns.values()]), null);
+      await keepFolder(mirrorId(r), handle);
+      this.reset(r);
+      return;
+    }
     await this.mayLeave(r, agreed);
     await keepFolder(mirrorId(r), handle);
     this.reset(r); // a download into the old place must not write its records again
