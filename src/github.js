@@ -1,6 +1,10 @@
 // The GitHub REST API (and a little GraphQL), straight from the browser (api.github.com allows it through CORS).
 
 const API = "https://api.github.com";
+/** How long GitHub may take to answer, and to send each next piece of an answer, before it counts as out of reach. */
+const ANSWER_WAIT = 20000;
+/** The slowest upload that isn't given up, in bytes a millisecond: the browser doesn't say how far a body has got. */
+const SLOWEST_UPLOAD = 20;
 
 export class GitHubError extends Error {
   constructor(status, message) {
@@ -72,6 +76,35 @@ export class GitHub {
   constructor(token, tokens = {}) {
     this.token = token;
     this.tokens = tokens;
+    this.answerWait = ANSWER_WAIT;
+  }
+
+  /**
+   * fetch with a time limit, so a connection that is there but carries nothing counts as none (status 0) and a save
+   * goes to the offline queue. A long answer that keeps coming is never cut off. Resolves to the answer, read whole:
+   * { ok, status, statusText, headers, blob }.
+   */
+  async fetch(url, options) {
+    const stop = new AbortController();
+    let timer;
+    const wait = (ms) => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), ms); };
+    wait(this.answerWait + (options.body?.length ?? 0) / SLOWEST_UPLOAD);
+    try {
+      const res = await fetch(url, { ...options, signal: stop.signal });
+      const parts = [], reader = res.body?.getReader();
+      for (;;) {
+        wait(this.answerWait);
+        const { done, value } = reader ? await reader.read() : { done: true };
+        if (done) break;
+        parts.push(value);
+      }
+      const { ok, status, statusText, headers } = res;
+      return { ok, status, statusText, headers, blob: new Blob(parts, { type: headers.get("Content-Type") ?? "" }) };
+    } catch {
+      throw new GitHubError(0, stop.signal.aborted ? "GitHub didn't answer in time. Check the connection." : "Can't reach GitHub. Check the connection.");
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** The token for an owner's repos: this device's own token for that owner, else the main one. */
@@ -80,30 +113,25 @@ export class GitHub {
   }
 
   async request(method, path, { body, accept, as = "json", owner } = {}) {
-    let res;
-    try {
-      res = await fetch(API + path, {
-        method,
-        cache: "no-store",
-        headers: {
-          Authorization: `Bearer ${this.tokenFor(owner ?? ownerOfPath(path))}`,
-          Accept: accept || "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-          ...(body ? { "Content-Type": "application/json" } : {}),
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-    } catch {
-      throw new GitHubError(0, "Can't reach GitHub. Check the connection.");
-    }
+    const res = await this.fetch(API + path, {
+      method,
+      cache: "no-store",
+      headers: {
+        Authorization: `Bearer ${this.tokenFor(owner ?? ownerOfPath(path))}`,
+        Accept: accept || "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
     if (!res.ok) {
       let message = res.statusText;
-      try { message = (await res.json()).message || message; } catch { /* not JSON */ }
+      try { message = JSON.parse(await res.blob.text()).message || message; } catch { /* not JSON */ }
       if (res.status === 401) message = "GitHub didn't accept the token. Paste a new one in Settings.";
       throw new GitHubError(res.status, message);
     }
-    if (as === "blob") return res.blob();
-    return res.status === 204 ? null : res.json();
+    if (as === "blob") return res.blob;
+    return res.status === 204 ? null : JSON.parse(await res.blob.text());
   }
 
   /** Only reads issue metadata; the owning account selects the token through request(). */
@@ -156,23 +184,18 @@ export class GitHub {
    * Resolves to { sha, etag }, with `sha` null when nothing changed since that ETag.
    */
   async headSha(r, etag = null) {
-    let res;
-    try {
-      res = await fetch(`${API}/repos/${r.owner}/${r.repo}/commits/${encodeURIComponent(r.branch)}`, {
-        cache: "no-store",
-        headers: {
-          Authorization: `Bearer ${this.tokenFor(r.owner)}`,
-          Accept: "application/vnd.github.sha",
-          "X-GitHub-Api-Version": "2022-11-28",
-          ...(etag ? { "If-None-Match": etag } : {}),
-        },
-      });
-    } catch {
-      throw new GitHubError(0, "Can't reach GitHub. Check the connection.");
-    }
+    const res = await this.fetch(`${API}/repos/${r.owner}/${r.repo}/commits/${encodeURIComponent(r.branch)}`, {
+      cache: "no-store",
+      headers: {
+        Authorization: `Bearer ${this.tokenFor(r.owner)}`,
+        Accept: "application/vnd.github.sha",
+        "X-GitHub-Api-Version": "2022-11-28",
+        ...(etag ? { "If-None-Match": etag } : {}),
+      },
+    });
     if (res.status === 304) return { sha: null, etag };
     if (!res.ok) throw new GitHubError(res.status, res.statusText);
-    return { sha: (await res.text()).trim(), etag: res.headers.get("ETag") };
+    return { sha: (await res.blob.text()).trim(), etag: res.headers.get("ETag") };
   }
 
   async readText(r, path) {

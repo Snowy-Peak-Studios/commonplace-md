@@ -1317,3 +1317,39 @@ test("a download that runs while a copy is looked through is no reason to ask or
   assert(m.state(repo).steps > before, "files arrived meanwhile");
   await m.state(repo).syncing;
 });
+
+test("a save GitHub got without its answer arriving is no conflict later", async () => {
+  const gh = await fakeGitHub({ "Wiki/A.md": "a\n", "Wiki/B.md": "b\n", "Wiki/C.md": "c\n" }), mem = memoryFiles(), m = sharedCopy(mem);
+  await openCopy(m, gh);
+  const { writeText } = gh;
+  let silent = true;
+  gh.writeText = async (...args) => {
+    const res = await writeText.apply(gh, args);
+    if (silent) throw new GitHubError(0, "GitHub didn't answer in time.");
+    return res;
+  };
+  const texts = () => Object.fromEntries([...gh.files].map(([p, f]) => [p, f.text]));
+  // The upload finds its own text there: done, with no second commit.
+  assert((await saveCopy(m, gh, "Wiki/A.md", "a, saved\n")).waiting);
+  // Saved twice: the second text goes on the first, which GitHub has.
+  await saveCopy(m, gh, "Wiki/B.md", "b, first\n");
+  await saveCopy(m, gh, "Wiki/B.md", "b, second\n");
+  silent = false;
+  assert.equal((await m.flush(repo)).waiting, 0);
+  assert.equal(m.changedPaths(repo).size, 0);
+  assert.deepEqual(texts(), { "Wiki/A.md": "a, saved\n", "Wiki/B.md": "b, second\n", "Wiki/C.md": "c\n" });
+  // Saved again online before the first one went up.
+  silent = true;
+  await saveCopy(m, gh, "Wiki/C.md", "c, first\n");
+  silent = false;
+  assert.equal((await saveCopy(m, gh, "Wiki/C.md", "c, second\n")).waiting, undefined);
+  assert.equal(texts()["Wiki/C.md"], "c, second\n");
+  // Someone else's text is still a conflict, and theirs stays.
+  silent = true;
+  await saveCopy(m, gh, "Wiki/A.md", "a, mine\n");
+  await gh.set("Wiki/A.md", "a, theirs\n");
+  silent = false;
+  assert.equal((await m.flush(repo)).waiting, 1);
+  assert.equal(m.status(repo, "Wiki/A.md"), "conflict");
+  assert.equal(texts()["Wiki/A.md"], "a, theirs\n");
+});

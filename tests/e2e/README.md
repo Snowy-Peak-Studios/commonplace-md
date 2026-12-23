@@ -125,6 +125,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node calendar.mjs <screenshots-folder>` and `node device-copy.mjs <screenshots-folder>` use fictional vaults with every GitHub request answered in the script. The first checks the calendar block; the second closes the app part of the way through a download and checks what the next start shows, and that dropping or moving a copy asks first while a save waits. No real repository is changed.
 
+## A weak connection
+
+`node weak-connection.mjs <screenshots-folder>` saves a note GitHub gets but never answers: after about 20 seconds the save waits on the device, and the next one goes on it with no false conflict. The vault is fictional and every GitHub request is answered in the script.
+
 ## Combining save conflicts
 
 `node save-conflicts.mjs <screenshots-folder>` uses fictional notes and intercepts every GitHub request. `BASE` defaults to port 8784. It checks automatic saves of disjoint lines and front-matter fields, real-clash preview/save and cancellation, immutable originals for restored drafts, missing-original fallback, bounded repeated remote saves, typing during an accepted retry and offline queue fallback. Desktop/phone light/dark screenshots show the overlap review. No real repository is changed.

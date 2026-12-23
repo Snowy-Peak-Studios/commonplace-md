@@ -27,8 +27,7 @@ test("history API pins branch and path, escapes paths, and uses the owner's toke
   const original = globalThis.fetch, requests = [];
   globalThis.fetch = async (url, opts) => {
     requests.push({ url: String(url), opts });
-    return { ok: true, status: 200, json: async () => String(url).includes('/contents/')
-      ? { content: btoa('historical'), sha: 'blob' } : [] };
+    return Response.json(String(url).includes('/contents/') ? { content: btoa('historical'), sha: 'blob' } : []);
   };
   try {
     const gh = new GitHub('main-token', { 'other-owner': 'owner-token' });

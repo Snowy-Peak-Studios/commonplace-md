@@ -121,3 +121,54 @@ test("a commit of several files saves nothing when GitHub doesn't tell their ver
     assert.deepEqual(writes, []);
   }
 });
+
+/** Runs `use` with fetch answered by `answer(url, options)`; an aborted request fails as in a browser. */
+async function withFetch(answer, use) {
+  const original = globalThis.fetch;
+  globalThis.fetch = (url, options) => Promise.race([answer(url, options),
+    new Promise((_, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason)))]);
+  try { return await use(); } finally { globalThis.fetch = original; }
+}
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("a request GitHub never answers, or stops answering, ends as out of reach", async () => {
+  const gh = new GitHub("test");
+  gh.answerWait = 40;
+  const late = (e) => e.status === 0 && /in time/.test(e.message);
+  await withFetch(() => new Promise(() => {}), async () => {
+    await assert.rejects(gh.user(), late);
+    await assert.rejects(gh.headSha(batchRepo), late);
+  });
+  await withFetch((url, { signal }) => new Response(new ReadableStream({ start(c) {
+    c.enqueue(new TextEncoder().encode('{"login":'));
+    signal.addEventListener("abort", () => c.error(signal.reason));
+  } })), () => assert.rejects(gh.user(), late));
+  await withFetch(() => Promise.reject(new TypeError("Failed to fetch")),
+    () => assert.rejects(gh.user(), (e) => e.status === 0 && /Can't reach GitHub/.test(e.message)));
+});
+
+test("a long answer that keeps coming, and a big upload, get the time they need", async () => {
+  const gh = new GitHub("test");
+  gh.answerWait = 60;
+  const parts = ['{"login"', ':"exa', "mple", '-user"', "}"];
+  await withFetch(() => new Response(new ReadableStream({ async pull(c) {
+    if (!parts.length) return c.close();
+    await pause(30);
+    c.enqueue(new TextEncoder().encode(parts.shift()));
+  } })), async () => assert.deepEqual(await gh.user(), { login: "example-user" }));
+  await withFetch(async () => { await pause(150); return Response.json({ content: { sha: "blob" }, commit: { sha: "commit" } }); },
+    async () => assert.equal((await gh.writeText(batchRepo, "a.md", "x".repeat(6000), null, "Add")).sha, "blob"));
+});
+
+test("answers with an error, with nothing and with a file are read as before", async () => {
+  const gh = new GitHub("test");
+  await withFetch(() => Response.json({ message: "Nope" }, { status: 409 }), () => assert.rejects(gh.user(), (e) => e.isConflict && e.message === "Nope"));
+  await withFetch(() => new Response("<html>", { status: 502, statusText: "Bad Gateway" }), () => assert.rejects(gh.user(), (e) => e.status === 502 && e.message === "Bad Gateway"));
+  await withFetch(() => new Response(null, { status: 204 }), async () => assert.equal(await gh.user(), null));
+  await withFetch(() => new Response(null, { status: 304 }), async () => assert.deepEqual(await gh.headSha(batchRepo, "tag"), { sha: null, etag: "tag" }));
+  await withFetch(() => new Response(new Uint8Array([0, 255, 1]), { headers: { "Content-Type": "image/png" } }), async () => {
+    const blob = await gh.readBlob(batchRepo, "sha");
+    assert.equal(blob.type, "image/png");
+    assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [0, 255, 1]);
+  });
+});

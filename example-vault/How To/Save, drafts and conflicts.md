@@ -56,7 +56,7 @@ When someone saves from another device, a quiet banner says there are newer note
 
 ## With no connection
 
-**Save** still works: the note is kept on this device, marked **Waiting to upload**, with a dot in the file list and a count in the line above the note. When the connection is back (or you press **Upload now**), it goes to GitHub as its own commit.
+**Save** still works, also when the connection is so weak that GitHub gives no answer for 20 seconds: the note is kept on this device, marked **Waiting to upload**, with a dot in the file list and a count in the line above the note. When the connection is back (or you press **Upload now**), it goes to GitHub as its own commit.
 
 - If the note changed on GitHub meanwhile, the line above it says so: **Compare** shows both versions, as above.
 - If it was deleted or moved on GitHub, **Save it as a new note** puts it back.

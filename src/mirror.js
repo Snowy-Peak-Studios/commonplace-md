@@ -143,7 +143,7 @@ export class Mirror {
         syncing: null,
         github: null, // the GitHub client last used, to upload with later
         remoteKnown: false, // `remote` comes from GitHub's tree this session
-        pending: new Map(), // path -> { base, sha, at, message, state: "" | "conflict" | "gone", error }: saves waiting to upload (`sha`: the text saved)
+        pending: new Map(), // path -> { base, sha, at, message, state: "" | "conflict" | "gone", error, sent }: saves waiting to upload (`sha`: the text saved; `sent`: shas GitHub may have got although no answer came)
         flushing: null,
         late: new Map(), // path -> { sha, opened }: a save the person was told failed, whose write had begun
       });
@@ -694,7 +694,8 @@ export class Mirror {
       st.revisions.get(path).set(sha, from ?? null); // also when an older entry says otherwise
       // Saved again before it went: one commit, with each different message (a claim, then an edit) kept.
       const said = before && !before.message.split("; ").includes(message) ? `${before.message}; ${message}` : before?.message ?? message;
-      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "" });
+      // Every save waits because an upload got no answer, and GitHub may have it all the same.
+      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "", sent: [...new Set([...before?.sent ?? [], sha])] });
       return sha;
     });
     const sha = await this.inTime(step, null);
@@ -722,7 +723,7 @@ export class Mirror {
     const base = combined ? sha : this.baseOf(r, path, sha);
     let res;
     try {
-      res = await github.writeText(r, path, text, base, message);
+      res = await this.send(github, r, path, text, base, message, this.state(r).pending.get(path)?.sent);
     } catch (e) {
       const files = unreachable(e) && this.inVault(r, path) && (await this.files(r));
       if (!files) throw e;
@@ -731,6 +732,22 @@ export class Mirror {
     this.accepted(r, path, res.sha);
     await this.inTime(this.written(r, path, text, res.sha, opened).catch(() => {}));
     return res;
+  }
+
+  /**
+   * Uploads a text. When GitHub refuses it because the note changed there, but what it has is a save of ours it got
+   * without the answer reaching us (`sent`), that's no conflict: it is the version this text goes on.
+   */
+  async send(github, r, path, text, base, message, sent = []) {
+    try {
+      return await github.writeText(r, path, text, base, message);
+    } catch (e) {
+      if (!e.isConflict || !sent.length) throw e;
+      const { sha } = await github.readText(r, path).catch((late) => { throw unreachable(late) ? late : e; });
+      if (sha === base || !sent.includes(sha)) throw e;
+      if (sha === await blobSha(text)) return { sha, commit: null, parent: null };
+      return github.writeText(r, path, text, sha, message);
+    }
   }
 
   /** Upload the attachment online first, then keep a local copy of its exact bytes. */
@@ -829,9 +846,14 @@ export class Mirror {
         p.sha ??= sha; // what the person chose to upload: a later try sends only that
         if (p.base && st.remoteKnown && !st.remote.has(path)) { p.state = "gone"; continue; }
         try {
-          await github.writeText(r, path, dec(bytes), p.base, p.message);
+          await this.send(github, r, path, dec(bytes), p.base, p.message, p.sent);
         } catch (e) {
-          if (unreachable(e)) { st.offline = true; break; }
+          if (unreachable(e)) {
+            const now = st.pending.get(path); // GitHub may have it all the same, also when the note was saved again since
+            if (now) now.sent = [...new Set([...now.sent ?? [], sha])];
+            st.offline = true;
+            break;
+          }
           if (e.isConflict) p.state = "conflict";
           else if (e.status === 404) p.state = "gone";
           else p.error = e.message;
