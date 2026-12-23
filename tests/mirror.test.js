@@ -1353,3 +1353,63 @@ test("a save GitHub got without its answer arriving is no conflict later", async
   assert.equal(m.status(repo, "Wiki/A.md"), "conflict");
   assert.equal(texts()["Wiki/A.md"], "a, theirs\n");
 });
+
+/** An open copy whose GitHub gets every save, but answers none while `gh.silent`. */
+async function silentGitHub(start) {
+  const gh = await fakeGitHub(start), mem = memoryFiles(), m = sharedCopy(mem), { writeText } = gh;
+  await openCopy(m, gh);
+  gh.writeText = async (...args) => {
+    const res = await writeText.apply(gh, args);
+    if (gh.silent) throw new GitHubError(0, "GitHub didn't answer in time.");
+    return res;
+  };
+  gh.silent = true;
+  return { gh, mem, m, text: (path) => gh.files.get(path)?.text };
+}
+
+test("a text made before a save without an answer is still a conflict with it", async () => {
+  const { gh, m, text } = await silentGitHub({ "Wiki/A.md": "a\n" });
+  const { sha } = await m.readText(gh, repo, "Wiki/A.md");
+  const first = await m.writeText(gh, repo, "Wiki/A.md", "a, first\n", sha, "Edit");
+  gh.silent = false;
+  await assert.rejects(m.writeText(gh, repo, "Wiki/A.md", "an older draft\n", sha, "Edit"), (e) => e.isConflict);
+  await assert.rejects(m.writeText(gh, repo, "Wiki/A.md", "a new file\n", null, "Add"), (e) => e.isConflict);
+  assert.equal(text("Wiki/A.md"), "a, first\n");
+  await m.writeText(gh, repo, "Wiki/A.md", "a, second\n", first.sha, "Edit");
+  assert.equal(text("Wiki/A.md"), "a, second\n");
+});
+
+test("undoing a save that got no answer reaches GitHub, by an upload or after a reload", async () => {
+  for (const reload of [false, true]) {
+    const { gh, mem, m, text } = await silentGitHub({ "Wiki/A.md": "- [ ] a\n" });
+    await saveCopy(m, gh, "Wiki/A.md", "- [x] a\n");
+    gh.online = false;
+    await saveCopy(m, gh, "Wiki/A.md", "- [ ] a\n");
+    gh.online = true;
+    assert.equal(text("Wiki/A.md"), "- [x] a\n");
+    gh.silent = false;
+    if (reload) { await openCopy(m, gh); await m.flush(repo); } else await m.flush(repo);
+    assert.equal(text("Wiki/A.md"), "- [ ] a\n", `reload: ${reload}`);
+    assert.equal(dec(await mem.read("Wiki/A.md")), "- [ ] a\n");
+    assert.equal(m.changedPaths(repo).size, 0);
+  }
+});
+
+test("a batch after a save without an answer goes on it, and not over someone else's text", async () => {
+  const { gh, m, text } = await silentGitHub({ "Wiki/A.md": "a\n", "Wiki/B.md": "b\n" });
+  // Refuses the whole batch when a file isn't the version it says, as GitHub's client does.
+  gh.commitFiles = async (r, list) => {
+    const paths = list.filter((f) => f.sha !== undefined && gh.files.get(f.path)?.sha !== f.sha).map((f) => f.path);
+    if (paths.length) throw Object.assign(new GitHubError(409, "changed"), { paths });
+    const shas = {};
+    for (const f of list) { await gh.set(f.path, f.text); shas[f.path] = gh.files.get(f.path).sha; }
+    return { commit: "c", parent: "p", shas };
+  };
+  const opened = await m.readText(gh, repo, "Wiki/A.md"), saved = await saveCopy(m, gh, "Wiki/A.md", "a, saved\n");
+  gh.silent = false;
+  const batch = (a, b, sha) => [{ path: "Wiki/A.md", text: a, sha }, { path: "Wiki/B.md", text: b }];
+  await assert.rejects(m.commitFiles(gh, repo, batch("old\n", "old\n", opened.sha), "Batch"), (e) => e.isConflict);
+  await m.commitFiles(gh, repo, batch("a, batch\n", "b, batch\n", saved.sha), "Batch");
+  assert.deepEqual([text("Wiki/A.md"), text("Wiki/B.md")], ["a, batch\n", "b, batch\n"]);
+  assert.equal(m.changedPaths(repo).size, 0);
+});

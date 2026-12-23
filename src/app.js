@@ -415,6 +415,14 @@ async function checkForNewer() {
   }
 }
 
+/** Tries the saves that wait again: a connection that was only weak never tells the browser it's back. */
+function uploadWaiting() {
+  for (const r of app.repos) {
+    if (isLocal(r) || !app.trees.has(r.id)) continue;
+    if ([...mirror.changedPaths(r)].some((p) => mirror.status(r, p) === "waiting")) mirror.flush(r).catch(() => {});
+  }
+}
+
 /** A save of ours moved the branch on: the tree is still up to date when ours was the only new commit. */
 function wroteCommit(repo, res) {
   const tree = app.trees.get(repo.id);
@@ -7409,10 +7417,10 @@ function start() {
   });
   addEventListener("hashchange", route);
   // Back online: the saves that waited in the copies go to GitHub.
-  addEventListener("online", () => { for (const r of app.repos) if (!isLocal(r) && app.trees.has(r.id)) mirror.flush(r).catch(() => {}); });
+  addEventListener("online", uploadWaiting);
   addEventListener("pagehide", flushDraft);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else checkForNewer(); });
-  setInterval(checkForNewer, CHECK_EVERY);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else { checkForNewer(); uploadWaiting(); } });
+  setInterval(() => { checkForNewer(); uploadWaiting(); }, CHECK_EVERY);
   addEventListener("beforeunload", (e) => { if (app.file?.dirty || app.file?.imageUpload || hasCaptureDraft(app.file)) e.preventDefault(); });
   matchMedia("(min-width: 1180px)").addEventListener("change", () => applyMode());
   // Diagrams are drawn in the scheme's colours, so a scheme change redraws them.

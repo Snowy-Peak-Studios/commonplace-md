@@ -4,7 +4,7 @@ const API = "https://api.github.com";
 /** How long GitHub may take to answer, and to send each next piece of an answer, before it counts as out of reach. */
 const ANSWER_WAIT = 20000;
 /** The slowest upload that isn't given up, in bytes a millisecond: the browser doesn't say how far a body has got. */
-const SLOWEST_UPLOAD = 20;
+const SLOWEST_UPLOAD = 5;
 
 export class GitHubError extends Error {
   constructor(status, message) {

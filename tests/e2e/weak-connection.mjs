@@ -111,5 +111,17 @@ try {
   assert.match(docs[NOTE], /Bread\. Eggs\./);
   assert.deepEqual(writes, ["saved", "refused", "saved"]);
   console.log("PASS the next save goes on the one GitHub got, with no false conflict");
+
+  // Without a press: the app tries again when the person comes back to it, and every few minutes. By the keyboard here.
+  silent = true;
+  await type("Tea. ");
+  await page.keyboard.down("Control"); await page.keyboard.press("s"); await page.keyboard.up("Control");
+  await page.waitForFunction(() => /Waiting to upload/.test(document.querySelector("#title").textContent), { timeout: 30000 });
+  silent = false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForFunction(() => !/Waiting to upload/.test(document.querySelector("#title").textContent) && document.querySelector("#local-note").hidden, { timeout: 10000 });
+  assert.match(docs[NOTE], /Bread\. Eggs\. Tea\./);
+  assert.deepEqual(writes, ["saved", "refused", "saved", "saved", "refused"], "GitHub had it already: no second commit");
+  console.log("PASS a waiting save goes up by itself once GitHub answers again");
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

@@ -399,7 +399,8 @@ export class Mirror {
       if (!remote.has(path)) added.push({ path, type: "blob", sha });
       remote.set(path, { ...remote.get(path), path, type: "blob", sha });
     }
-    const p = plan(remote, st.local, st.bases);
+    // A save that waits is a change even when its text is GitHub's older one: an undo of a save that got no answer.
+    const p = plan(remote, st.local, new Map([...st.bases].filter(([path]) => !st.pending.has(path))));
     st.remote = new Map([...remote].map(([path, e]) => [path, e.sha]));
     st.remoteKnown = true;
     st.remoteBySha = new Map([...remote].map(([path, e]) => [e.sha, path]));
@@ -491,7 +492,7 @@ export class Mirror {
       // A save, or a newer look at GitHub, went ahead of this version.
       if (noted ? st.remote.get(path) !== sha : last?.up && last.n > since) return;
       const here = await this.shaHere(files, path);
-      if (here != null && here !== st.bases.get(path) && here !== sha) return this.changedHere(r, path);
+      if (here != null && here !== sha && (here !== st.bases.get(path) || st.pending.has(path))) return this.changedHere(r, path);
       if (here !== sha) {
         const note = !noted;
         if (note) this.arriving(r, [[path, sha]]); // asked for before the write, with no need to wait for it
@@ -695,7 +696,7 @@ export class Mirror {
       // Saved again before it went: one commit, with each different message (a claim, then an edit) kept.
       const said = before && !before.message.split("; ").includes(message) ? `${before.message}; ${message}` : before?.message ?? message;
       // Every save waits because an upload got no answer, and GitHub may have it all the same.
-      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "", sent: [...new Set([...before?.sent ?? [], sha])] });
+      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "", sent: [...(before?.sent ?? []).filter((x) => x !== sha), sha] });
       return sha;
     });
     const sha = await this.inTime(step, null);
@@ -723,7 +724,7 @@ export class Mirror {
     const base = combined ? sha : this.baseOf(r, path, sha);
     let res;
     try {
-      res = await this.send(github, r, path, text, base, message, this.state(r).pending.get(path)?.sent);
+      res = await this.send(github, r, path, text, base, message, this.sentUpTo(r, path, opened));
     } catch (e) {
       const files = unreachable(e) && this.inVault(r, path) && (await this.files(r));
       if (!files) throw e;
@@ -742,12 +743,25 @@ export class Mirror {
     try {
       return await github.writeText(r, path, text, base, message);
     } catch (e) {
-      if (!e.isConflict || !sent.length) throw e;
-      const { sha } = await github.readText(r, path).catch((late) => { throw unreachable(late) ? late : e; });
-      if (sha === base || !sent.includes(sha)) throw e;
+      const sha = await this.sentThere(github, r, path, sent, e);
+      if (sha === base) throw e;
       if (sha === await blobSha(text)) return { sha, commit: null, parent: null };
       return github.writeText(r, path, text, sha, message);
     }
+  }
+
+  /** Which of our saves without an answer (`sent`) GitHub has now, after it refused with `e`; throws `e` when none. */
+  async sentThere(github, r, path, sent, e) {
+    if (!e.isConflict || !sent.length) throw e;
+    const { sha } = await github.readText(r, path).catch((late) => { throw unreachable(late) ? late : e; });
+    if (!sent.includes(sha)) throw e;
+    return sha;
+  }
+
+  /** The saves without an answer that a text made from the version `opened` has in it: that one and those before. */
+  sentUpTo(r, path, opened) {
+    const sent = this.state(r).pending.get(path)?.sent ?? [];
+    return sent.slice(0, sent.indexOf(opened) + 1);
   }
 
   /** Upload the attachment online first, then keep a local copy of its exact bytes. */
@@ -762,7 +776,13 @@ export class Mirror {
     let res;
     try {
       // GitHub knows its own versions: a text that came from the copy is checked by the one it's based on.
-      res = await github.commitFiles(r, list.map((f) => (f.sha ? { ...f, sha: this.baseOf(r, f.path, f.sha) } : f)), message);
+      const send = (there = new Map()) => github.commitFiles(r, list.map((f) => (f.sha ? { ...f, sha: there.get(f.path) ?? this.baseOf(r, f.path, f.sha) } : f)), message);
+      res = await send().catch(async (e) => {
+        if (!e.paths?.length) throw e;
+        const there = new Map(); // refused only for saves of ours that GitHub got without an answer: on those, then
+        for (const path of e.paths) there.set(path, await this.sentThere(github, r, path, this.sentUpTo(r, path, list.find((f) => f.path === path)?.sha), e));
+        return send(there);
+      });
     } catch (e) {
       const files = unreachable(e) && list.every((f) => this.inVault(r, f.path)) && (await this.files(r));
       if (!files) throw e;
@@ -829,7 +849,17 @@ export class Mirror {
           continue;
         }
         const sha = await blobSha(bytes);
-        if (st.pending.get(path) === p && sha === st.remote.get(path)) {
+        let there = st.remote.get(path);
+        if (there === sha && p.sent?.some((x) => x !== sha)) {
+          // An undo of a save that got no answer: only GitHub knows whether it has that one now.
+          try {
+            there = (await github.readText(r, path)).sha;
+          } catch (e) {
+            if (unreachable(e)) { st.offline = true; break; }
+            there = null;
+          }
+        }
+        if (st.pending.get(path) === p && sha === there) {
           // GitHub has this text already (another tool sent or fetched it): nothing to upload.
           st.pending.delete(path);
           st.bases.set(path, sha);
