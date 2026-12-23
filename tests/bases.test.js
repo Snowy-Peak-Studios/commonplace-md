@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  parseBase, parseExpr, evalExpr, matchesFilter, candidatePaths, runView, usesFileMtime, noteProps, reviveDates, compareValues, todayDate,
+  parseBase, parseExpr, evalExpr, matchesFilter, candidatePaths, runView, usesFileMtime, noteProps, carryProps, reviveDates, compareValues, todayDate,
 } from "../src/bases.js";
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -252,4 +252,15 @@ test("today() and date() compare days, as YAML reads a date property", () => {
   assert.equal(evalExpr('date("2026-11-02") == start', sprint), true);
   assert.equal(evalExpr('date("soon")', sprint), null);
   assert.equal(matchesFilter({ and: ["start <= today()", "end >= today()"] }, sprint, {}), evalExpr("start <= today() && end >= today()", sprint));
+});
+
+test("what a save added joins the text typed meanwhile", () => {
+  const before = '---\nstatus: In Progress\npart_of: "[[Search & filters]]"\nsprint: "[[Sprint 1]]"\n---\n# A\nOne';
+  const saved = before.replace("Sprint 1", "Sprint 2").replace("\n---\n#", "\nassignee: Ann\nassignment_id: x1\n---\n#");
+  assert.equal(carryProps(before, saved, `${before} two`), `${saved} two`);
+  // The person's own change to a field wins, and the assignment's ID doesn't join another assignee.
+  const own = carryProps(before, saved, before.replace("\n---\n#", "\nassignee: Bo\n---\n#"));
+  assert.deepEqual(noteProps(own), { status: "In Progress", part_of: "[[Search & filters]]", sprint: "[[Sprint 2]]", assignee: "Bo" });
+  // Front matter that is half typed, or gone, stays as it is.
+  for (const typed of [before.replace("status: In Progress", "status: [In"), "# A\nOne"]) assert.equal(carryProps(before, saved, typed), typed);
 });

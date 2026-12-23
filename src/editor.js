@@ -8,7 +8,7 @@ import {
   typescriptLanguage, jsxLanguage, tsxLanguage, cssLanguage, htmlLanguage, xmlLanguage, pythonLanguage, shell, toml,
   properties, powerShell, standardSQL, diff, go, rust, lua, ruby, dockerFile, c, cpp, java, csharp, kotlin,
 } from "../vendor/vendor.js";
-import { findNavBlock, parseWikilink, matchTaskRefs } from "./vault.js";
+import { findNavBlock, parseWikilink, matchTaskRefs, toLf } from "./vault.js";
 import { icon } from "./icons.js";
 import { formattingChange, FORMAT_ACTIONS } from "./formatting.js";
 
@@ -431,8 +431,12 @@ export function createCommentEditor(parent, text, people, tasks = null) {
   });
 }
 
-/** Replaces the text from outside (a ticked checkbox, a restored draft); the nav guard doesn't apply. */
-export function setEditorText(view, text) {
+/**
+ * Replaces the text from outside (a ticked checkbox, a restored draft); the nav guard doesn't apply.
+ * `undo: false` keeps it out of the undo steps, for what the person didn't do: Ctrl+Z then takes back their own last edit.
+ */
+export function setEditorText(view, text, { undo = true } = {}) {
+  text = toLf(text); // the editor's own text has LF only
   const old = view.state.doc.toString();
   if (old === text) return;
   // Only the part that differs is replaced: the cursor and the scroll stay where they are in the rest.
@@ -440,7 +444,9 @@ export function setEditorText(view, text) {
   let start = 0, end = 0;
   while (start < most && old[start] === text[start]) start++;
   while (end < most - start && old[old.length - 1 - end] === text[text.length - 1 - end]) end++;
-  view.dispatch({ changes: { from: start, to: old.length - end, insert: text.slice(start, text.length - end) }, filter: false });
+  view.dispatch({ changes: { from: start, to: old.length - end, insert: text.slice(start, text.length - end) }, filter: false,
+    // CodeMirror's Transaction class, which the vendored file doesn't export by name.
+    annotations: undo ? [] : view.state.update({}).constructor.addToHistory.of(false) });
 }
 
 /** Their version on the left (read-only), mine on the right (editable). */

@@ -111,7 +111,7 @@ try {
    'Tasks/Active.md':task('X-3','In Progress','[[Sprint 1]]'),
    'Tasks/Done.md':task('X-4','Done','[[Sprint 1]]'),
    'Tasks/Save.md':task('X-5','In Progress','[[Sprint 1]]'),
-   'Tasks/Typing.md':task('X-7','In Progress','[[Sprint 1]]'),
+   'Tasks/Typing.md':task('X-7','In Progress','[[Sprint 1]]').replace('type:','part_of: "[[Search & filters]]"\ntype:'),
    'Tasks/Unassigned.md':task('X-6','Done',''),
    'Sprints/Sprint 1.md':`---\nstart: ${addDays(today,-14)}\nend: ${addDays(today,-1)}\n---\n# Sprint 1\n`,
    'Sprints/Sprint 2.md':`---\nstart: ${today}\nend: ${addDays(today,13)}\n---\n# Sprint 2\n`,
@@ -156,6 +156,12 @@ try {
  assert.match(await shown(),/More work\. Still here\.\nLast line\.$/);
  await page.screenshot({path:OUT+'/saved-fields-in-editor.png'});
  console.log('PASS the editor shows the sprint and assignee that Save added, and keeps the cursor');
+ // Undo takes back the person's own edits, never what Save added.
+ const ctrl=async key=>{await page.keyboard.down('Control');await page.keyboard.press(key);await page.keyboard.up('Control');};
+ let steps=0;while(steps<8&&/More work/.test(await shown())){await ctrl('z');steps++;}
+ const undone=await shown();assert.doesNotMatch(undone,/Still here/);assert.doesNotMatch(undone,/More work/);assert.match(undone,/\[\[Sprint 2\]\]/);assert.match(undone,/assignee: Example User/);
+ while(steps--)await ctrl('y');assert.match(await shown(),/More work\. Still here\.\nLast line\.$/);
+ console.log('PASS undo after a save keeps the sprint and assignee');
  // An edit that also ends the work keeps both: a finished task gets neither again.
  const status=async value=>{
   const line=await page.evaluateHandle(()=>[...document.querySelectorAll('.cm-line')].find(l=>l.textContent.startsWith('status:')));
@@ -178,6 +184,7 @@ try {
  await atEnd();await page.keyboard.type(', second part');
  await page.evaluate(()=>window.finishWrite());
  await page.waitForFunction(()=>document.querySelector('.cm-content').textContent.includes('[[Sprint 2]]'));
+ assert.equal(await page.$('dialog[open]'),null,'no conflict is reported');
  await page.keyboard.type(', third part');
  assert.match(await shown(),/First part, second part, third part$/);
  const first=await read('Tasks/Typing.md');assert.match(first,/First part$/);assert.match(first,/sprint: "\[\[Sprint 2\]\]"/);

@@ -27,7 +27,7 @@ import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentio
 import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
-import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, reviveDates } from "./bases.js";
+import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, carryProps, reviveDates } from "./bases.js";
 import { store, readDrafts, packDrafts, upgradeRepo, upgradeInboxOverview, artFor, keepArt } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView } from "./print.js";
@@ -5217,13 +5217,14 @@ async function save() {
     // Saving can add the current sprint and the assignee: the editor gets them too, or the next save would drop them.
     const changed = merged || text !== toLf(before);
     let next = f.text === before ? text : f.text;
-    if (changed && f.text !== before) {
+    if (changed && !merged && f.text !== before) next = carryProps(before, text, f.text);
+    else if (merged && f.text !== before) {
       const carried = mergeNotes(before, f.text, text, { frontMatter: f.kind === "md" });
       if (carried.conflicts || carried.limited) {
         // The accepted save is safe, but rebasing an ambiguous newer draft would let its next save overwrite it.
         treeChanged(f.repo, f.path, res.sha);
         flushDraft();
-        toast(`${merged ? "Combined version saved" : "Saved"}. Your newer edits still need comparison.`, "info");
+        toast("Combined version saved. Your newer edits still need comparison.", "info");
         resolveConflict(f);
         return;
       }
@@ -5233,7 +5234,7 @@ async function save() {
     f.restored = null;
     f.saved = text;
     f.text = next;
-    if (changed) afterOutsideChange(f);
+    if (changed) afterOutsideChange(f, { undo: merged });
     updateDirty();
     flushDraft();
     treeChanged(f.repo, f.path, res.sha);
@@ -5369,10 +5370,10 @@ async function resolveConflict(f) {
   } finally { f.resolving = false; }
 }
 
-function afterOutsideChange(f) {
+function afterOutsideChange(f, { undo = true } = {}) {
   if (app.file !== f) return;
   f.csv = null;
-  if (f.editor) setEditorText(f.editor, f.text);
+  if (f.editor) setEditorText(f.editor, f.text, { undo });
   updateDirty();
   applyMode();
 }
