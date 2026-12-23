@@ -29,9 +29,9 @@ function fillOccupied(root, f, context) {
   if (!blocks.length) return;
   const setup = taskSetupOf(f.repo);
   const all = setup ? taskAssetsOf(f.repo, setup).tasks : null;
-  for (const el of blocks) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    if (!setup || !all) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for occupied assets…")); continue; }
+  context.eachBlock(blocks, (el) => {
+    if (el.parentElement.closest(".embed-page")) return;
+    if (!setup || !all) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for occupied assets…")); return; }
     const onlyConflicts = /^\s*show\s*:\s*conflicts\s*$/im.test(el.querySelector("code")?.textContent ?? "");
     const rows = occupiedAssets(all, setup).filter((r) => !onlyConflicts || r.conflict);
     const conflicts = rows.filter((r) => r.conflict).length;
@@ -50,5 +50,5 @@ function fillOccupied(root, f, context) {
         : h("p", { class: "muted sprint-empty" }, onlyConflicts ? "No two tasks in progress plan to change the same asset."
           : "No task in progress lists assets yet. A task's ```assets block lists them; it counts while the task is in progress or claimed, until it goes to Testing or is done."),
       h("p", { class: "muted assets-hint" }, "From the ```assets blocks of tasks in progress or claimed (not in Testing). A warning, not a lock: check with the other task before you change the same file.")));
-  }
+  });
 }

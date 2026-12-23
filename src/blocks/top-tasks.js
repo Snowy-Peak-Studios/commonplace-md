@@ -90,13 +90,13 @@ function fillTopTasks(root, f, context) {
   const blocks = root.querySelectorAll(".top-tasks-block");
   if (!blocks.length) return;
   const waitDays = waitingDays(noteProps(f.text).waiting_days);
-  for (const el of blocks) {
-    if (el.parentElement.closest(".embed-page")) continue;
+  context.eachBlock(blocks, (el) => {
+    if (el.parentElement.closest(".embed-page")) return;
     const shown = (el.dataset.areas || "").split(",").map((a) => a.trim()).filter(Boolean);
     const box = suggestBox(f.repo, { areas: listProp(shown), shown, who: el.dataset.owner || "", waitDays,
       count: Number(el.dataset.count) || TOP_TASKS_COUNT, countSet: !el.dataset.countDefault,
       order: el.dataset.order || "priority-newest", orderSet: !el.dataset.orderDefault, sprintMode: el.dataset.sprint || "off",
       fields: el.dataset.fieldsDefault ? [...TOP_TASKS_FIELDS] : (el.dataset.fields || "").split(",").filter(Boolean), fieldsSet: !el.dataset.fieldsDefault });
     if (box) el.replaceWith(box);
-  }
+  });
 }

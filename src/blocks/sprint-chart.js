@@ -52,22 +52,22 @@ function sprintChartGraphic(series) {
 
 function fillSprintCharts(body, f, ctx) {
   const { h, fill, app, sprintField, sprintNotes, setup } = ctx;
-  for (const el of body.querySelectorAll(".sprint-chart-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
+  ctx.eachBlock(body.querySelectorAll(".sprint-chart-block"), (el) => {
+    if (el.parentElement.closest(".embed-page")) return;
     const content = h("div", { class: "chart-content" });
     const box = h("section", { class: "sprint-chart", "aria-label": "Sprint chart" }, content);
     el.replaceWith(box);
     const problem = text => fill(content, h("h3", {}, "Sprint chart"), h("p", { role: "status", class: "muted" }, text));
-    if (isLocal(f.repo)) { problem("History unavailable: local vaults have no readable GitHub history. Connect a GitHub vault to draw sprint charts."); continue; }
-    if (!setup || !sprintField(setup)) { problem("Sprints are off in this repo's Task fields."); continue; }
+    if (isLocal(f.repo)) { problem("History unavailable: local vaults have no readable GitHub history. Connect a GitHub vault to draw sprint charts."); return; }
+    if (!setup || !sprintField(setup)) { problem("Sprints are off in this repo's Task fields."); return; }
     let options;
-    try { options = sprintChartOptions(el.querySelector("code")?.textContent ?? ""); } catch (e) { problem(e.message); continue; }
+    try { options = sprintChartOptions(el.querySelector("code")?.textContent ?? ""); } catch (e) { problem(e.message); return; }
     const notes = sprintNotes(f.repo, setup).notes;
-    if (!notes) { problem("Reading sprint dates…"); continue; }
+    if (!notes) { problem("Reading sprint dates…"); return; }
     const today = chartToday(), all = sprints(notes, today), tree = app.trees.get(f.repo.id), version = tree?.version, source = ctx.gh;
     const sprint = options.show === "burndown" ? options.sprint ? pickSprint(all, options.sprint, t => tree.index.resolve(t, f.path))
       : all.find(s => s.path === f.path) ?? pickSprint(all, "current") : null;
-    if (options.show === "burndown" && !sprint) { problem("No matching sprint is available. Set sprint: to a sprint's name, or current."); continue; }
+    if (options.show === "burndown" && !sprint) { problem("No matching sprint is available. Set sprint: to a sprint's name, or current."); return; }
     const key = JSON.stringify([options, sprint, all, version, today]);
     const cache = f.sprintCharts ??= new Map();
     if (!cache.has(key) || cache.get(key).source !== source) cache.set(key, { source, series: null, error: null, load: null, views: new Set() });
@@ -101,5 +101,5 @@ function fillSprintCharts(body, f, ctx) {
     }
     entry.views.add({ box, draw }); draw();
     if (!entry.series && !entry.error) setTimeout(load, 0);
-  }
+  });
 }

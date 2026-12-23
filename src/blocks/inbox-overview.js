@@ -24,17 +24,17 @@ function fillInboxOverview(root, f, context) {
   const blocks = [...root.querySelectorAll(".inbox-overview-block")];
   if (!blocks.length) return;
   const prefs = overviewPrefs();
-  for (const el of blocks) {
+  context.eachBlock(blocks, (el) => {
     const message = f.repo.local !== "browser" || el.parentElement.closest(".embed-page")
       ? "An inbox overview can run only in its private browser-local dashboard, never in a shared note or embed."
       : !prefs.enabled ? "Inbox overview is off. Enable it in Settings › This device."
         : prefs.repo !== f.repo.id || prefs.path !== f.path ? "This is not the private dashboard selected in Settings."
           : blocks.length !== 1 ? "Use one overview block per dashboard; choose separate notes for separate contexts."
             : f.dirty ? "Save the dashboard before reading its selected sources." : "";
-    if (message) { fill(el, h("p", { class: "note" }, message)); continue; }
+    if (message) { fill(el, h("p", { class: "note" }, message)); return; }
     const options = el.querySelector("code")?.textContent || "";
     // Repainting the note (layout, task settings) keeps this scan; only opening or Refresh reads again.
-    if (f.overview?.options === options && f.overview.el.isConnected) { el.replaceWith(f.overview.el); continue; }
+    if (f.overview?.options === options && f.overview.el.isConnected) { el.replaceWith(f.overview.el); return; }
     f.overview = { options, el };
     const current = () => app.file === f && !f.dirty && el.isConnected && overviewPrefs().enabled
       && overviewPrefs().repo === f.repo.id && overviewPrefs().path === f.path;
@@ -51,7 +51,7 @@ function fillInboxOverview(root, f, context) {
         forget: (key) => { const kept = store.get("inboxOverviewSourceSettings", {}); if (kept && typeof kept === "object") { delete kept[key]; store.set("inboxOverviewSourceSettings", kept); } },
       });
     }).catch(() => { if (current()) fill(el, h("p", { class: "note error" }, "Couldn't load the inbox overview. Reload and try again.")); });
-  }
+  });
 }
 
 /** Only this adapter reads sources. The renderer receives data and source links, never write access. */

@@ -428,3 +428,16 @@ details.callout[open] > summary::after { transform: rotate(45deg); }
 .embed-body { display: block; padding: 2px 18px 6px; font-size: 0.96em; }
 .embed-body > :first-child { margin-top: 0.7em; }
 .embed-body .sk { margin: 12px 0; }
+/* A part of the note that couldn't be drawn. */
+.draw-failed {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 1.2em 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+}
+.draw-failed .icon { margin-top: 3px; color: var(--warn); }
+.draw-failed > span { min-width: 0; overflow-wrap: anywhere; }

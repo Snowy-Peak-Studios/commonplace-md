@@ -240,7 +240,12 @@ export function createMarkdown() {
     const lang = fenceLanguage(token.info);
     // A block from src/blocks/: its placeholder, which the app fills (or its code, if the block says so).
     const block = BLOCK_FOR_FENCE.get(lang);
-    const placeholder = block && blockPlaceholder(block, token, { lang, esc, md, env });
+    let placeholder = null;
+    try {
+      placeholder = block && blockPlaceholder(block, token, { lang, esc, md, env });
+    } catch (e) { // its code shows instead, and the rest of the note as always
+      console.error(e);
+    }
     if (placeholder != null) return withLine(placeholder, token);
     if (token.level === 0 && !env.inNoteSection && Object.hasOwn(NOTE_SECTIONS, lang)) {
       const title = NOTE_SECTIONS[lang];

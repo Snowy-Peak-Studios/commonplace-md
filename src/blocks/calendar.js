@@ -204,7 +204,7 @@ const shown = new Map(); // which note's which block -> { source, view, day }: w
 
 function fillCalendars(root, f, ctx) {
   const { fill, h, notesWithProps, taskSetupOf } = ctx;
-  [...root.querySelectorAll(".calendar-block")].forEach((el, n) => {
+  ctx.eachBlock(root.querySelectorAll(".calendar-block"), (el, n) => {
     // Embedded pages keep their fence, as other task blocks do.
     if (el.parentElement.closest(".embed-page")) return;
     const source = el.querySelector("code")?.textContent ?? "";

@@ -65,7 +65,7 @@ export default {
       body.querySelectorAll(':scope > details[data-section="work-history"]').forEach(el => el.remove());
       body.querySelectorAll('.app-block[data-block="commits"]').forEach(el => { if (!el.dataset.task && !el.closest(".embed-page")) el.remove(); });
     }
-    fillAppBlocks(body, {
+    fillAppBlocks(ctx, body, {
       subtasks: isTask && (() => ctx.subtasksBox(f, setup)),
       relations: isTask && (() => ctx.relationsBox(f, setup)),
       commits: isTask && (() => ctx.commitsBox(f, props)),
@@ -82,13 +82,13 @@ export default {
  * A box with nothing to show leaves no trace; a block on a page that isn't a task (or a sprint), or one
  * inside an embedded page, keeps its code, as it does outside the app. No block, no box.
  */
-function fillAppBlocks(body, boxes, other) {
-  for (const el of body.querySelectorAll(".app-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
+function fillAppBlocks(ctx, body, boxes, other) {
+  ctx.eachBlock(body.querySelectorAll(".app-block"), (el) => {
+    if (el.parentElement.closest(".embed-page")) return;
     // A block with a `task:` (or, for a sprint, `sprint:`) line shows that task's or sprint's box, on any page.
     const box = (el.dataset.task || el.dataset.sprint) && other ? other(el.dataset.block, el.dataset) : undefined;
-    if (box !== undefined) { el.replaceWith(box ?? ""); continue; }
+    if (box !== undefined) { el.replaceWith(box ?? ""); return; }
     const make = boxes[el.dataset.block];
     if (make) el.replaceWith(make(el.dataset, el) ?? "");
-  }
+  });
 }

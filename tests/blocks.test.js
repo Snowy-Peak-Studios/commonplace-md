@@ -86,3 +86,24 @@ test("index.html links each shared stylesheet in src/styles/ once, phone.css las
   assert.ok(!html.includes("src/styles.css"));
   for (const f of files) assert.ok(sw.includes(`  "src/styles/${f}",\n`), `sw.js caches src/styles/${f}`);
 });
+
+test("a block whose placeholder fails shows as code, and the rest of the note renders", () => {
+  const block = BLOCK_FOR_FENCE.get("occupied"), { placeholder } = block, { error } = console;
+  const logged = [];
+  block.placeholder = () => { throw new Error("broken"); };
+  console.error = (e) => logged.push(e.message);
+  try {
+    const { html } = renderNote(createMarkdown(), "Before\n\n```occupied\nshow: conflicts\n```\n\nAfter\n", env);
+    assert.match(html, /Before[\s\S]*<code[^>]*>show: conflicts\n<\/code>[\s\S]*After/);
+    assert.deepEqual(logged, ["broken"]);
+  } finally {
+    if (placeholder) block.placeholder = placeholder; else delete block.placeholder;
+    console.error = error;
+  }
+});
+
+test("each block draws its elements one by one with ctx.eachBlock, so one that fails doesn't stop the others", () => {
+  for (const file of readdirSync(new URL("../src/blocks/", import.meta.url)).filter((f) => f.endsWith(".js") && f !== "index.js")) {
+    assert.match(read(`src/blocks/${file}`), /\.eachBlock\(/, `${file} uses eachBlock`);
+  }
+});

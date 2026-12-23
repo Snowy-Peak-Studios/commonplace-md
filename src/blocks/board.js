@@ -62,17 +62,17 @@ function fillBoards(root, f, context) {
   if (!blocks.length || !setup || !tree) return;
   const tasks = taskNotes(f.repo, setup);
   const resolve = (target, from) => tree.index.resolve(target, from);
-  for (const [index, el] of [...blocks].entries()) {
+  context.eachBlock(blocks, (el, index) => {
     let options;
-    try { options = boardOptions(el.querySelector("code").textContent); } catch (e) { el.replaceWith(h("p", { class: "bad", role: "status" }, e.message)); continue; }
+    try { options = boardOptions(el.querySelector("code").textContent); } catch (e) { el.replaceWith(h("p", { class: "bad", role: "status" }, e.message)); return; }
     const sprintList = options.sprint ? sprintNotes(f.repo, setup).notes : [];
     if (!tasks.notes || !sprintList) {
       fill(el, h("p", { class: "board-muted", role: "status" }, "Loading board…"));
-      continue;
+      return;
     }
     const sprint = options.sprint ? pickSprint(sprints(sprintList, isoDate()), options.sprint, (target) => resolve(target, f.path)) : null;
     const identity = f.myBoards?.get(index) ?? null;
     const columns = boardColumns(tasks.notes, options, setup, { sprint, resolve, identity });
     el.replaceWith(taskBoard(f, columns, setup, options, index, identity));
-  }
+  });
 }

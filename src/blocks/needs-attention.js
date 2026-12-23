@@ -59,12 +59,12 @@ export default {
 /** Puts the box where each ```needs-attention block is (the top of an inbox), but not inside an embed. */
 function fillAttention(root, f, context) {
   ({ attentionBox } = ctx = context);
-  for (const el of root.querySelectorAll(".attention-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
+  context.eachBlock(root.querySelectorAll(".attention-block"), (el) => {
+    if (el.parentElement.closest(".embed-page")) return;
     const show = (el.dataset.show || "questions,mentions").split(",").filter(Boolean);
     let reviewStatuses = ["Testing"];
     try { reviewStatuses = JSON.parse(el.dataset.reviewStatuses || '["Testing"]'); } catch { /* use Testing for an older block */ }
     const box = attentionBox(f.repo, { owner: el.dataset.owner || "", login: el.dataset.login || "", show, showSet: !el.dataset.showDefault, reviewStatuses, note: f });
     if (box) el.replaceWith(box);
-  }
+  });
 }

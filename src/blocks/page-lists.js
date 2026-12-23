@@ -27,8 +27,8 @@ export default {
  */
 function fillPageLists(root, f, context) {
   ({ app, cleanDir, dirName, fill, h, hrefFor, linkEnv, md, notesWithProps, sanitize, shownName, taskSetupOf } = ctx = context);
-  for (const el of root.querySelectorAll(".page-list-block")) {
-    if (el.parentElement.closest(".embed-page")) continue;
+  context.eachBlock(root.querySelectorAll(".page-list-block"), (el) => {
+    if (el.parentElement.closest(".embed-page")) return;
     const kind = el.dataset.kind;
     // An empty block shows its name as its source (see markdown.js), which is no option.
     const source = el.querySelector("code").textContent;
@@ -37,10 +37,10 @@ function fillPageLists(root, f, context) {
     const depth = options && typeof options === "object" ? pageListDepth(kind, options) : null;
     if (depth == null) {
       fill(el, h("p", { class: "muted" }, kind === "toc" ? "Check this toc block: depth is 2 to 6 (the smallest heading it shows)." : "Check this subpages block: depth is 1 to 3 (how many levels of pages)."));
-      continue;
+      return;
     }
     el.replaceWith(kind === "toc" ? tocBox(root, f, depth) : subpagesBox(f, depth, linkTarget(options.page)));
-  }
+  });
 }
 
 function tocBox(root, f, depth) {

@@ -23,15 +23,15 @@ function fillAiTime(root, f, context) {
   const setup = taskSetupOf(f.repo);
   if (!blocks.length || !setup) return;
   const entry = taskNotes(f.repo, setup);
-  for (const el of blocks) {
+  context.eachBlock(blocks, (el) => {
     // Embedded pages retain their fence, as other app blocks do.
-    if (el.parentElement.closest(".embed-page")) continue;
-    if (!entry.notes) { fill(el, h("p", { class: "muted", role: "status" }, "Loading AI work history…")); continue; }
+    if (el.parentElement.closest(".embed-page")) return;
+    if (!entry.notes) { fill(el, h("p", { class: "muted", role: "status" }, "Loading AI work history…")); return; }
     let options;
     try { options = yamlLoad(el.querySelector("code").textContent) || {}; }
-    catch { fill(el, h("p", { class: "muted" }, "Check this ai-work-time block: use group: area-type, area or type.")); continue; }
+    catch { fill(el, h("p", { class: "muted" }, "Check this ai-work-time block: use group: area-type, area or type.")); return; }
     const group = options.group || "area-type";
-    if (!["area-type", "area", "type"].includes(group)) { fill(el, h("p", { class: "muted" }, "Use group: area-type, area or type.")); continue; }
+    if (!["area-type", "area", "type"].includes(group)) { fill(el, h("p", { class: "muted" }, "Use group: area-type, area or type.")); return; }
     const groups = aiTimeGroups(aiTimeSamples(entry.notes, setup), group);
     const largest = groups[0]?.mean || 1;
     el.replaceWith(h("section", { class: "ai-time-chart", "aria-label": "AI work history" },
@@ -43,5 +43,5 @@ function fillAiTime(root, f, context) {
         h("small", { class: "muted" }, `Observed ${aiTimeLabel(g.min)}–${aiTimeLabel(g.max)}${g.count === 1 ? " · one sample" : ""}`))))
         : h("p", { class: "muted" }, "No completed AI tasks with valid work_time minutes and these grouping fields yet."),
       h("small", { class: "muted" }, "work_time is AI-only whole minutes. Missing or invalid values, cancelled tasks and epics are excluded. History does not predict a guaranteed finish time.")));
-  }
+  });
 }

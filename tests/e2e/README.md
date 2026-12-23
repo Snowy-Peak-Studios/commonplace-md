@@ -129,6 +129,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node weak-connection.mjs <screenshots-folder>` saves a note GitHub gets but never answers: after about 20 seconds the save waits on the device, and the next one goes on it with no false conflict. The vault is fictional and every GitHub request is answered in the script.
 
+## A block that fails
+
+`node block-fails.mjs <screenshots-folder>` breaks a few blocks on purpose as their code loads: each leaves a short message in its place, the rest of the note is drawn and can be edited, and a task whose form fails still opens. A vault in the browser only, no request to GitHub.
+
 ## Two tabs
 
 `node two-tabs.mjs <screenshots-folder>` opens the app in two tabs: a vault added, renamed or removed in one shows in the other, and survives a Settings form the other had open before. Vaults in the browser only, no request to GitHub.

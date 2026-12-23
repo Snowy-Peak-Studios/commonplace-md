@@ -39,7 +39,7 @@ function fillNewTasks(root, f, context) {
   const boxes = [...root.querySelectorAll("section.newtasks")].filter((el) => !el.closest(".embed-page"));
   const boxAt = (n) => [...f.dom.preview.querySelectorAll("section.newtasks")].filter((el) => !el.closest(".embed-page"))[n];
   f.newTaskDrafts ||= new Map();
-  boxes.forEach((el, n) => {
+  context.eachBlock(boxes, (el, n) => {
     const start = Number(el.dataset.start), close = Number(el.dataset.close);
     if (!(start >= 0 && close > start)) return;
     const source = f.text.split("\n").slice(start + 1, close).join("\n");

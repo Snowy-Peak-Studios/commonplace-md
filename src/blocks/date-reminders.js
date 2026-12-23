@@ -74,13 +74,13 @@ function fillReminders(root, f, ctx) {
   if (!blocks.length) return;
   const setup = taskSetupOf(f.repo);
   const notes = setup ? taskNotes(f.repo, setup).notes : null;
-  for (const el of blocks) {
+  ctx.eachBlock(blocks, (el) => {
     // Embedded pages keep their fence, as other task blocks do.
-    if (el.parentElement.closest(".embed-page")) continue;
-    if (!setup || !notes) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for due tasks…")); continue; }
+    if (el.parentElement.closest(".embed-page")) return;
+    if (!setup || !notes) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for due tasks…")); return; }
     let options;
     try { options = dateRemindersOptions(el.querySelector("code")?.textContent); }
-    catch (e) { fill(el, h("p", { class: "bad", role: "status" }, e.message)); continue; }
+    catch (e) { fill(el, h("p", { class: "bad", role: "status" }, e.message)); return; }
     const groups = dateReminders(notes, setup, isoDate(), options);
     const count = groups.overdue.length + groups.today.length + groups.soon.length;
     const row = (t) => h("li", {},
@@ -100,5 +100,5 @@ function fillReminders(root, f, ctx) {
         group(options.days === 1 ? "Due tomorrow" : `Due in the next ${options.days} days`, groups.soon, "dr-soon"),
       ] : h("p", { class: "muted sprint-empty" }, options.days
         ? `Nothing is due today, overdue or due in the next ${plural(options.days, "day")}.` : "Nothing is due today or overdue.")));
-  }
+  });
 }

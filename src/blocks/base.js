@@ -13,7 +13,7 @@ export default {
   ],
   /** Not inside an embedded page: there the code stays. */
   fill(body, f, ctx) {
-    [...body.querySelectorAll(".base-block")].forEach((el, n) => {
+    ctx.eachBlock(body.querySelectorAll(".base-block"), (el, n) => {
       if (el.parentElement.closest(".embed-page")) return;
       el.replaceWith(ctx.baseView(f.repo, f.path, { source: el.querySelector("code")?.textContent ?? "", n }));
     });

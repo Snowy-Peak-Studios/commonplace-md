@@ -14,6 +14,8 @@
 //   inserts      its Insert menu entries (see src/inserts.js for the fields)
 //   fill         (body, f, ctx) => draws every placeholder of this block in a rendered note; ctx holds the app's
 //                helpers and this render's task setup (blockContext in src/app.js). Runs in the browser only.
+//                It goes through them with ctx.eachBlock(elements, (el, n) => …): one that fails shows a short
+//                message in its place, and the rest of the note is drawn.
 // Modules here may import the app's other modules, but not src/app.js or src/markdown.js.
 import taskBoxes from "./task-boxes.js";
 import githubIssue from "./github-issue.js";

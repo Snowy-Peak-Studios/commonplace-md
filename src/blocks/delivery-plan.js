@@ -31,19 +31,19 @@ function fillPlans(root, f, ctx) {
   const setup = taskSetupOf(f.repo), tree = app.trees.get(f.repo.id);
   if (!blocks.length || !setup || !tree) return;
   const resolve = (target, from) => tree.index.resolve(target, from);
-  for (const el of blocks) {
+  ctx.eachBlock(blocks, (el) => {
     const say = (text, cls = "bad") => el.replaceWith(h("p", { class: cls, role: "status" }, text));
     let options;
-    try { options = deliveryPlanOptions(el.querySelector("code").textContent); } catch (e) { say(e.message); continue; }
-    if (!sprintField(setup)) { say("Sprints are off in this repo's Task fields. Turn on Sprint to plan by sprint."); continue; }
+    try { options = deliveryPlanOptions(el.querySelector("code").textContent); } catch (e) { say(e.message); return; }
+    if (!sprintField(setup)) { say("Sprints are off in this repo's Task fields. Turn on Sprint to plan by sprint."); return; }
     const tasks = taskNotes(f.repo, setup).notes, all = sprintNotes(f.repo, setup).notes;
-    if (!tasks || !all) { fill(el, h("p", { class: "dp-muted", role: "status" }, "Loading delivery plan…")); continue; }
+    if (!tasks || !all) { fill(el, h("p", { class: "dp-muted", role: "status" }, "Loading delivery plan…")); return; }
     const today = isoDate(), list = sprints(all, today);
     const plan = deliveryPlan(tasks, list, options, setup, { resolve, today });
-    if (!plan.columns.some((c) => c.path)) { say("No sprints with dates yet. Give a sprint note a start and an end date to plan with it.", "dp-muted"); continue; }
+    if (!plan.columns.some((c) => c.path)) { say("No sprints with dates yet. Give a sprint note a start and an end date to plan with it.", "dp-muted"); return; }
     const running = list.filter((s) => s.when === "now"), current = running.length === 1 ? running[0] : null;
     el.replaceWith(planView(plan, options, current));
-  }
+  });
 
   function planView(plan, options, current) {
     const writable = canWrite(f.repo);

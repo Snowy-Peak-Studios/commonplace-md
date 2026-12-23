@@ -55,9 +55,9 @@ function fillLocalOnlyLinks(root, f, context) {
   const blocks = root.querySelectorAll(".local-only-block");
   if (!blocks.length) return;
   const { links } = localOnlyLinksOf(f.repo);
-  for (const el of blocks) {
-    if (el.parentElement.closest(".embed-page")) continue;
-    if (!links) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for links into _local_only…")); continue; }
+  context.eachBlock(blocks, (el) => {
+    if (el.parentElement.closest(".embed-page")) return;
+    if (!links) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for links into _local_only…")); return; }
     el.replaceWith(h("section", { class: "occupied local-only-links", "aria-label": "Links into _local_only" },
       h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Links into _local_only"),
         h("span", { class: "st-count" }, `${links.length} ${links.length === 1 ? "link" : "links"}`)),
@@ -68,5 +68,5 @@ function fillLocalOnlyLinks(root, f, context) {
           h("span", { class: "occupied-tasks" }, h("code", {}, l.raw), h("span", { class: "muted" }, " → "), l.target))))
         : h("p", { class: "muted sprint-empty" }, "No note links into a _local_only folder."),
       h("p", { class: "muted assets-hint" }, `A ${LOCAL_ONLY} folder is for notes that stay on one device (list it in the repo's .gitignore), so a link into it from anywhere else leads nowhere for everyone else. Notes inside one may link to each other.`)));
-  }
+  });
 }

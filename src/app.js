@@ -1723,8 +1723,38 @@ const previewLater = debounce(() => renderPreview(), 250);
  * helpers are defined further down this file.
  */
 let blockHelpers = null;
+
+/** What stands in for a part of a note that couldn't be drawn. */
+function drawFailed(what, e, line = null) {
+  console.error(e);
+  return h("p", { class: "draw-failed", role: "status", "data-src-line": line }, icon("warning"),
+    h("span", {}, `This ${what} couldn't be shown. `, h("small", { class: "muted" }, e?.message || String(e))));
+}
+
+/** Draws one part of a note; when that fails, the rest of the note goes on with what `instead` gives. */
+function drawPart(draw, instead = (e) => { console.error(e); return null; }) {
+  try { return draw(); } catch (e) { return instead(e); }
+}
+
+/** What a block is called in a note: the name of its fence. */
+const blockName = (el) => `${el.dataset.block || el.dataset.kind || BLOCKS.find((b) => el.classList.contains(b.className))?.fences[0] || "part"} block`;
+
+/** Draws the blocks of one kind one by one; one that fails leaves a message in its place, and the others are drawn. */
+function eachBlock(elements, draw, name = blockName) {
+  [...elements].forEach((el, n) => {
+    const place = document.createComment(""), what = name(el); // its place, also once something else stands there
+    el.before(place);
+    const after = el.nextSibling;
+    try { draw(el, n); } catch (e) {
+      while (place.nextSibling && place.nextSibling !== after) place.nextSibling.remove();
+      place.after(drawFailed(what, e, el.dataset.srcLine));
+    }
+    place.remove();
+  });
+}
+
 const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
-  app, md, mirror, h, fill, sanitize, isLocal, shownName, dirName, cleanDir, fullPath, hrefFor, linkEnv, loginFor,
+  app, md, mirror, h, fill, eachBlock, sanitize, isLocal, shownName, dirName, cleanDir, fullPath, hrefFor, linkEnv, loginFor,
   loadTree, redrawNote, readNotes, readMarker, baseCache, keepBaseCache, chunks, BLOBS_PER_QUERY, IS_SHA,
   notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes,
   overviewPrefs, loadOverviewModule, reviewSummary, taskBoard, moveTaskSprint, suggestBox, attentionBox,
@@ -1750,14 +1780,15 @@ function renderPreview() {
   if (!canWrite(f.repo)) for (const box of body.querySelectorAll("input.task")) box.disabled = true;
   fillEmbeds(body, f.repo, f.path);
   fillBases(body, f.repo, f.path);
-  const commentFocus = fillComments(body, f);
+  const commentFocus = drawPart(() => fillComments(body, f));
   // A task shows its project's fields as a form, and the other properties in the box below it.
   const setup = usable(f.repo) ? taskSetupOf(f.repo) : null;
   if (usable(f.repo) && !setup) {
     loadTaskSetup(f.repo).then(() => { if (app.file === f && f.dom?.preview.isConnected && f.kind === "md") renderPreview(); });
   }
   const isTask = setup && isSetupTask(setup, f.path);
-  const form = isTask && canWrite(f.repo) ? taskForm(f, setup) : null;
+  let formFailed = null;
+  const form = isTask && canWrite(f.repo) ? drawPart(() => taskForm(f, setup), (e) => { formFailed = drawFailed("task's form", e); }) : null;
   // A task with a ```commits block shows its commits there, not again among its properties.
   const ownCommits = isTask && (hasBlock(f.text, "commits") || hasOwnTaskHistory(f.text));
   const inForm = isTask ? new Set([ASSIGNMENT_ID, ...(ownCommits ? ["commits"] : []), ...(form ? setup.fields.filter((x) => x.on).map((x) => x.prop.toLowerCase()) : [])]) : null;
@@ -1766,7 +1797,13 @@ function renderPreview() {
   const isSprint = setup && !isTask && isSprintNote(setup, f.path);
   // The blocks in src/blocks/ draw their own boxes.
   const ctx = blockContext({ setup, isTask, isSprint, props });
-  for (const block of BLOCKS) block.fill?.(body, f, ctx);
+  for (const block of BLOCKS) {
+    drawPart(() => block.fill?.(body, f, ctx), (e) => { // before its first block: none of them can be drawn
+      const left = [...body.querySelectorAll(`.${block.className}`)].filter((el) => !el.parentElement.closest(".embed-page"));
+      if (!left.length) console.error(e);
+      for (const el of left) el.replaceWith(drawFailed(blockName(el), e, el.dataset.srcLine));
+    });
+  }
   // Boards keep where they were scrolled to.
   const previousBoards = [...f.dom.preview.querySelectorAll(".board-columns")].map((board) => board.scrollLeft);
   if (previousBoards.some(Boolean)) {
@@ -1777,12 +1814,13 @@ function renderPreview() {
   // A task opens with its title, then its fields, the AI estimate and its Properties, closed until opened.
   // An inbox's Properties (owner, github, what was seen) start closed too, so its tasks come first.
   const title = isTask ? taskTitle(body) : null;
-  fillFolds(body, f.repo, f.path);
-  const aiEstimate = isTask ? aiEstimateField(f, setup) : null;
+  drawPart(() => fillFolds(body, f.repo, f.path));
+  const aiEstimate = isTask ? drawPart(() => aiEstimateField(f, setup)) : null;
   const startsClosed = isTask || isInboxPath(f.path, f.repo.inbox, f.repo.inboxes || "");
   const propsOpen = startsClosed ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
-  const pauseInfo = isTask && !form ? taskPauseControls(f, setup, props ?? {}) : null;
-  fill(f.dom.preview, title, form, isTask && !form ? parentTaskLink(f, setup, props) : null, pauseInfo, aiEstimate, frontMatter ? propertiesBox(frontMatter, env, inForm, f.repo, propsOpen) : "", body);
+  const pauseInfo = isTask && !form ? drawPart(() => taskPauseControls(f, setup, props ?? {})) : null;
+  const properties = frontMatter ? drawPart(() => propertiesBox(frontMatter, env, inForm, f.repo, propsOpen), (e) => drawFailed("note's Properties box", e)) : "";
+  fill(f.dom.preview, title, formFailed ?? form, isTask && !form ? drawPart(() => parentTaskLink(f, setup, props)) : null, pauseInfo, aiEstimate, properties, body);
   commentFocus?.focus();
   fitWide(f);
   alignLater();
@@ -4047,14 +4085,8 @@ async function changeTask(repo, path, key, wanted, picker, { said = "", also = (
 
 /** Icons, external links and images: what the sanitized HTML still needs. */
 function decorate(root, repo, fromPath) {
-  fillIcons(root);
   for (const a of root.querySelectorAll('a[href^="http"]')) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
-  fillLinks(root, repo, fromPath);
-  fillImages(root, repo, fromPath);
-  fillMedia(root, repo);
-  fillDiagrams(root);
-  fillMentions(root, repo);
-  fillTaskRefs(root, repo);
+  for (const part of [fillIcons, fillLinks, fillImages, fillMedia, fillDiagrams, fillMentions, fillTaskRefs]) drawPart(() => part(root, repo, fromPath));
 }
 
 /**
@@ -4482,12 +4514,12 @@ function embeddedPart(text, heading) {
 }
 
 function fillEmbeds(root, repo, fromPath) {
-  for (const el of root.querySelectorAll(".embed-page")) {
+  eachBlock(root.querySelectorAll(".embed-page"), (el) => {
     const { path, heading } = el.dataset;
     const head = el.querySelector(".embed-head");
     head.prepend(icon("file"));
     const body = el.querySelector(".embed-body");
-    if (path === fromPath && !heading) { body.remove(); continue; }
+    if (path === fromPath && !heading) { body.remove(); return; }
     fill(body, h("div", { class: "sk" }), h("div", { class: "sk" }));
     pageText(repo, path).then((text) => {
       const part = embeddedPart(text, heading);
@@ -4496,8 +4528,8 @@ function fillEmbeds(root, repo, fromPath) {
       // Its checkboxes belong to the other page, so they can't be ticked from here.
       for (const box of body.querySelectorAll("input.task")) box.disabled = true;
       decorate(body, repo, path);
-    }, (e) => fill(body, h("p", { class: "note error" }, `Couldn't load it: ${e.message}`)));
-  }
+    }).catch((e) => fill(body, h("p", { class: "note error" }, `Couldn't load it: ${e.message}`)));
+  }, () => "embedded page");
 }
 
 // ---- Bases: ![[X.base]] embeds and .base files, shown as tables ----
@@ -4647,13 +4679,13 @@ function loadBase(repo, path, source = null) {
 }
 
 function fillBases(root, repo, fromPath = "") {
-  for (const el of root.querySelectorAll(".embed-base")) {
+  eachBlock(root.querySelectorAll(".embed-base"), (el) => {
     const view = baseView(repo, el.dataset.path);
     // The embed is alone in its paragraph; the table takes the paragraph's place.
     const p = el.parentElement;
     if (p?.tagName === "P" && p.childNodes.length === 1) p.replaceWith(view);
     else el.replaceWith(view);
-  }
+  }, () => "embedded base");
 }
 
 function taskBoard(f, columns, setup, options, index, identity) {
@@ -4859,7 +4891,7 @@ function baseView(repo, path, block = null) {
     const saved = Number(store.get(tabKey, 0));
     tab = Number.isInteger(saved) && saved >= 0 && saved < l.base.views.length ? saved : 0;
     show();
-  }, (e) => fill(body, h("p", { class: "note error" }, `${block ? "This base block can't be read" : "Couldn't load this view"}: ${e.message}`)));
+  }).catch((e) => fill(body, h("p", { class: "note error" }, `${block ? "This base block can't be read" : "Couldn't load this view"}: ${e.message}`)));
   return view;
 }
 
