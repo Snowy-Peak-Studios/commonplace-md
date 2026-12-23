@@ -131,7 +131,7 @@ try {
   const closed = () => page.waitForFunction(() => !document.querySelector("dialog.modal"));
   await claimX2(); await answer("couldn't be checked"); await cancel(); await closed();
   console.log("PASS the Claim dialog says when the other tasks couldn't be checked");
-  // No answer at all: Cancel wins over a Claim that still waits, and after the time limit the person decides.
+  // No answer at all: Escape on a Claim that still waits claims nothing, and after the time limit the person decides.
   await page.evaluate(() => { window.busy = () => new Promise(done => { window.finishRead = done; }); });
   await claimX2(); await press(); await page.waitForFunction(() => window.finishRead);
   await page.keyboard.press("Escape"); await page.evaluate(() => window.finishRead()); await closed();
@@ -151,7 +151,26 @@ try {
   // The next Claim reads again what failed.
   await page.evaluate(() => { window.back = true; });
   await claimX2(); await answer("^$"); await cancel(); await closed();
-  console.log("PASS Cancel wins over a waiting Claim, the check has a time limit, and the next Claim checks again");
+  // The claimed task's own first read fails, the second works: its shared file is still found.
+  await page.evaluate(async () => {
+    for (const key of Object.keys(localStorage)) if (key.includes("taskAssets:")) localStorage.removeItem(key);
+    const { LocalSource } = await import("./src/local.js"), repo = JSON.parse(localStorage.getItem("commonplace:repos"))[0], local = new LocalSource();
+    const { text, sha } = await local.readText(repo, "Tasks/With parent.md");
+    await local.writeText(repo, "Tasks/With parent.md", text.replace("src/free.js", "src/shared.js"), sha, "fixture");
+  });
+  await page.reload({ waitUntil: "networkidle0" });
+  await page.waitForFunction(() => [...document.querySelectorAll(".suggest-row")].some(row => row.textContent.includes("X-2")));
+  await page.evaluate(async () => {
+    const { LocalSource } = await import("./src/local.js"), proto = LocalSource.prototype;
+    window.failed = 0;
+    for (const name of ["readText", "readBlobText"]) {
+      const read = proto[name];
+      proto[name] = function (...args) { return window.failed ? read.apply(this, args) : (window.failed++, Promise.reject(Error("No answer"))); };
+    }
+  });
+  await claimX2(); await answer("src/shared\\.js: X-1 \\(In Progress, Example User\\), X-6"); await cancel(); await closed();
+  assert.equal(await page.evaluate(() => window.failed), 1);
+  console.log("PASS Escape on a waiting Claim claims nothing, the check has a time limit, and the next Claim checks again");
   for (const [path, fields] of [["Names.md", []], ["Custom.md", ["area", "missing", "parent", "priority"]]]) {
     await page.goto(BASE + "#/columns/" + path);
     await page.waitForSelector(".suggest-row");

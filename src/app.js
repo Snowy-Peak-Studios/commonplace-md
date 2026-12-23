@@ -3817,7 +3817,7 @@ async function claimWarning(repo, path) {
     .filter((n) => n.path === path || occupies(n.props, setup) || !known("baseProps", n.path));
   const assets = await readTaskAssets(repo, tree, notes.map((n) => n.path));
   const tasks = notes.map((n) => ({ ...n, assets: ownRepoAssets(repo, assets.get(n.path)) }));
-  const conflicts = assetConflicts({ path, assets: ownRepoAssets(repo, own) }, tasks, setup);
+  const conflicts = assetConflicts({ path, assets: ownRepoAssets(repo, assets.get(path)) }, tasks, setup);
   const partly = tree.truncated || notes.some((n) => !known("baseProps", n.path) || !known("taskAssets", n.path));
   if (!conflicts.length && partly) throw Error("Some tasks couldn't be read.");
   if (!conflicts.length) return "";
