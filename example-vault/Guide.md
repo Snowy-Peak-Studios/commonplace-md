@@ -124,7 +124,7 @@ The box at the top of this page, between `%% nav: ... %%` and `%% /nav %%`, is m
 
 ## Moving between pages
 
-Use Back and Forward in the top bar to retrace the pages you opened. Forward is disabled at the newest page; opening a new page after going back starts a new path. Up opens the parent page. The buttons work with Tab and Enter on a keyboard and by touch on a phone.
+Use Back and Forward in the top bar to retrace the pages you opened. Forward is disabled at the newest page; opening a new page after going back starts a new path. Up opens the parent page. The buttons work with Tab and Enter on a keyboard and by touch. On a phone, Forward is in **More (⋯)**, so the page's title has room.
 
 ## Exporting a note
 

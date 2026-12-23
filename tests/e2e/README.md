@@ -185,7 +185,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Top bar width
 
-`node toolbar-fit.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. It opens a saved and a changed note at 17 widths from 320 to 1280 px, also with the Inbox and Up buttons and the longer Upload label, and fails when a control of the top bar is off the screen, covered or under 24 px wide. At 320 px it opens the More menu and saves by keyboard and by touch. Phone/desktop light/dark screenshots.
+`node toolbar-fit.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. It opens a saved and a changed note at 17 widths from 320 to 1280 px, also with the Inbox and Up buttons and the longer Upload label, and fails when a control of the top bar is off the screen, covered or under 24 px wide. At 320 px it opens the More menu and saves by keyboard and by touch. Up to 600 px, Forward, Reload and Help must be in the More menu and not in the bar, and the title must keep at least 50 px; Reload and Help are picked there by keyboard and by touch. Phone/desktop light/dark screenshots.
 
 ## Token access and repair
 

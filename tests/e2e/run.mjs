@@ -1281,8 +1281,11 @@ const taskTop = await page.evaluate(() => [...document.querySelector(".preview")
     : el.matches(".ai-time-estimate") ? "estimate" : el.matches("details.props") ? `props:${el.open ? "open" : "closed"}` : el.className || el.tagName)));
 check(taskTop[0] === "title:Invite a friend" && taskTop[1] === "form" && taskTop.slice(2).includes("props:closed")
   && taskTop.indexOf("estimate") < taskTop.indexOf("props:closed"), "a task page shows its title, its fields, the estimate and closed Properties, in that order: " + taskTop.join(", "));
-check(await page.evaluate(() => [...document.querySelectorAll(".preview > .note-body > p")].some((p) => p.textContent.trim() && p.getBoundingClientRect().top < innerHeight)),
-  "and its description starts on the first screen");
+// The relations box above it grows with each task linked to this one, so its height is left out.
+check(await page.evaluate(() => {
+  const relations = document.querySelector(".relations")?.offsetHeight ?? 0;
+  return [...document.querySelectorAll(".preview > .note-body > p")].some((p) => p.textContent.trim() && p.getBoundingClientRect().top - relations < innerHeight - 200);
+}), "and its description starts on the first screen, but for the relations above it");
 await page.focus(".preview > details.props > summary");
 await page.keyboard.press("Enter");
 check(await page.$eval(".preview > details.props", (d) => d.open), "Properties open with the keyboard");
@@ -1305,9 +1308,9 @@ check(!!formPut && formPut.body.message === "T-4: type set to Bug from Commonpla
 // round); Add relation adds one and the x takes one out, each one commit of that one line.
 const relGroups = () => page.$$eval(".relations .rel-group", (gs) => Object.fromEntries(gs.map((g) => [g.querySelector(".rel-label").textContent,
   [...g.querySelectorAll("li")].map((li) => li.textContent + (li.querySelector("button") ? " [x]" : ""))])));
-check(await until(() => document.querySelectorAll(".relations .rel-group").length === 2, 15000), "a task shows its relations");
+check(await until(() => document.querySelectorAll(".relations .rel-group").length === 3, 15000), "a task shows its relations");
 const rel4 = await relGroups();
-check(JSON.stringify(rel4) === JSON.stringify({ "Blocked by": ["T-1Write the welcome noteDone [x]"], "Comes before": ["T-5Add a reading listTo Do"] }),
+check(JSON.stringify(rel4) === JSON.stringify({ "Blocked by": ["T-1Write the welcome noteDone [x]"], "Blocks": ["T-8Share the reading listTo Do"], "Comes before": ["T-5Add a reading listTo Do"] }),
   "its own (which it can take out) and, the other way round, the ones another task links to it with: " + JSON.stringify(rel4));
 check(!(await page.$$eval(".props .prop-key", (k) => k.map((x) => x.textContent))).includes("blocked_by") && !(await page.$("#tf-blocked_by")),
   "relations show only in their box: not in the form or the Properties box");
@@ -1329,7 +1332,7 @@ check(await until(() => document.querySelector("#toast")?.textContent.includes("
 const relPut = puts.slice(putsBeforeRel).find((p) => p.url === contentsUrl(formTask));
 check(!!relPut && relPut.body.message === "T-4: related set to Make a note template from Commonplace.md" && /\nrelated: \["\[\[Make a note template\]\]"\]\n/.test(relPut.text)
   && /\nblocked_by: \["\[\[Write the welcome note\]\]"\]\n/.test(relPut.text), "one commit that adds that one line, a list of links: " + relPut?.body.message);
-check(await until(() => document.querySelectorAll(".relations .rel-group").length === 3, 10000), "and the box shows it");
+check(await until(() => document.querySelectorAll(".relations .rel-group").length === 4, 10000), "and the box shows it");
 const putsBeforeUnrel = puts.length;
 await page.evaluate(() => [...document.querySelectorAll(".relations .rel-group")].find((g) => g.textContent.startsWith("Blocked by")).querySelector("button").click());
 check(await until(() => document.querySelector("#toast")?.textContent.includes("Blocked by: cleared"), 10000), "the x takes one out at once");
@@ -1493,7 +1496,7 @@ const startDialog = await page.evaluate(() => ({
   move: [...document.querySelectorAll('dialog[open] input[type="checkbox"]')].map((b) => b.checked && b.value),
   capacity: document.querySelector("dialog[open] .sprint-plan")?.innerText,
 }));
-check(startDialog.name === "Sprint 3" && startDialog.dates[0] >= isoDate() && startDialog.move.join() === "Tasks/Add a reading list.md",
+check(startDialog.name === "Sprint 3" && startDialog.dates[0] >= isoDate() && startDialog.move.filter(Boolean).join() === "Tasks/Add a reading list.md",
   "it suggests Sprint 3 after Sprint 2, with Sprint 2's unfinished task ticked: " + JSON.stringify(startDialog));
 const expectedCapacity = sprintCapacity(realSprints, await realNotes("Tasks"), { today: isoDate(), resolve: target => `Sprints/${target}.md` });
 // Until one of the example's sprints has ended there is no past capacity: the dialog says so, and counts tasks, not points.

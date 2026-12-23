@@ -25,7 +25,7 @@ These are Commonplace.md's guides. In the app, the **Help** button (the question
 - **Open it:** press the question mark in the top bar (on a phone, **More (⋯) > Help and FAQ**), or go to `#/help` in the app's address. It works before anything is set up, so it can help with the setup.
 - **Move around:** the topics are in a row at the top. A link to another guide stays in Help; a link to another file, like the README or a note in the example vault, opens it on GitHub. **Back** goes to where you were.
 - **Keyboard:** **Tab** to the Help button and press **Enter**; the topics and links are reached with **Tab** too.
-- **Phone:** the same button is in the top bar.
+- **Phone:** open **More (⋯)** in the top bar, then **Help and FAQ**. With a keyboard, **Tab** to More first.
 - **Offline:** the app keeps these pages with its own files, so Help opens with no connection. Pictures show once they've been loaded online. The download has them too.
 
 ## For AI agents
