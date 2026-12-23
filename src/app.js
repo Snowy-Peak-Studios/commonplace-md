@@ -896,6 +896,18 @@ let skipRoute = false;
 /** Set while the unsaved-changes question is open. */
 let askingLeave = false;
 
+/** Whether a vault's page is on screen or loading: one of its files, Find or Backlog. */
+function readingVault() {
+  const page = parseHash().parts[0];
+  return !!app.repo && (page === app.repo.id || page === "find" || page === "backlog");
+}
+
+/** These repos' files are read again when they open next. Not the vault being read now: its page needs its list. */
+function forgetTrees(ids = [...app.trees.keys()]) {
+  const reading = readingVault() ? app.repo.id : null;
+  for (const id of ids) if (id !== reading) app.trees.delete(id);
+}
+
 async function route() {
   if (skipRoute) {
     skipRoute = false;
@@ -908,6 +920,8 @@ async function route() {
   flushDraft();
   closeSideOnPhone();
   const { parts, heading, params } = parseHash();
+  // Any other page than the open file's: whatever still loads for the page before (a note, a slow button) is late now.
+  if (!(app.file && parts[0] === app.file.repo.id && parts.slice(1).join("/") === app.file.path)) ++app.nav;
   if (parts[0] === "join") {
     return DOWNLOAD ? showProblem("Invite links need the app online", "This is the download to try it out: it can't open notes on GitHub. Open the link in the app online instead.") : join(params);
   }
@@ -935,6 +949,7 @@ async function route() {
   if (!repo) {
     const last = app.repos.find((r) => r.id === store.get("lastRepo")) || app.repos[0];
     if (!last) {
+      closeFile();
       app.pageTitle = APP_NAME;
       renderHeader();
       return showMain(emptyState("folder", "No notes repo yet",
@@ -949,7 +964,8 @@ async function route() {
     return;
   }
   const nav = ++app.nav;
-  if (app.repo !== repo) {
+  const switched = app.repo !== repo;
+  if (switched) {
     app.repo = repo;
     store.set("lastRepo", repo.id);
     $("#filter").value = "";
@@ -966,10 +982,10 @@ async function route() {
   try {
     const hadTree = app.trees.has(repo.id);
     [tree] = await Promise.all([loadTree(repo), loadAccess(repo)]);
-    if (!hadTree) { renderTree(); renderShortcuts(); }
+    if (switched || !hadTree) { renderTree(); renderShortcuts(); }
   } catch (e) {
+    if (app.repo === repo && !app.trees.has(repo.id)) fill($("#tree"));
     if (nav === app.nav) {
-      fill($("#tree"));
       if (isLocal(repo)) return showLocalProblem(repo, e);
       // GitHub answers 404 both for a repo that doesn't exist and for one this token may not see.
       const hint = e.status === 404
@@ -3350,8 +3366,9 @@ async function openOverviewSetup() {
       renderRepoPicker(); renderShortcuts();
       location.hash = hrefFor(repo, path);
       if (app.file?.repo.id === repo.id && app.file.path === path) {
+        const nav = ++app.nav;
         const tree = await loadTree(repo, true);
-        await openFile(repo, tree, path, null, ++app.nav);
+        if (nav === app.nav) await openFile(repo, tree, path, null, nav);
       }
       toast("Private overview saved. Its source notes stay in their vaults.", "ok");
     },
@@ -5612,8 +5629,8 @@ async function connect(token, out) {
     gh = client(token, tokenMap());
     store.set("token", token);
     store.set("user", { login: u.login, avatar: u.avatar_url ? `${u.avatar_url}${u.avatar_url.includes("?") ? "&" : "?"}s=64` : "" });
-    app.trees.clear();
-    app.repo = null;
+    forgetTrees();
+    if (!readingVault()) app.repo = null;
     renderWho();
     return true;
   } catch (e) {
@@ -5635,7 +5652,7 @@ async function saveOwnerToken(owner, token, out, check = null) {
     if (check) await new GitHub(token).repo(check);
     store.set("tokens", { ...ownerTokens(), [key]: { token, login: u.login } });
     gh = client(app.token, tokenMap());
-    for (const r of app.repos) if (r.owner.toLowerCase() === key) { app.trees.delete(r.id); app.access.delete(r.id); }
+    ownerTokenChanged(key);
     fill(out, h("li", { class: "ok" }, icon("success"), `The token for ${owner} works (made by ${u.login}).`));
     return true;
   } catch (e) {
@@ -5652,7 +5669,15 @@ function removeOwnerToken(owner) {
   delete all[owner];
   store.set("tokens", all);
   gh = client(app.token, tokenMap());
-  for (const r of app.repos) if (r.owner.toLowerCase() === owner) { app.trees.delete(r.id); app.access.delete(r.id); }
+  ownerTokenChanged(owner);
+}
+
+/** Another token opens this owner's repos now: what they hold and whether they can be saved to is asked again. */
+function ownerTokenChanged(owner) {
+  const repos = app.repos.filter((r) => r.owner.toLowerCase() === owner);
+  forgetTrees(repos.map((r) => r.id));
+  for (const r of repos) app.access.delete(r.id);
+  if (readingVault() && repos.includes(app.repo)) loadAccess(app.repo).then(() => (app.file?.dom ? applyMode() : renderHeader()));
 }
 
 /** The link that brings someone to one shared repo: #/join?owner=…&repo=…&branch=…&label=… */
@@ -5910,10 +5935,15 @@ async function join(params) {
   }
   // A device already connected: its token may be for another owner. Then it needs one for this owner too.
   if (!ownerTokens()[r.owner.toLowerCase()]) {
+    const nav = app.nav;
+    closeFile();
+    app.pageTitle = "";
+    renderHeader();
     showMain(skeleton());
     try { await gh.repo(r); } catch (e) {
-      if ([401, 403, 404].includes(e.status)) return showOwnerToken(r);
+      if ([401, 403, 404].includes(e.status)) return nav === app.nav ? showOwnerToken(r) : undefined;
     }
+    if (nav !== app.nav) return void addRepo(r);
   }
   redirect(hrefFor(addRepo(r)));
 }
@@ -5930,8 +5960,10 @@ function showOwnerToken(r) {
   const out = h("ul", { class: "checks" });
   const go = async () => {
     if (!input.value.trim()) return input.focus();
+    const nav = app.nav;
     if (!(await saveOwnerToken(r.owner, input.value.trim(), out, r))) return;
-    redirect(hrefFor(addRepo(r)));
+    const added = addRepo(r);
+    if (nav === app.nav) redirect(hrefFor(added));
   };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   showMain(h("div", { class: "welcome" },
@@ -5971,16 +6003,18 @@ function showWelcome(joining = null) {
   const out = h("ul", { class: "checks" });
   const go = async () => {
     if (!input.value.trim()) return input.focus();
+    const nav = app.nav;
     if (!(await connect(input.value.trim(), out))) return;
     // The welcome page takes no place in the history: Back must not lead to it once connected.
     // A new device without an invite has no repos yet: the next step is adding one.
     if (!joining) {
       await lookForVaults(true, false);
-      return void redirect(app.repos.length ? "#/" : "#/settings?add=1");
+      if (nav === app.nav) redirect(app.repos.length ? "#/" : "#/settings?add=1");
+      return;
     }
     const r = addRepo(joining);
     store.remove("join");
-    redirect(hrefFor(r));
+    if (nav === app.nav) redirect(hrefFor(r));
   };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   const connectCard = h("div", { class: "card", id: "welcome-github", hidden: !joining },
@@ -6159,7 +6193,9 @@ function renderLocalNote() {
     return fill(el, h("span", {}, icon("folder"), h("span", {}, "This vault's copy is in the folder ", h("b", {}, copy.needsAllow),
       ". The browser asks for your OK each time it's opened.")),
     h("button", { class: "btn small", onclick: async () => {
+      const nav = app.nav;
       if (!(await mirror.allow(r))) return toast("The browser didn't allow the folder.", "error");
+      if (nav !== app.nav) return forgetTrees([r.id]);
       app.trees.delete(r.id);
       el.dataset.key = "";
       app.repo = null;
@@ -6172,7 +6208,11 @@ function renderLocalNote() {
     return fill(el, h("span", {}, icon("device"), h("span", {}, h("b", {}, "Offline:"),
       ` showing the copy on this device${when ? ` from ${when}` : ""}. Saves wait here and go to GitHub when the connection is back`,
       n ? ` (${n} waiting).` : ".")),
-    h("button", { class: "btn small", onclick: async () => { await upload(); reloadFromGitHub(); } }, icon("reload"), "Try again"));
+    h("button", { class: "btn small", onclick: async () => {
+      const nav = app.nav;
+      await upload();
+      if (nav === app.nav) reloadFromGitHub();
+    } }, icon("reload"), "Try again"));
   }
   const browser = r.local === "browser";
   // On a phone the button is its icon alone (phone.css), so the words keep the room; its name stays for screen readers.
@@ -6197,7 +6237,11 @@ const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(b
 function copyField(r) {
   const text = h("small", {}, "…");
   const actions = h("div", { class: "card-actions" });
-  const changed = () => { app.trees.delete(r.id); if (app.repo?.id === r.id) app.repo = null; showSettings(); };
+  const changed = () => {
+    forgetTrees([r.id]);
+    if (app.repo?.id === r.id && !readingVault()) app.repo = null;
+    refreshSettings();
+  };
   (async () => {
     const { folder, clone } = await mirror.place(r);
     if (folder) {
@@ -6284,7 +6328,11 @@ function showLocalProblem(repo, e) {
   closeFile();
   app.pageTitle = repo.label;
   renderHeader();
-  const retry = () => { app.trees.delete(repo.id); route(); };
+  const nav = app.nav;
+  const retry = () => {
+    forgetTrees([repo.id]);
+    if (nav === app.nav) route();
+  };
   const pickAgain = (label, primary) => (canPickFolder() ? h("button", { class: `btn ${primary ? "primary" : "ghost"}`, onclick: async () => {
     const handle = await pickFolder();
     if (handle) { await local.create(repo, { handle }); retry(); }
@@ -6524,13 +6572,19 @@ async function removeLocalVault(r) {
     ? "The app forgets it. The folder and its notes stay on the disk, so you can add it again."
     : "Its notes are deleted from this browser and can't be brought back. Download a copy first to keep them.", "Remove", true);
   if (!ok) return;
+  if (app.file?.repo.id === r.id && (app.file.dirty || hasCaptureDraft(app.file))) return toast(`Not removed: ${shownName(app.file.path)} has unsaved changes. Save or discard them first.`, "error");
   try { await local.remove(r); } catch (e) { toast(e.message, "error"); }
   app.repos = app.repos.filter((x) => x.id !== r.id);
   store.set("repos", app.repos);
+  const open = readingVault() && app.repo.id === r.id;
   app.trees.delete(r.id);
   if (app.repo?.id === r.id) app.repo = null;
   renderRepoPicker();
-  showSettings();
+  if (open) { // its page can't stay, and nothing typed since can be saved there
+    if (app.file) dropDraft(app.file);
+    closeFile();
+    route();
+  } else refreshSettings();
 }
 
 /** Opened straight from a link (or after Settings), the sidebar still shows the last repo's files. */
@@ -6548,6 +6602,12 @@ async function ensureSidebar() {
 
 /** The Settings tab shown last, so redrawing the page after a change stays on it. */
 let settingsTabNow = "";
+
+/** Draws Settings again after a change, only while it's on screen: a slow button must not bring it back later. */
+function refreshSettings() {
+  if ($("#main .settings-page")) showSettings();
+  else if (!app.repo) ensureSidebar(); // Help, say: its file list was forgotten with the change
+}
 
 function showSettings(adding = false, tokenOwner = "", { tab = "", fields = false } = {}) {
   settingsTabNow = settingsTab({ asked: tab, adding, fields, tokenOwner, last: settingsTabNow });
@@ -6608,7 +6668,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       h("button", { class: "btn primary", onclick: async () => {
         const t = tokenInput.value.trim();
         if (!t) return tokenInput.focus();
-        if (await connect(t, out)) { toast("Token saved on this device", "ok"); showSettings(); }
+        if (await connect(t, out)) { toast("Token saved on this device", "ok"); refreshSettings(); }
       } }, "Save token")),
     h("p", { class: "fine" }, Object.keys(ownerTokens()).length
       ? `Saved owner tokens remain in use for: ${Object.keys(ownerTokens()).join(", ")}. Saving the main token keeps them. Update an owner token below if its check fails.`
@@ -6653,7 +6713,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     if (!o) return ownerInput.focus();
     if (!ownerTokenInput.value.trim()) return ownerTokenInput.focus();
     const check = app.repos.find((r) => !isLocal(r) && r.owner.toLowerCase() === o.toLowerCase()) || null;
-    if (await saveOwnerToken(o, ownerTokenInput.value.trim(), ownerOut, check)) { toast(`Token for ${o} saved on this device`, "ok"); showSettings(); }
+    if (await saveOwnerToken(o, ownerTokenInput.value.trim(), ownerOut, check)) { toast(`Token for ${o} saved on this device`, "ok"); refreshSettings(); }
   };
   ownerTokenInput.addEventListener("keydown", (e) => { if (e.key === "Enter") saveOther(); });
   const ownersCard = h("section", { class: "card", id: "owner-tokens" },
@@ -6665,7 +6725,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         h("button", { class: "btn small danger", type: "button", onclick: async () => {
           if (!(await confirmDialog(`Remove the token for ${o}?`, `${o}'s repos go back to the main token, which may not open them.`, "Remove", true))) return;
           removeOwnerToken(o);
-          showSettings();
+          refreshSettings();
         } }, "Remove"))))
       : null,
     h("h3", { class: "owner-tokens-add" }, "Add a token for an owner"),
@@ -6772,7 +6832,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     app.repo = null;
     renderRepoPicker();
     toast("Repos saved", "ok");
-    showSettings();
+    refreshSettings();
   };
   const repos = h("section", { class: "card" },
     h("h2", {}, icon("folder"), "Notes repos"),
@@ -6791,7 +6851,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         const button = e.currentTarget;
         button.disabled = true;
         const added = await lookForVaults(true);
-        if (added?.length) return showSettings();
+        if (added?.length) return refreshSettings();
         button.disabled = false;
         if (added) toast("No new vaults found on GitHub.");
       } }, icon("search"), "Look for vaults"),
@@ -6811,9 +6871,9 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         : size?.files ? ` · in this browser, ${size.files} files, ${formatSize(size.bytes)}` : " · in this browser, nothing kept yet"),
       !folder && size?.files ? h("button", { class: "btn small", type: "button", title: "It's downloaded again the next time the vault opens", onclick: async () => {
         await mirror.drop(r);
-        app.trees.delete(r.id);
+        forgetTrees([r.id]);
         toast(`${r.label}'s copy is dropped from this browser.`, "ok");
-        showSettings();
+        refreshSettings();
       } }, icon("trash"), "Drop the copy") : null);
     });
   }
@@ -6832,7 +6892,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
             e.currentTarget.disabled = true;
             const { uploaded } = await mirror.upload(r, w.path, `Edit ${rel} from ${APP_NAME}`);
             toast(uploaded ? `${shownName(rel)} is on GitHub now.` : `Not uploaded: GitHub can't be reached, or it refused (${WAIT_TEXT[mirror.status(r, w.path)] || "see the note"}).`, uploaded ? "ok" : "error");
-            showSettings();
+            refreshSettings();
           } }, icon("upload"), "Upload") : null));
         waitingBox.hidden = false;
       }
@@ -6857,7 +6917,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     drafts ? h("button", { class: "btn small danger", onclick: async () => {
       if (!(await confirmDialog("Discard every unsaved draft?", "Changes you never saved will be gone.", "Discard all", true))) return;
       try { draftKeys().forEach((k) => localStorage.removeItem(k)); } catch { /* storage blocked */ }
-      showSettings();
+      refreshSettings();
     } }, icon("trash"), "Discard all drafts") : null);
 
   // The download can't reach GitHub: no tokens, no GitHub repos, no app versions to switch between.
