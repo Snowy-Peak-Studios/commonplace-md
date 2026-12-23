@@ -390,7 +390,7 @@ export class Mirror {
       this.has(st, path, sha, true);
     }
     const done = (path) => {
-      const p = st.pending.get(path), settled = record?.settled?.[path];
+      const p = st.pending.get(path), settled = Object.hasOwn(record?.settled ?? {}, path) ? record.settled[path] : null;
       // A later save that is done was made on top of this one, in the same file.
       if (p && settled && (settled.saved > p.saved || (settled.sha === p.sha && settled.saved === p.saved))) return true;
       return !!p?.sha && stored.bases.get(path) === p.sha && !p.sent?.some((x) => x !== p.sha);
@@ -957,10 +957,14 @@ export class Mirror {
     return heldFor(r, this.state(r).pending.get(path));
   }
 
-  /** The person wants a held save here after all: the text `sha` they were asked about, not one saved since. */
-  release(r, path, sha) {
-    const p = this.state(r).pending.get(path);
-    if (p && p.sha === sha) p.to = goesTo(r);
+  /**
+   * The person wants a held save here after all: the text `sha` they were asked about, not one saved since. That is
+   * the text that waits, or what another tool made of it, when that is what the file has now.
+   */
+  async release(r, path, sha) {
+    const files = await this.files(r), p = this.state(r).pending.get(path);
+    if (!p || !sha) return;
+    if (p.sha === sha || (files && await this.inTime(this.shaHere(files, path).catch(() => null), null) === sha)) p.to = goesTo(r);
   }
 
   /** An edit (a status, a tick in a list) must not take a held text along to the other repo. */

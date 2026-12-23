@@ -1805,20 +1805,30 @@ test("Upload here lets only the text go that the person was asked about", async 
     await offline(() => saveCopy(one, gh, A, "second, private\n"));
     if (seen) await two.catchUp(moved);
     gh.writeText = (r, path, text, ...rest) => { if (r.owner === "org") sentTo.push(text); return writeText.call(gh, r, path, text, ...rest); };
-    two.release(moved, A, opened);
+    await two.release(moved, A, opened);
     await two.writeText(gh, moved, A, "first\n", opened, "Edit").catch(() => {});
     await two.flush(moved);
     assert(!sentTo.includes("second, private\n"));
     assert(two.heldFor(moved, A));
   }
   // With nothing saved since, it goes.
-  const { gh, one, two, offline } = await twoTabs();
+  const { gh, mem, one, two, offline } = await twoTabs();
   await offline(() => saveCopy(one, gh, A, "first\n"));
   const opened = (await two.readText(gh, moved, A)).sha;
   await two.catchUp(moved);
-  two.release(moved, A, opened);
+  await two.release(moved, A, opened);
   await two.writeText(gh, moved, A, "first, more\n", opened, "Edit");
   assert.equal(gh.files.get(A).text, "first, more\n");
+  // Another tool changed the file after the save: the person opened that text, and it goes too.
+  await offline(() => saveCopy(one, gh, A, "third\n"));
+  mem.edit(A, "third, by a tool\n");
+  two.state(moved).changed.add(A);
+  const tools = (await two.readText(gh, moved, A)).sha;
+  await two.catchUp(moved);
+  assert(two.heldFor(moved, A));
+  await two.release(moved, A, tools);
+  await two.writeText(gh, moved, A, "third, by a tool, and me\n", tools, "Edit");
+  assert.equal(gh.files.get(A).text, "third, by a tool, and me\n");
 });
 
 test("saves an older version kept go up after an update, with nothing to answer", async () => {
