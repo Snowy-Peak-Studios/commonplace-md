@@ -264,6 +264,7 @@ await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }
 await page.click("#inbox-btn");
 await page.waitForFunction(() => location.hash.includes("Inbox.md") && document.querySelector(".preview h2"));
 check(hashPath(page.url()) === `/${ID}/Notes/Inbox.md`, "the Inbox button opens Notes/Inbox.md: " + hashPath(page.url()));
+await page.waitForSelector(".props"); // Home has an h2 too, so the wait above can end before the inbox is drawn
 await page.$eval(".props", el => { if (!el.open) el.querySelector("summary").click(); });
 const inbox = await page.evaluate(() => ({
   props: document.querySelector(".props")?.textContent, // the inbox opens with its Properties folded, so innerText misses them
@@ -1211,6 +1212,19 @@ check(await page.evaluate(() => localStorage.getItem("commonplace:noteWidth") ==
 await page.goto(at("How To/Markdown and blocks.md"), { waitUntil: "networkidle0" });
 check(await until(() => Math.round(document.querySelector(".doc")?.getBoundingClientRect().width || 0) === 640 && !!document.querySelector(".doc > .note-resize[role=separator][aria-label]")),
   "the note's column is 640 px wide, with a handle on its edge");
+check(await page.evaluate(() => {
+  const handle = document.querySelector(".doc > .note-resize");
+  const light = (color) => color.match(/[\d.]+/g).slice(0, 3).map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const drawn = (part) => { const s = getComputedStyle(handle, part); return s.content !== "none" && !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor) && s.backgroundColor; };
+  const grip = drawn("::before");
+  const [a, b] = [grip || "rgb(0, 0, 0)", getComputedStyle(document.body).backgroundColor].map(light).sort((x, y) => y - x);
+  return !handle.matches(":hover, :focus") && !!drawn("::after") && !!grip && (a + 0.05) / (b + 0.05) >= 3;
+}), "the handle's line and grip show before anyone points at them, the grip with a contrast of 3:1 or more");
+check(await page.evaluate(() => {
+  const tables = [...document.querySelectorAll(".note-body > table")];
+  return tables.length > 0 && tables.every((t) => getComputedStyle(t).backgroundColor === getComputedStyle(document.body).backgroundColor);
+}), "a note's tables cover the handle behind them");
 await shot("8b3-note-width-custom");
 await page.goto(BASE + "#/settings?tab=look", { waitUntil: "networkidle0" });
 await page.waitForSelector(".note-width-pick");
