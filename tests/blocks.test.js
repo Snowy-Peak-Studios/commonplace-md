@@ -87,14 +87,14 @@ test("index.html links each shared stylesheet in src/styles/ once, phone.css las
   for (const f of files) assert.ok(sw.includes(`  "src/styles/${f}",\n`), `sw.js caches src/styles/${f}`);
 });
 
-test("a block whose placeholder fails shows as code, and the rest of the note renders", () => {
+test("a block whose placeholder fails shows a short message and its code, and the rest of the note renders", () => {
   const block = BLOCK_FOR_FENCE.get("occupied"), { placeholder } = block, { error } = console;
   const logged = [];
   block.placeholder = () => { throw new Error("broken"); };
   console.error = (e) => logged.push(e.message);
   try {
     const { html } = renderNote(createMarkdown(), "Before\n\n```occupied\nshow: conflicts\n```\n\nAfter\n", env);
-    assert.match(html, /Before[\s\S]*<code[^>]*>show: conflicts\n<\/code>[\s\S]*After/);
+    assert.match(html, /Before[\s\S]*This occupied block couldn't be shown\.[\s\S]*<code[^>]*>show: conflicts\n<\/code>[\s\S]*After/);
     assert.deepEqual(logged, ["broken"]);
   } finally {
     if (placeholder) block.placeholder = placeholder; else delete block.placeholder;

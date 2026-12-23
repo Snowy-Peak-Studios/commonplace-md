@@ -1139,7 +1139,7 @@ function restoreNoteRoute(f, depthBefore) {
 function closeFile() {
   clearPrintView();
   app.file?.editor?.destroy();
-  app.file?.commentEditors?.forEach(({ view }) => view.destroy());
+  app.file?.commentEditors?.forEach((editor) => editor?.view.destroy());
   app.file = null;
 }
 
@@ -1727,7 +1727,7 @@ let blockHelpers = null;
 /** What stands in for a part of a note that couldn't be drawn. */
 function drawFailed(what, e, line = null) {
   console.error(e);
-  return h("p", { class: "draw-failed", role: "status", "data-src-line": line }, icon("warning"),
+  return h("p", { class: "draw-failed", "data-src-line": line }, icon("warning"),
     h("span", {}, `This ${what} couldn't be shown. `, h("small", { class: "muted" }, e?.message || String(e))));
 }
 
@@ -1742,19 +1742,18 @@ const blockName = (el) => `${el.dataset.block || el.dataset.kind || BLOCKS.find(
 /** Draws the blocks of one kind one by one; one that fails leaves a message in its place, and the others are drawn. */
 function eachBlock(elements, draw, name = blockName) {
   [...elements].forEach((el, n) => {
-    const place = document.createComment(""), what = name(el); // its place, also once something else stands there
-    el.before(place);
-    const after = el.nextSibling;
+    const { parentNode: parent, previousSibling: before, nextSibling: after } = el, what = name(el);
     try { draw(el, n); } catch (e) {
-      while (place.nextSibling && place.nextSibling !== after) place.nextSibling.remove();
-      place.after(drawFailed(what, e, el.dataset.srcLine));
+      // What stands between its neighbours now goes: the block, or what had taken its place already.
+      const next = () => (before ? before.nextSibling : parent.firstChild);
+      while (next() && next() !== after) next().remove();
+      parent.insertBefore(drawFailed(what, e, el.dataset.srcLine), after);
     }
-    place.remove();
   });
 }
 
 const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
-  app, md, mirror, h, fill, eachBlock, sanitize, isLocal, shownName, dirName, cleanDir, fullPath, hrefFor, linkEnv, loginFor,
+  app, md, mirror, h, fill, eachBlock, drawPart, drawFailed, sanitize, isLocal, shownName, dirName, cleanDir, fullPath, hrefFor, linkEnv, loginFor,
   loadTree, redrawNote, readNotes, readMarker, baseCache, keepBaseCache, chunks, BLOBS_PER_QUERY, IS_SHA,
   notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes,
   overviewPrefs, loadOverviewModule, reviewSummary, taskBoard, moveTaskSprint, suggestBox, attentionBox,
@@ -2173,7 +2172,7 @@ function taskHistoryBox(f, of = null) {
   entry.views.add({ box, draw });
   function refresh() {
     for (const view of entry.views) {
-      if (view.box.isConnected) view.draw(); else entry.views.delete(view);
+      if (view.box.isConnected) drawPart(view.draw, (e) => view.box.replaceWith(drawFailed("task history", e))); else entry.views.delete(view);
     }
   }
   function load() {
@@ -3143,7 +3142,7 @@ function fillComments(root, f) {
   const previous = f.commentEditors ?? [];
   const boxes = canWrite(f.repo)
     ? root.querySelectorAll(':scope > section.note-section[data-section="comments"][data-start][data-close]') : [];
-  previous.slice(boxes.length).forEach(({ view }) => view.destroy());
+  previous.slice(boxes.length).forEach((editor) => editor?.view.destroy());
   f.commentEditors = [];
   if (!boxes.length) return null;
 
@@ -3151,7 +3150,7 @@ function fillComments(root, f) {
   const lines = source.split("\n");
   const login = isLocal(f.repo) ? "" : ownerTokens()[f.repo.owner.toLowerCase()]?.login || store.get("user")?.login || "";
   let focused = null;
-  boxes.forEach((box, index) => {
+  boxes.forEach((box, index) => drawPart(() => {
     const start = Number(box.dataset.start), close = Number(box.dataset.close);
     const suggested = commentReply(lines.slice(start + 1, close).join("\n"), login);
     const old = previous[index];
@@ -3159,7 +3158,7 @@ function fillComments(root, f) {
     const view = old?.view ?? createCommentEditor(field, suggested, () => loadMentionable(f.repo), () => loadTaskIds(f.repo));
     if (old && view.state.doc.toString() === old.suggested) setEditorText(view, suggested);
     if (view.hasFocus) focused = view;
-    f.commentEditors.push({ field, view, suggested });
+    f.commentEditors[index] = { field, view, suggested };
     box.append(noteAddForm(field, "comment-add", "Post", (message) => {
       if (app.file !== f || !canWrite(f.repo) || message === suggested.trim()) return;
       if (app.saving) return toast("Wait for the note to finish saving.", "info");
@@ -3175,7 +3174,10 @@ function fillComments(root, f) {
       if (wasDirty) toast("Comment added to your draft. Save the note to post it.", "info");
       else save();
     }, () => view.state.doc.toString()));
-  });
+  }, (e) => {
+    f.commentEditors[index] ??= previous[index]; // what was typed there comes back with the next draw
+    box.append(drawFailed("comment field", e));
+  }));
   return focused;
 }
 
@@ -3713,7 +3715,8 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
       onclick: () => resolveInboxSeen(note, askM ? allFound : null, askA ? allAssignments : null) }, icon("check"), "Resolve all") : null;
     if (seenRows.length) rows.push(h("li", { class: "attention-seen" }, h("details", {}, h("summary", { class: "muted" }, `Seen (${seenRows.length})`), resolve, h("ol", { class: "attention-list" }, seenRows))));
     list.replaceChildren(...rows);
-  }, () => list.replaceChildren(h("li", { class: "muted" }, "The notes couldn't be read.")));
+  }, () => list.replaceChildren(h("li", { class: "muted" }, "The notes couldn't be read.")))
+    .catch((e) => box.replaceWith(drawFailed("needs-attention block", e)));
   return box;
 }
 
@@ -3923,7 +3926,8 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
         : null,
       notNow(n)])),
     !free.length ? h("li", { class: "muted" }, none) : null, waitingList);
-  }, () => fill(list, h("li", { class: "muted" }, "The tasks couldn't be read.")));
+  }, () => fill(list, h("li", { class: "muted" }, "The tasks couldn't be read.")))
+    .catch((e) => box.replaceWith(drawFailed("top-tasks block", e)));
   return box;
 }
 
@@ -4679,12 +4683,14 @@ function loadBase(repo, path, source = null) {
 }
 
 function fillBases(root, repo, fromPath = "") {
-  eachBlock(root.querySelectorAll(".embed-base"), (el) => {
-    const view = baseView(repo, el.dataset.path);
-    // The embed is alone in its paragraph; the table takes the paragraph's place.
+  // An embed alone in its paragraph: the table takes the paragraph's place.
+  const places = [...root.querySelectorAll(".embed-base")].map((el) => {
     const p = el.parentElement;
-    if (p?.tagName === "P" && p.childNodes.length === 1) p.replaceWith(view);
-    else el.replaceWith(view);
+    return p?.tagName === "P" && p.childNodes.length === 1 ? p : el;
+  });
+  eachBlock(places, (el) => {
+    const embed = el.matches(".embed-base") ? el : el.querySelector(".embed-base");
+    el.replaceWith(baseView(repo, embed.dataset.path));
   }, () => "embedded base");
 }
 

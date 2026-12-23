@@ -243,8 +243,9 @@ export function createMarkdown() {
     let placeholder = null;
     try {
       placeholder = block && blockPlaceholder(block, token, { lang, esc, md, env });
-    } catch (e) { // its code shows instead, and the rest of the note as always
+    } catch (e) { // a short message and its code show instead, and the rest of the note as always
       console.error(e);
+      placeholder = `<div><p class="draw-failed"><span>This ${esc(lang)} block couldn't be shown.</span></p><pre><code>${esc(token.content)}</code></pre></div>\n`;
     }
     if (placeholder != null) return withLine(placeholder, token);
     if (token.level === 0 && !env.inNoteSection && Object.hasOwn(NOTE_SECTIONS, lang)) {

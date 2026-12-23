@@ -88,7 +88,7 @@ function fillSprintCharts(body, f, ctx) {
         !burn ? h("p", { class: s.unassigned ? "bad" : "muted" }, (s.unassigned ? `${s.unassigned} completed task${s.unassigned === 1 ? " has" : "s have"} no sprint in these historical snapshots. ` : "") + "Bars count sprint links saved at that time; late backfills are absent. Check unlinked completions before treating this as total throughput.") : null,
         h("details", {}, h("summary", {}, "Chart data"), h("div", { class: "chart-table" }, table)));
     }
-    const refresh = () => { for (const v of entry.views) { if (v.box.isConnected) v.draw(); else entry.views.delete(v); } };
+    const refresh = () => { for (const v of entry.views) { if (v.box.isConnected) ctx.drawPart(v.draw, e => v.box.replaceWith(ctx.drawFailed("sprint-chart block", e))); else entry.views.delete(v); } };
     function load() {
       if (entry.load || !current() || !box.isConnected) return;
       entry.error = null;
