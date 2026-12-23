@@ -5596,7 +5596,7 @@ async function save() {
   if (held) {
     const yes = await confirmDialog("Upload it here?", `${shownName(f.path)} was saved for ${held}. This vault is ${f.repo.owner}/${f.repo.repo} (${f.repo.branch || "main"}) now.`, "Upload here", true);
     if (!yes || app.file !== f || app.saving) return;
-    mirror.release(f.repo, fullPath(f.repo, f.path));
+    mirror.release(f.repo, fullPath(f.repo, f.path), openedSha(f));
   }
   const before = f.text, originalSha = f.sha, client = gh;
   const current = () => app.file === f && gh === client && f.text === before && f.sha === originalSha;

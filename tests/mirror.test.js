@@ -1789,9 +1789,69 @@ test("a save made for one repo in one tab never goes to another through a second
     await two.upload(moved, A, "Edit");
     assert.deepEqual(sentTo, ["org"]);
   }
-  // Saved in both tabs at once: it stays held for the first one.
+  // Saved in both tabs at once: it stays held.
   const held = mergeWaiting({ sha: "b", saved: 2, at: 2, to: "org/notes (main)" }, { sha: "a", saved: 1, at: 1, to: "o/notes (main)" });
-  assert.deepEqual([held.sha, held.to], ["b", "o/notes (main)"]);
+  assert.deepEqual([held.sha, held.to], ["b", "a repo that isn't known"]);
+});
+
+test("Upload here lets only the text go that the person was asked about", async () => {
+  const moved = { ...repo, owner: "org" };
+  for (const seen of [true, false]) { // whether tab two knows of the newer text when the person answers
+    const { gh, one, two, offline } = await twoTabs(), sentTo = [], { writeText } = gh;
+    await offline(() => saveCopy(one, gh, A, "first\n"));
+    const opened = (await two.readText(gh, moved, A)).sha;
+    await two.catchUp(moved);
+    assert(two.heldFor(moved, A));
+    await offline(() => saveCopy(one, gh, A, "second, private\n"));
+    if (seen) await two.catchUp(moved);
+    gh.writeText = (r, path, text, ...rest) => { if (r.owner === "org") sentTo.push(text); return writeText.call(gh, r, path, text, ...rest); };
+    two.release(moved, A, opened);
+    await two.writeText(gh, moved, A, "first\n", opened, "Edit").catch(() => {});
+    await two.flush(moved);
+    assert(!sentTo.includes("second, private\n"));
+    assert(two.heldFor(moved, A));
+  }
+  // With nothing saved since, it goes.
+  const { gh, one, two, offline } = await twoTabs();
+  await offline(() => saveCopy(one, gh, A, "first\n"));
+  const opened = (await two.readText(gh, moved, A)).sha;
+  await two.catchUp(moved);
+  two.release(moved, A, opened);
+  await two.writeText(gh, moved, A, "first, more\n", opened, "Edit");
+  assert.equal(gh.files.get(A).text, "first, more\n");
+});
+
+test("saves an older version kept go up after an update, with nothing to answer", async () => {
+  const { gh, mem, store, one, offline } = await twoTabs();
+  await offline(() => saveCopy(one, gh, A, "mine\n"));
+  for (const key of ["to", "saved"]) delete store.record.pending[A][key];
+  const later = sharedCopy(mem, store);
+  await openCopy(later, gh);
+  assert.equal(gh.files.get(A).text, "mine\n");
+  assert.deepEqual(store.record.pending, {});
+  // A tab that still has the older version writes its older entry back: the newer text stays the one that waits.
+  const older = { sha: "old", at: 1, to: "o/notes (main)", sent: ["old"], error: "e" }, mine = { sha: "new", saved: 5, at: 1, to: "o/notes (main)", sent: ["old", "new"] };
+  assert.equal(mergeWaiting(mine, older, structuredClone(mine)).sha, "new");
+});
+
+test("a conflict settled in one tab is settled in the other, and after the app is opened again", async () => {
+  for (const how of ["theirs", "combined"]) {
+    const { gh, mem, store, one, two, offline } = await twoTabs();
+    await offline(() => saveCopy(one, gh, A, "mine\n"));
+    await gh.set(A, "theirs\n");
+    await openCopy(one, gh);
+    await openCopy(two, gh);
+    assert.deepEqual([one.status(repo, A), two.status(repo, A)], ["conflict", "conflict"]);
+    const opened = await two.readText(gh, repo, A), latest = await two.readText(gh, repo, A, { fresh: true });
+    if (how === "theirs") await two.settle(repo, A, latest.text, latest.sha);
+    else await two.writeText(gh, repo, A, "mine and theirs\n", latest.sha, "Edit", opened.sha);
+    for (const m of [one, two, one, two]) await openCopy(m, gh);
+    const later = sharedCopy(mem, store);
+    await openCopy(later, gh);
+    assert.deepEqual([one, two, later].map((m) => m.status(repo, A)), ["", "", ""], how);
+    assert.equal(textOf(mem, A), gh.files.get(A).text);
+    assert.deepEqual(store.record.pending, {});
+  }
 });
 
 test("a vault folder that is moved away inside its clone keeps the queue", async () => {

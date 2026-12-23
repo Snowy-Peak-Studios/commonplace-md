@@ -96,6 +96,8 @@ export function changedList(kept, change) {
 
 /** How long a save that GitHub already has waits for the copy's disk. After that the disk goes on by itself. */
 const DISK_WAIT = 5000;
+/** How many saves that are done the device's record names. */
+const SETTLED_KEPT = 200;
 
 let persisted = false;
 /** Asks the browser to keep this site's storage when it needs room, once. */
@@ -127,20 +129,22 @@ export function mergeKept(mine, stored, was, pick) {
 
 /**
  * For a note whose waiting save another tab changed: the text saved last stays in the queue. One that is missing there
- * goes only when GitHub has its text (`uploaded`); else it stays, and the next upload asks GitHub. A list can miss one
- * for other reasons: the disk refused it, or a tab with an older version of the app wrote its own list.
+ * goes only when it's `done`: uploaded, or settled by the person; else it stays, and the next upload asks GitHub. A
+ * list can miss one for other reasons, such as a tab with an older version of the app that wrote its own list.
  */
-export function mergeWaiting(mine, stored, was, uploaded = false) {
+export function mergeWaiting(mine, stored, was, done = false) {
   const same = (a, b) => a?.sha === b?.sha && a?.saved === b?.saved; // the same save, not only the same text
   if (!mine) return same(stored, was) ? undefined : stored;
-  if (!stored) return same(mine, was) && uploaded ? undefined : mine;
-  if (alike(mine, was)) return stored;
+  if (!stored) return same(mine, was) && done ? undefined : mine;
+  // An older version of the app doesn't say when a text was saved: one that this one already goes on is no newer.
+  if (alike(mine, was)) return !stored.saved && mine.saved && stored.sha !== mine.sha && mine.sent?.includes(stored.sha) ? mine : stored;
   const newer = (stored.saved ?? 0) > (mine.saved ?? 0) ? stored : mine, older = newer === mine ? stored : mine;
   // What either tab may have sent without an answer is ours, so it's no conflict when GitHub has it.
   const all = [...older.sent ?? [], ...newer.sent ?? []];
   if (all.length) newer.sent = [...new Set([...all.filter((x) => x !== newer.sha), ...all.filter((x) => x === newer.sha)])];
   newer.at = Math.min(newer.at, older.at);
-  newer.to = older.to ?? UNKNOWN; // the newer text can have the older one in it, so it goes nowhere else
+  // Saved for two repos, or the person let one of the two go: the newer text can have the other in it, so they're asked.
+  if (!older.to || sameName(older.to) !== sameName(newer.to ?? "")) newer.to = UNKNOWN;
   return newer;
 }
 
@@ -239,8 +243,8 @@ export class Mirror {
         st.bases = new Map(Object.entries(meta?.bases || {}));
         st.syncedAt = meta?.syncedAt ?? null;
         st.pending = new Map(Object.entries(meta?.pending || {}));
-        for (const p of st.pending.values()) p.to ??= goesTo(r); // kept by an older version, which didn't say
         this.seenRecord(st, meta);
+        for (const p of st.pending.values()) p.to ??= goesTo(r); // kept by an older version, which didn't say
         st.arrived = Object.entries(arriving || {}).flatMap(([path, shas]) => shas.map((sha) => [path, sha]));
       }
     }
@@ -385,11 +389,13 @@ export class Mirror {
       st.remote.set(path, sha);
       this.has(st, path, sha, true);
     }
-    const uploaded = (path) => {
-      const p = st.pending.get(path);
+    const done = (path) => {
+      const p = st.pending.get(path), settled = record?.settled?.[path];
+      // A later save that is done was made on top of this one, in the same file.
+      if (p && settled && (settled.saved > p.saved || (settled.sha === p.sha && settled.saved === p.saved))) return true;
       return !!p?.sha && stored.bases.get(path) === p.sha && !p.sent?.some((x) => x !== p.sha);
     };
-    for (const path of mergeKept(st.pending, stored.pending, st.kept.pending, (m, s, w, path) => mergeWaiting(m, s, w, uploaded(path)))) {
+    for (const path of mergeKept(st.pending, stored.pending, st.kept.pending, (m, s, w, path) => mergeWaiting(m, s, w, done(path)))) {
       if (st.pending.has(path)) {
         st.pending.get(path).to ??= UNKNOWN;
         st.changed.add(path);
@@ -418,7 +424,14 @@ export class Mirror {
       let next;
       await this.changeRecord(r, (record) => {
         this.mergeRecord(r, st, record);
-        next = structuredClone({ bases: Object.fromEntries(st.bases), syncedAt: st.syncedAt, pending: Object.fromEntries(st.pending) });
+        // The saves that are done are named, so another tab that still has one in its queue lets it go too.
+        const settled = new Map(Object.entries(record?.settled ?? {}));
+        for (const [path, p] of Object.entries(record?.pending ?? {})) {
+          if (st.pending.has(path)) continue;
+          settled.delete(path);
+          settled.set(path, { sha: p.sha, saved: p.saved });
+        }
+        next = structuredClone({ settled: Object.fromEntries([...settled].slice(-SETTLED_KEPT)), bases: Object.fromEntries(st.bases), syncedAt: st.syncedAt, pending: Object.fromEntries(st.pending) });
         return next;
       });
       this.seenRecord(st, next);
@@ -944,10 +957,10 @@ export class Mirror {
     return heldFor(r, this.state(r).pending.get(path));
   }
 
-  /** The person wants a held save here after all. */
-  release(r, path) {
+  /** The person wants a held save here after all: the text `sha` they were asked about, not one saved since. */
+  release(r, path, sha) {
     const p = this.state(r).pending.get(path);
-    if (p) p.to = goesTo(r);
+    if (p && p.sha === sha) p.to = goesTo(r);
   }
 
   /** An edit (a status, a tick in a list) must not take a held text along to the other repo. */
@@ -975,8 +988,12 @@ export class Mirror {
       const elsewhere = (p) => heldFor(r, p);
       for (const p of st.pending.values()) if (elsewhere(p)) p.error = heldText(r, p);
       // A conflict that is none any more: GitHub has this same text by now, or the version it's based on again.
-      const solved = (path, p) => p.sha && st.remoteKnown && [p.sha, p.base].includes(st.remote.get(path) ?? null);
-      for (const [path, p] of st.pending) if (p.state && solved(path, p)) p.state = "";
+      for (const [path, p] of [...st.pending]) {
+        if (!p.state || !st.remoteKnown) continue;
+        const there = st.remote.get(path) ?? null;
+        const here = await this.inTime(this.shaHere(files, path).catch(() => null), null);
+        if ((p.sha && [p.sha, p.base].includes(there)) || (here && here === there)) p.state = "";
+      }
       const list = [...st.pending].filter(([, p]) => !p.state && !elsewhere(p)).sort((a, b) => a[1].at - b[1].at).map(([path]) => path);
       // What the person chose to upload is the file as it is now, whatever another tool writes before it goes.
       for (const path of list) {
