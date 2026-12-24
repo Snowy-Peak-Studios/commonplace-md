@@ -205,7 +205,8 @@
 .welcome-help { display: flex; align-items: center; gap: 6px; margin-top: 18px; }
 
 /* Settings in tabs: a row of tabs under the title, and one panel at a time. */
-.settings-tabs { display: flex; gap: 4px; margin: 0 0 16px; padding-bottom: 6px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; }
+/* The scroll padding keeps a part of the next tab in sight beside the chosen one. */
+.settings-tabs { display: flex; gap: 4px; margin: 0 0 16px; padding-bottom: 6px; border-bottom: 1px solid var(--line); overflow-x: auto; scroll-padding: 0 28px; scrollbar-width: thin; }
 .settings-tab { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 7px 12px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .settings-tab .icon { width: 16px; height: 16px; color: var(--muted); }
 .settings-tab:hover { background: var(--bg-soft); color: var(--text); }

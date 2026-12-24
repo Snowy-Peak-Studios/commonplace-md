@@ -100,6 +100,30 @@ try {
   }
   pass("on a phone the tab row scrolls sideways, a tap switches, and the page doesn't");
 
+  // Settings opens with its chosen tab in view, whole, and with the page at its top; also when a change redraws it, and on a computer.
+  const inView = () => page.$eval(".settings-tabs [aria-selected=true]", (t) => { const r = t.getBoundingClientRect(), row = t.parentElement.getBoundingClientRect(); return { label: t.textContent.trim(), whole: r.left >= Math.max(0, row.left) && r.right <= Math.min(innerWidth, row.right), top: document.querySelector("#main").scrollTop }; });
+  for (const width of [320, 390, 1280]) for (const [id, label] of [["about", "About"], ["device", "This device"], ["vaults", "Vaults"]]) {
+    await page.setViewport({ width, height: 760, isMobile: width < 600, hasTouch: width < 600 });
+    await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: id === "about" ? "light" : "dark" }]);
+    await page.goto(`${BASE}#/tabs-test`, { waitUntil: "networkidle0" });
+    await page.goto(`${BASE}#/settings?tab=${id}`, { waitUntil: "networkidle0" });
+    await page.waitForFunction((label) => document.querySelector(".settings-tabs [aria-selected=true]")?.textContent.trim() === label, {}, label);
+    assert.deepEqual(await inView(), { label, whole: true, top: 0 }, `${width}px: opened on ${label}`);
+    if (width === 390) await page.screenshot({ path: `${OUT}/opened-${id}.png` });
+    await page.reload({ waitUntil: "networkidle0" }); await page.waitForSelector(".settings-tabs");
+    assert.deepEqual(await inView(), { label, whole: true, top: 0 }, `${width}px: ${label} after a reload`);
+  }
+  // A change that redraws the page (discarding the drafts) leaves the tab in view too.
+  await page.setViewport({ width: 320, height: 760, isMobile: true, hasTouch: true });
+  await page.evaluate(() => localStorage.setItem("commonplace:draft:tabs-test:Notes/A.md", JSON.stringify({ text: "x" })));
+  await page.goto(`${BASE}#/settings?tab=device`, { waitUntil: "networkidle0" }); await page.reload({ waitUntil: "networkidle0" }); await page.waitForSelector("#settings-panel-device");
+  await page.evaluate(() => { document.querySelector(".settings-tabs").dataset.old = "1"; [...document.querySelectorAll("#settings-panel-device .btn")].find((b) => b.textContent.includes("Discard all drafts")).click(); });
+  await page.waitForSelector("dialog.modal[open]");
+  await page.evaluate(() => [...document.querySelectorAll("dialog.modal[open] .btn")].find((b) => b.textContent === "Discard all").click());
+  await page.waitForSelector(".settings-tabs:not([data-old])");
+  assert.deepEqual(await inView(), { label: "This device", whole: true, top: 0 }, "after a redraw");
+  pass("Settings opens with its chosen tab in view, on phones and a computer");
+
   // The chosen button of a row stands out from the row: in Settings, in New note, and Read/Edit above a note.
   await page.evaluate(async () => {
     const { LocalSource } = await import("./src/local.js");

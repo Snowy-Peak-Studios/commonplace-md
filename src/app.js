@@ -8236,9 +8236,13 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       h("button", { class: "icon-btn", title: "Back to the notes", "aria-label": "Back to the notes", onclick: goBack }, icon("back")),
       h("h1", {}, "Settings")),
     settingsTabs(panels)));
+  showTab($(".settings-tabs [aria-selected=true]")); // the row is on the page only now
   // #/settings?token=<owner> opens straight to adding a token for that owner.
   if (tokenOwner) { ownersCard.scrollIntoView({ block: "start" }); ownerTokenInput.focus(); }
 }
+
+/** Scrolls the tab row sideways, on a phone, so that this tab is in view. */
+const showTab = (tab) => tab.scrollIntoView({ block: "nearest", inline: "nearest" });
 
 /**
  * Settings' tab row and its panels: one panel shows at a time. The tabs follow the usual pattern for tabs: Tab
@@ -8256,7 +8260,7 @@ function settingsTabs(panels) {
       shown.get(key).hidden = !on;
     }
     if (focus) tabs.get(id).focus();
-    tabs.get(id).scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    showTab(tabs.get(id));
   };
   const row = h("div", { class: "settings-tabs", role: "tablist", "aria-label": "Settings" });
   for (const t of SETTINGS_TABS) {

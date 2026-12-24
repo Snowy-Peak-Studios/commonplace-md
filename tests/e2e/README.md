@@ -191,7 +191,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Settings in tabs
 
-`node settings-tabs.mjs <screenshots-folder>` uses fictional vaults in the browser, and fails on any GitHub request. One panel of Settings shows at a time; tabs switch by click, keyboard and tap, an address names a tab, and a change that redraws the page stays on its tab. The chosen button of a row must stand out from the row and be readable: in Settings, Read/Edit above a note, and New note. Keyboard and touch, desktop and phone, light and dark. `BASE` defaults to port 8765.
+`node settings-tabs.mjs <screenshots-folder>` uses fictional vaults in the browser, and fails on any GitHub request. One panel of Settings shows at a time; tabs switch by click, keyboard and tap, an address names a tab, and a change that redraws the page stays on its tab. Settings must open with its chosen tab in view, also on a narrow phone. The chosen button of a row must stand out from the row and be readable: in Settings, Read/Edit above a note, and New note. Keyboard and touch, desktop and phone, light and dark. `BASE` defaults to port 8765.
 
 ## Links to headings
 
