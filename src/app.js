@@ -4186,37 +4186,60 @@ function confirmClaim(repo, path, text) {
   }).then((ok) => { clearTimeout(timer); return Boolean(ok); });
 }
 
+/** How many times a claim is tried while the task changes under it. */
+const CLAIM_TRIES = 3;
+
 /**
  * Claims a task for `who`: one commit that sets its status and assignee, unless someone took it first.
- * `move` ({ prop, name }) also puts it in that sprint, in the same commit.
+ * `move` ({ prop, name }) also puts it in that sprint, in the same commit. When the task changed since it was read, the
+ * save is refused: then the newest version says who has it, or is claimed when it's still free.
  */
 async function claimSuggested(repo, path, who, button, move = null, waitDays = 7) {
   if (!await confirmClaim(repo, path,
     `Its status becomes In Progress and its assignee ${who}${move ? `, and it moves into ${move.name}` : ""}. Active work joins the current sprint when one exists. This saves the task to ${savedOn(repo)}.`)) return;
   button.disabled = true;
+  const name = shownName(path);
+  // The newest version of a task that also changed here would drop that change: it's only read, to say who has the task.
+  let changedHere = "";
   try {
-    const { text, sha } = await gh.readText(repo, fullPath(repo, path));
-    const now = noteProps(text);
-    const taken = String(now.assignee ?? "").trim();
-    const eligible = suggestTasks([returnFromWaiting({ path, props: now }, waitDays)]).length > 0;
-    const extra = move ? [[move.prop, `[[${move.name}]]`]] : [];
-    const next = eligible ? await withWorkSprint(repo, path, claimTask(text, who, [...extra, ...clearWaitingDate(now), ...assignmentEdits(who)])) : null;
-    // What was just read or written is known, so the list needn't read the task again.
-    const known = baseCache("baseProps", repo);
-    if (!next) {
-      known[sha] = now;
-      treeChanged(repo, path, sha);
-      toast(taken ? `${shownName(path)} is already taken by ${taken}.` : `${shownName(path)} is no longer available to claim.`, "error");
-    } else {
+    for (let tries = 1; ; tries++) {
+      const again = tries > 1;
+      changedHere ||= copyStatus(repo, path); // each time: another tab may have saved the task meanwhile
+      const { text, sha } = await gh.readText(repo, fullPath(repo, path), { fresh: again, readOnly: again && !!changedHere });
+      const now = noteProps(text);
+      const taken = String(now.assignee ?? "").trim();
+      const eligible = suggestTasks([returnFromWaiting({ path, props: now }, waitDays)]).length > 0;
+      // What was just read or written is known, so the list needn't read the task again.
+      const known = baseCache("baseProps", repo);
+      if (!eligible) {
+        if (!again || !changedHere) {
+          known[sha] = now;
+          treeChanged(repo, path, sha);
+        }
+        toast(taken ? `${name} is already taken by ${taken}.` : `${name} is no longer available to claim.`, "error");
+        break;
+      }
+      if (again && changedHere) throw Error(`${name} changed on this device and on GitHub. Open it to compare the two versions first.`);
+      const extra = move ? [[move.prop, `[[${move.name}]]`]] : [];
+      const next = await withWorkSprint(repo, path, claimTask(text, who, [...extra, ...clearWaitingDate(now), ...assignmentEdits(who)]));
+      if (!next) throw Error(`${name} has no properties to change.`);
       const id = String(now.id ?? "").trim();
-      const res = await gh.writeText(repo, fullPath(repo, path), next, sha, `${id ? id + ": c" : "C"}laimed by ${who}${move ? `, moved into ${move.name}` : ""} from ${APP_NAME}`);
+      let res;
+      try {
+        res = await gh.writeText(repo, fullPath(repo, path), next, sha, `${id ? id + ": c" : "C"}laimed by ${who}${move ? `, moved into ${move.name}` : ""} from ${APP_NAME}`);
+      } catch (e) {
+        if (!e.isConflict || e.onDevice) throw e; // the file on this device changed: the message says so
+        if (tries === CLAIM_TRIES) throw Error(`${name} keeps changing on ${savedOn(repo)}. Try again in a moment.`);
+        continue;
+      }
       wroteCommit(repo, res);
       known[res.sha] = noteProps(next);
       treeChanged(repo, path, res.sha);
-      toast(`Claimed ${shownName(path)}`, "ok");
+      toast(`Claimed ${name}`, "ok");
+      break;
     }
   } catch (e) {
-    toast(`Not claimed: ${e.message}`, "error");
+    toast(`Not claimed: ${e.status === 404 ? `${name} wasn't found on ${savedOn(repo)}: it was moved or deleted${isLocal(repo) ? "" : ", or your token can't open it"}.` : e.message}`, "error");
   }
   if (!refreshInboxBox(repo)) button.disabled = false;
 }

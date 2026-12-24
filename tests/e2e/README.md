@@ -101,6 +101,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node work-sprint.mjs <screenshot directory>` uses a local browser vault with no token or remote requests. It checks Claim, starting future work, active-task field edits and editor Save, completed history, and the planning warning for missing historical sprint assignments. It captures desktop/phone light/dark layouts. Start a local server and set `BASE` if its port differs from the script default (8781).
 
+## Claim a task someone else took
+
+`node claim-race.mjs <screenshot directory>` checks Claim in a top tasks box when the task changed on GitHub meanwhile, with a fictional GitHub and no token: taken before or during the claim, only its text changed, changing again and again, deleted, also changed on this device, claimed from the next sprint, and offline; with and without the browser's own copy of the notes, and in a vault on this device.
+
 ## Complete an inbox review
 
 `node review-done.mjs <screenshot directory>` intercepts every GitHub request with fictional fixtures and needs no token. It checks confirmation/cancel, keyboard completion, exact one-save status changes, preserved task fields, custom status properties, stale revisions/reviewers/states, write conflicts and read-only rows. It then opens a folder vault and a browser vault kept on this device, where the button must save too, and still refuse a task that changed. Desktop/phone light/dark screenshots are saved. `BASE` defaults to port 8781.
