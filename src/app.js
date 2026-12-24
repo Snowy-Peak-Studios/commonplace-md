@@ -265,12 +265,12 @@ const skeleton = () => h("div", { class: "skeleton", role: "status", "aria-live"
 // ================================================================
 
 /**
- * Opens a modal. Each button is { label, kind, icon, value, onclick }; an `onclick` returning false keeps
- * the dialog open. Resolves with the chosen button's value (null when dismissed).
+ * Opens a modal, named by its title for screen readers. Each button is { label, kind, icon, value, onclick }; an
+ * `onclick` returning false keeps the dialog open. Resolves with the chosen button's value (null when dismissed).
  */
 function modal({ title, text, body = [], wide = false, cls = "", buttons, onOpen }) {
   return new Promise((resolve) => {
-    const dlg = h("dialog", { class: `modal${wide ? " wide" : ""}${cls ? ` ${cls}` : ""}` });
+    const dlg = h("dialog", { class: `modal${wide ? " wide" : ""}${cls ? ` ${cls}` : ""}`, "aria-label": title }); // not by an id, which a note's own HTML can use too
     let result = null;
     const foot = h("div", { class: "modal-foot" });
     const els = buttons.map((b) => {
@@ -7727,7 +7727,11 @@ function start() {
     if (file && app.file) addImage(app.file, file);
   });
   const more = $("#more");
-  const closeMenu = () => more.removeAttribute("open");
+  /** The focus goes back to More when it was in the menu: a dialog opened from there returns it to More too. */
+  const closeMenu = () => {
+    if (more.open && more.contains(document.activeElement)) more.querySelector("summary").focus();
+    more.removeAttribute("open");
+  };
   document.addEventListener("click", (e) => { if (!more.contains(e.target)) closeMenu(); });
   $("#new-btn").addEventListener("click", () => { closeMenu(); newNote(); });
   const versionTag = $("#version-tag");
@@ -7780,6 +7784,9 @@ function start() {
       if (!isPhone()) store.set("sideClosed", false);
       $("#filter").focus();
       $("#filter").select();
+    } else if (e.key === "Escape" && more.open) {
+      // Not when this Escape was for something else: the editor, an input method, a dialog.
+      if (!e.defaultPrevented && !e.isComposing && !$("dialog[open]")) closeMenu();
     } else if (e.key === "Escape" && document.body.classList.contains("side-open")) {
       document.body.classList.remove("side-open");
     }

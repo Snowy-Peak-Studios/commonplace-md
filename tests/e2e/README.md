@@ -191,6 +191,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node line-endings.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. A note, a table and a text file with Windows line endings must open without unsaved changes, in Read and Edit, on desktop and phone, light and dark. A real change, by touch or keyboard, must still count, save and combine with another tool's edit, and a picture added first in Edit must be linked at the cursor.
 
+## The More menu and dialogs
+
+`node menu-and-dialogs.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. It checks that Escape closes More by keyboard, mouse and touch and puts the focus back on it, that one Escape closes one thing (the menu, the file list, a dialog or the editor's search), that the focus is back on More after a dialog opened from it, and that each dialog's name for screen readers, as the browser gives it, is its title.
+
 ## Top bar width
 
 `node toolbar-fit.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. It opens a saved and a changed note at 17 widths from 320 to 1280 px, also with the Inbox and Up buttons and the longer Upload label, and fails when a control of the top bar is off the screen, covered or under 24 px wide. At 320 px it opens the More menu and saves by keyboard and by touch. Up to 600 px, Forward, Reload and Help must be in the More menu and not in the bar, and the title must keep at least 50 px; Reload and Help are picked there by keyboard and by touch. Phone/desktop light/dark screenshots.
