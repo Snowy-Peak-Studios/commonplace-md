@@ -56,9 +56,14 @@ async function fixture({custom=false,readOnly=false}={}){
  }catch(e){errors.push(e.message);if(!r.isInterceptResolutionHandled())await r.abort();}});
  await page.goto(BASE,{waitUntil:"networkidle0"});await page.evaluate(()=>{localStorage.clear();const repo={id:"pause",label:"Task pause",owner:"example-owner",repo:"example-notes",branch:"main",folder:"",home:"Tasks/Active.md",notes:"Tasks",vault:false};localStorage.setItem("commonplace:repos",JSON.stringify([repo]));localStorage.setItem("commonplace:token",JSON.stringify("fixture-token"));localStorage.setItem("commonplace:user",JSON.stringify({login:"example-user"}));localStorage.setItem("commonplace:discovery",JSON.stringify({at:Date.now()}));history.replaceState(null,"","#/pause/Tasks/Active.md");});await page.reload({waitUntil:"networkidle0"});await page.waitForSelector(readOnly?".preview h1":"#tf-"+key);
  const open=async path=>{await page.evaluate(path=>{location.hash="#/pause/"+path;},path);await page.waitForFunction(title=>document.querySelector(".preview h1")?.textContent===title,{},path.split("/").at(-1).replace(".md",""));};
- const action=async label=>{await page.waitForFunction(label=>document.querySelector('.task-pause-action')?.textContent===label,{},label);await page.click('.task-pause-action');};
+ const action=async label=>{await page.waitForFunction(label=>document.querySelector('.task-pause-action')?.textContent===label,{},label);await tap();};
+ // The app draws the button again after a save and when the window's width changes. page.focus() finds the button and then focuses it,
+ // in two steps: drawn again in between, the old one got the focus and the key did nothing. So one step, and a click that waits until the button
+ // stays still and finds it again if it's gone.
+ const focus=async()=>assert.ok(await page.evaluate(()=>{const b=document.querySelector('.task-pause-action');b.focus();return document.activeElement===b;}),'the pause button takes the focus');
+ const tap=()=>page.locator('.task-pause-action').click();
  const props=()=>noteProps(docs["Tasks/Active.md"]);
- return{context,page,docs,writes,errors,unexpected,key,open,action,props,conflict:()=>{conflict=true;},holdRead:()=>{holdRead=true;},releaseRead:()=>releaseRead?.(),hasRead:()=>!!releaseRead,holdWrite:()=>{holdWrite=true;},releaseWrite:()=>releaseWrite?.(),hasWrite:()=>!!releaseWrite};
+ return{focus,tap,context,page,docs,writes,errors,unexpected,key,open,action,props,conflict:()=>{conflict=true;},holdRead:()=>{holdRead=true;},releaseRead:()=>releaseRead?.(),hasRead:()=>!!releaseRead,holdWrite:()=>{holdWrite=true;},releaseWrite:()=>releaseWrite?.(),hasWrite:()=>!!releaseWrite};
 }
 try{
  let f=await fixture();
@@ -84,7 +89,7 @@ try{
  // The window crossing the width for a side-by-side editor draws the note again: not while its form is in use, or the press would do nothing.
  const wide=on=>f.page.waitForFunction(on=>matchMedia('(min-width: 1180px)').matches===on,{},on).then(()=>f.page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,100)))));
  const text=label=>f.page.waitForFunction(label=>document.querySelector('.task-pause-action')?.textContent===label,{timeout:5000},label);
- await f.page.focus('.task-pause-action');await f.page.setViewport({width:1000,height:900});await wide(false);
+ await f.focus();await f.page.setViewport({width:1000,height:900});await wide(false);
  await f.page.keyboard.press('Enter');await text('Resume');
  const at=await f.page.$eval('.task-pause-action',b=>{b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2];});
  await f.page.mouse.move(...at);await f.page.mouse.down();const pressed=await f.page.$('.task-pause-action');
@@ -97,14 +102,14 @@ try{
  for(const scheme of ['light','dark']){
   await f.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
   for(const [name,width,height]of[['desktop',1280,900],['phone',390,844]]){
-   await f.page.setViewport({width,height});await f.page.focus('.task-pause-action');await f.page.keyboard.press('Enter');await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Resume');
+   await f.page.setViewport({width,height});await f.focus();await f.page.keyboard.press('Enter');await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Resume');
    // On a phone the file list covers the page at first: close it, so the screenshot shows the controls and a real click reaches them.
    if(width<600&&await f.page.evaluate(()=>document.querySelector('#side').getBoundingClientRect().right>1)){await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);}
    await f.page.$eval('.task-pause',e=>e.scrollIntoView({block:'center'}));
    assert.equal(await f.page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await f.page.screenshot({path:`${OUT}/${name}-${scheme}.png`});
    await f.page.evaluate(()=>{window.pauseClock+=60000;});
    if(width<600)assert.ok(await f.page.$eval('.task-pause-action',b=>b.getBoundingClientRect().height>=44),'a finger-sized button on a phone');
-   if(width<600)await f.page.click('.task-pause-action');else{await f.page.focus('.task-pause-action');await f.page.keyboard.press('Enter');}await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Pause');
+   if(width<600)await f.tap();else{await f.focus();await f.page.keyboard.press('Enter');}await f.page.waitForFunction(()=>document.querySelector('.task-pause-action')?.textContent==='Pause');
    console.log(`PASS ${name} ${scheme}: ${width<600?'keyboard and a tap-sized click':'keyboard controls'}, readable pause duration and no overflow`);
   }
  }
