@@ -25,7 +25,7 @@ import {
 } from "./vault.js";
 import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions } from "./markdown.js";
 import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
-import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, slideFor, padToLines, clearPads } from "./align.js";
+import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, scrollFor, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, carryProps, reviveDates } from "./bases.js";
 import { store, readDrafts, packDrafts, upgradeRepo, sameRepo, samePlace, joinRepos, upgradeInboxOverview, artFor, keepArt, keptTaskFields, keepTaskFields, pruneTaskFields } from "./store.js";
@@ -1501,14 +1501,37 @@ function alignPanes(f = app.file) {
     if (f.editor) setEditorPads(f.editor, new Map());
   }
   if (mode === "scroll") {
-    // Heights in the editor against heights in the reading view, so the top line is level however lines wrap.
-    const points = anchorPoints(notePoints(f).map((p) => ({ line: editorLineTop(f.editor, p.line), y: p.y })));
     const top = mainTop();
-    slideReading(f, slideFor(points, top, top, $("#main").scrollTop));
+    slideReading(f, slideFor(slidePoints(f), top, top, $("#main").scrollTop));
   } else {
     slideReading(f, 0);
     if (mode === "lines") setEditorPads(f.editor, padToLines(f.dom.preview, (line) => editorLineTop(f.editor, line), editorPads(f.editor)));
   }
+}
+
+// Heights in the editor against heights in the reading view, so the top line is level however lines wrap.
+const slidePoints = (f) => anchorPoints(notePoints(f).map((p) => ({ line: editorLineTop(f.editor, p.line), y: p.y })));
+
+/**
+ * Scrolls to something in the reading view that slides along beside the editor. At once: a smooth scroll would aim at
+ * where it was before the slide. The editor measures the lines there once they are drawn, so then it's put right.
+ */
+function scrollSliding(f, el) {
+  const main = $("#main");
+  const go = () => {
+    const y = el.getBoundingClientRect().top - (f.align?.shift ?? 0);
+    main.scrollTop = scrollFor(slidePoints(f), y, { top: mainTop(), at: main.scrollTop, max: main.scrollHeight - main.clientHeight });
+    alignPanes(f);
+    return main.scrollTop;
+  };
+  let at = go(), left = 3;
+  const again = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (app.file !== f || !el.isConnected || !sideBySide(f) || Math.abs(main.scrollTop - at) > 1) return; // or someone scrolled on
+    const before = at;
+    at = go();
+    if (--left && at !== before) again();
+  }));
+  again();
 }
 
 // The pane's contents slide (its border stays): document.css, .preview[data-slide].
@@ -5190,7 +5213,8 @@ function scrollToHeading(heading, behavior = "smooth") {
     ?? all.find((x) => bare(helpSlug(text)) && bare(addressOf.get(x) ?? "") === bare(helpSlug(text)));
   if (!el) return false;
   unfoldTo(el);
-  el.scrollIntoView({ block: "start", behavior });
+  if (sideBySide(app.file) && alignChoice() === "scroll") scrollSliding(app.file, el);
+  else el.scrollIntoView({ block: "start", behavior });
   return true;
 }
 

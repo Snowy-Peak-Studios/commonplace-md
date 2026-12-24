@@ -173,7 +173,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Links to headings
 
-`node heading-links.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. A note's own list of contents (`[Goals](#goals)`) must scroll to each heading and keep the note open: also a heading with punctuation or an emoji, a repeated one, one in a folded section or a task's section, a second press, and with unsaved text. A heading that isn't there says so. A link to another page's heading opens it there. Keyboard and touch, desktop and phone, light and dark. `BASE` defaults to port 8843.
+`node heading-links.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. A note's own list of contents (`[Goals](#goals)`) must scroll to each heading and keep the note open: also a heading with punctuation or an emoji, a repeated one, one in a folded section or a task's section, a second press, and with unsaved text. It must stay there, also beside the editor, with either way to line the two up and with a slowed browser. A heading that isn't there says so. A link to another page's heading opens it there. Keyboard and touch, desktop and phone, light and dark. `BASE` defaults to port 8843.
 
 ## Drafts
 

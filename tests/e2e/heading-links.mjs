@@ -38,13 +38,20 @@ const follow = async (text, how = "Enter") => {
   if (how === "tap") await page.tap(LINK(text));
   else { await page.focus(LINK(text)); await page.keyboard.press("Enter"); }
 };
-// The nth heading with this text is at the top of the reading view (below the bars), and the note is still open.
+// The nth heading with this text is at the top of the reading view (below the bars), and the note is still open. It has
+// to stay there for 20 frames: a scroll that goes too far passes the right place too.
 const shown = (text, n = 0, note = "Contents.md") => page.waitForFunction((text, n, note) => {
+  const at = () => {
   const heading = [...document.querySelectorAll("article.preview :is(h1, h2, h3, h4)")].filter((x) => x.dataset.heading === text)[n];
   const main = document.querySelector("#main").getBoundingClientRect();
   if (!heading?.offsetParent || !location.hash.split("?")[0].endsWith(`/${note}`)) return false;
   const top = heading.getBoundingClientRect().top - main.top;
   return top >= -2 && top < 160;
+  };
+  window.stays = at() ? (window.stays ?? 0) + 1 : 0;
+  if (window.stays < 20) return false;
+  window.stays = 0;
+  return true;
 }, { timeout: 6000 }, text, n, note);
 
 try {
@@ -82,6 +89,21 @@ try {
   await page.waitForFunction(() => document.querySelector("article.preview").textContent.includes("Mine."));
   await follow("News"); await shown("What's new?");
   assert.equal(await page.$("dialog.modal[open]"), null);
+  // Beside the editor the reading view slides as the page scrolls, and the embedded page makes it much the taller one.
+  for (const [choice, slow] of [["scroll", 1], ["scroll", 6], ["lines", 1]]) {
+    await page.evaluate((choice) => { localStorage.setItem("commonplace:alignViews", JSON.stringify(choice)); dispatchEvent(new StorageEvent("storage", { key: "commonplace:alignViews" })); }, choice);
+    await page.emulateCPUThrottling(slow);
+    for (const [link, heading, n] of [["Goals", "Goals", 0], ["News", "What's new?", 0], ["Again", "Goals", 1], ["Deep", "Deep part", 0], ["Vault", "🗂️ Your vault", 0]]) { await follow(link); await shown(heading, n); }
+    // From the bottom up too: a link pressed while the page is scrolled down.
+    await page.evaluate(() => { document.querySelector("#main").scrollTop = 1e6; });
+    await new Promise((r) => setTimeout(r, 200));
+    await page.evaluate(() => [...document.querySelectorAll("article a")].find((x) => x.textContent === "News").click());
+    await shown("What's new?");
+    await page.screenshot({ path: `${OUT}/beside-the-editor-${choice}.png` });
+  }
+  await page.emulateCPUThrottling(1);
+  await page.evaluate(() => localStorage.removeItem("commonplace:alignViews"));
+  console.log("PASS beside the editor a link stops at its heading, with the panes scrolling together or lined up, fast or slow");
   assert.ok(await page.$eval(".cm-content", (x) => x.textContent.includes("Mine.")) || await page.$eval("article.preview", (x) => x.textContent.includes("Mine.")));
   console.log("PASS the note keeps its unsaved text");
 
