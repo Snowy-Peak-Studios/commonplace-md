@@ -80,8 +80,8 @@ function refuseGarbled(path, ...shas) {
 }
 
 /**
- * A client whose saves of texts can't damage a file: every save the app makes goes through it. `writeText` and
- * `commitFiles` refuse a file that isn't UTF-8, and keep a file's byte order mark.
+ * A client whose saves of texts can't damage a file: every save the app makes goes through it. `writeText`, `commitFiles`
+ * and `moveFile` refuse a file that isn't UTF-8, and keep a file's byte order mark.
  */
 export function withSafeText(client) {
   const safe = {
@@ -97,6 +97,16 @@ export function withSafeText(client) {
       const whole = files.map((f) => ({ ...f, text: withMark(f.text, f.sha) }));
       const res = await client.commitFiles(r, whole, message);
       for (const f of whole) if (f.text.startsWith(MARK)) marked.add(res.shas[f.path]);
+      return res;
+    },
+    async moveFile(r, move, message) {
+      const files = move.files ?? [];
+      if (move.text != null) refuseGarbled(move.from, move.sha); // moved as it is, its letters stay
+      for (const f of files) refuseGarbled(f.path, f.sha);
+      const whole = files.map((f) => ({ ...f, text: withMark(f.text, f.sha) }));
+      const text = move.text == null ? null : withMark(move.text, move.sha);
+      const res = await client.moveFile(r, { ...move, text, files: whole }, message);
+      for (const f of [...whole, { path: move.to, text }]) if (f.text?.startsWith(MARK)) marked.add(res.shas[f.path]);
       return res;
     },
   };
@@ -352,22 +362,46 @@ export class GitHub {
    * Resolves to { commit, parent, shas } with each file's new blob sha.
    */
   async commitFiles(r, files, message) {
+    const { commit, parent } = await this.commitTree(r, files, files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.text })), message);
+    const shas = {};
+    for (const f of files) shas[f.path] = await blobSha(f.text);
+    return { commit, parent, shas };
+  }
+
+  /**
+   * Moves a file in one commit, with the notes whose links change with it (`files`, as for `commitFiles`), so there is
+   * never none of it, nor two. `sha` is the version that is moved, byte for byte unless `text` is given. All is as
+   * `commitFiles` says: a file that changed since, or one that is at `to` by now, is a 409 with its `paths`. With `head`,
+   * the commit whose notes were looked through for links, any newer commit is a 409 too: it can have another link.
+   */
+  async moveFile(r, { from, to, sha, text = null, files = [], head = null }, message) {
+    const blob = { mode: "100644", type: "blob" };
+    const { commit, parent } = await this.commitTree(r, [{ path: from, sha }, { path: to, sha: null }, ...files], [
+      { path: to, ...blob, ...(text === null ? { sha } : { content: text }) }, { path: from, ...blob, sha: null },
+      ...files.map((f) => ({ path: f.path, ...blob, content: f.text })),
+    ], message, head);
+    const shas = { [to]: text === null ? sha : await blobSha(text) };
+    for (const f of files) shas[f.path] = await blobSha(f.text);
+    return { commit, parent, shas };
+  }
+
+  /** One commit of these tree `entries`, on the branch's latest one, if every file of `known` is still its version there. */
+  async commitTree(r, known, entries, message, seenHead = null) {
     const base = `/repos/${r.owner}/${r.repo}/git`;
     const ref = await this.request("GET", `${base}/ref/heads/${encodePath(r.branch)}`);
     const parent = ref.object.sha;
-    const known = files.filter((f) => f.sha !== undefined);
+    if (seenHead && parent !== seenHead) throw new GitHubError(409, "GitHub has a newer commit.");
+    known = known.filter((f) => f.sha !== undefined);
     const now = known.length ? await this.shasAt(r, parent, known.map((f) => f.path)) : null;
     const stale = known.filter((f) => now.get(f.path) !== f.sha).map((f) => f.path);
     if (stale.length) throw Object.assign(new GitHubError(409, `Changed on GitHub since it was read: ${stale.join(", ")}`), { paths: stale });
     const head = await this.request("GET", `${base}/commits/${parent}`);
     const tree = await this.request("POST", `${base}/trees`, {
-      body: { base_tree: head.tree.sha, tree: files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.text })) },
+      body: { base_tree: head.tree.sha, tree: entries },
     });
     const made = await this.request("POST", `${base}/commits`, { body: { message, tree: tree.sha, parents: [parent] } });
     await this.request("PATCH", `${base}/refs/heads/${encodePath(r.branch)}`, { body: { sha: made.sha } });
-    const shas = {};
-    for (const f of files) shas[f.path] = await blobSha(f.text);
-    return { commit: made.sha, parent, shas };
+    return { commit: made.sha, parent };
   }
 
   /** Each file's blob sha in one commit (null: it isn't there), 100 files a request. */

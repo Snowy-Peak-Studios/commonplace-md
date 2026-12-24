@@ -26,6 +26,9 @@ function memoryFiles(start = {}) {
     async write(path, bytes) {
       files.set(path, { bytes, mtime: ++clock });
     },
+    async remove(path) {
+      files.delete(path);
+    },
   };
 }
 
@@ -266,4 +269,63 @@ test("deleted local notes are not silently recreated", async () => {
   mem.files.delete("Home.md");
   await assert.rejects(src.writeText(vault, "Home.md", "mine\n", opened.sha), e => e.isConflict);
   assert.equal(mem.files.has("Home.md"), false);
+});
+
+test("moving a note on the device: its bytes stay, the links' notes change, and nothing is written when one changed", async () => {
+  const { src, mem } = source({ "A/N.md": "note\r\n", "Home.md": "[[A/N]]", "B/There.md": "t" });
+  const sha = await blobSha("note\r\n"), home = await blobSha("[[A/N]]");
+  const move = { from: "A/N.md", to: "B/N.md", sha, files: [{ path: "Home.md", sha: home, text: "[[B/N]]" }] };
+  const state = () => Object.fromEntries([...mem.files].map(([p, f]) => [p, new TextDecoder().decode(f.bytes)]));
+  const before = state();
+  for (const [change, path] of [[{ sha: home }, "A/N.md"], [{ to: "B/There.md" }, "B/There.md"], [{ files: [{ path: "Home.md", sha, text: "x" }] }, "Home.md"]])
+    await assert.rejects(src.moveFile(vault, { ...move, ...change }), (e) => e.isConflict && e.onDevice && e.paths.join() === path);
+  assert.deepEqual(state(), before);
+  const res = await src.moveFile(vault, move);
+  assert.deepEqual(state(), { "B/N.md": "note\r\n", "Home.md": "[[B/N]]", "B/There.md": "t" });
+  assert.equal(res.shas["B/N.md"], sha);
+  assert.equal(await src.readBlobText(vault, sha), "note\r\n");
+});
+
+test("a move on the device that fails part way puts everything back, and never leaves the note nowhere", async () => {
+  const start = { "A/N.md": "note", "Home.md": "[[A/N]]" };
+  for (const fails of ["B/N.md", "Home.md", "remove", "check"]) {
+    const { src, mem } = source(start);
+    const { write, remove, read } = mem;
+    let once = true, removed = false;
+    mem.write = async (path, bytes) => { if (path === fails && once) { once = false; throw new Error("The disk is full."); } return write.call(mem, path, bytes); };
+    mem.remove = async (path) => { if (path === "A/N.md") { removed = true; if (fails === "remove") return; } return remove.call(mem, path); };
+    mem.read = async (path) => { if (fails === "check" && removed && once && path === "A/N.md") { once = false; throw new Error("No answer."); } return read.call(mem, path); };
+    await assert.rejects(src.moveFile(vault, { from: "A/N.md", to: "B/N.md", sha: await blobSha("note"), files: [{ path: "Home.md", sha: await blobSha("[[A/N]]"), text: "[[B/N]]" }] }), Error, fails);
+    assert.deepEqual(Object.fromEntries([...mem.files].map(([p, f]) => [p, new TextDecoder().decode(f.bytes)])), start, fails);
+  }
+});
+
+test("a move on the device never loses what another program writes meanwhile", async () => {
+  const start = { "A/N.md": "note", "Home.md": "[[A/N]]", "Other.md": "[[A/N]]" };
+  const link = await blobSha("[[A/N]]"), text = (mem) => Object.fromEntries([...mem.files].map(([p, f]) => [p, new TextDecoder().decode(f.bytes)]));
+  // After the first link's note is written, a program saves: the note itself, a note still to come, or the one just written.
+  for (const [path, later] of [["A/N.md", "Home.md"], ["Other.md", "Home.md"], ["Home.md", "Other.md"]]) {
+    const { src, mem } = source(start), { write } = mem;
+    let fail = path === "Home.md";
+    mem.write = async (p, bytes) => {
+      await write.call(mem, p, bytes);
+      if (p !== later) return;
+      mem.write = write;
+      await write.call(mem, path, new TextEncoder().encode("theirs"));
+      if (fail) throw new Error("The disk is full.");
+    };
+    await assert.rejects(src.moveFile(vault, { from: "A/N.md", to: "B/N.md", sha: await blobSha("note"), files: ["Home.md", "Other.md"].map((p) => ({ path: p, sha: link, text: "[[B/N]]" })) }),
+      (e) => (fail ? e.left?.join() === "Home.md" : e.onDevice && e.paths.join() === path));
+    assert.deepEqual(text(mem), { ...start, [path]: "theirs" }, path);
+  }
+});
+
+test("a failed move leaves a note alone that can't be read just then: another program may be writing it", async () => {
+  const { src, mem } = source({ "A/N.md": "note" }), { read, remove } = mem;
+  let locked = false;
+  mem.remove = async (path) => { if (path !== "A/N.md") return remove.call(mem, path); locked = true; mem.files.get(path).bytes = new TextEncoder().encode("theirs"); throw new Error("In use."); };
+  mem.read = async (path) => { if (locked && path === "A/N.md") throw new Error("In use."); return read.call(mem, path); };
+  await assert.rejects(src.moveFile(vault, { from: "A/N.md", to: "B/N.md", sha: await blobSha("note") }), /The note is in B\/N\.md now, and maybe in A\/N\.md too/);
+  assert.equal(new TextDecoder().decode(mem.files.get("A/N.md").bytes), "theirs");
+  assert.ok(mem.files.has("B/N.md"));
 });

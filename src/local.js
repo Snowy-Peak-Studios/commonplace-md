@@ -397,20 +397,78 @@ export class LocalSource {
    */
   async commitFiles(r, list) {
     const files = await this.files(r);
-    const shas = {}, stale = [];
-    for (const f of list) {
-      if (f.sha === undefined) continue;
-      let current = null;
-      try { current = await blobSha(await files.read(f.path)); } catch (e) { if (e.status !== 404) throw e; }
-      if (current !== f.sha) stale.push(f.path);
-    }
-    if (stale.length) throw Object.assign(new GitHubError(409, `Changed on this device since it was read: ${stale.join(", ")}`), { paths: stale, onDevice: true });
+    const shas = {};
+    await this.unchanged(files, list);
     for (const f of list) {
       const bytes = encode(f.text);
       await files.write(f.path, bytes);
       shas[f.path] = await blobSha(bytes);
       this.state(r).paths.set(shas[f.path], f.path);
     }
+    return { commit: null, parent: null, shas };
+  }
+
+  /** Refuses files that aren't the version their `sha` says (null: not there yet; undefined: any). Resolves to their bytes. */
+  async unchanged(files, list) {
+    const was = new Map(), stale = [];
+    for (const f of list) {
+      if (f.sha === undefined) continue;
+      let bytes = null;
+      try { bytes = await files.read(f.path); } catch (e) { if (e.status !== 404) throw e; }
+      if ((bytes && await blobSha(bytes)) !== f.sha) stale.push(f.path);
+      was.set(f.path, bytes);
+    }
+    if (stale.length) throw Object.assign(new GitHubError(409, `Changed on this device since it was read: ${stale.join(", ")}`), { paths: stale, onDevice: true });
+    return was;
+  }
+
+  /**
+   * Moves a file, with the notes whose links change with it, like GitHub's. The old file goes last, once all the
+   * others are there; when a step fails, what was written is put back, so the note is where it was.
+   */
+  async moveFile(r, { from, to, sha, text = null, files: list = [] }) {
+    const files = await this.files(r);
+    const was = await this.unchanged(files, [{ path: from, sha }, { path: to, sha: null }, ...list]);
+    const next = [{ path: to, bytes: text === null ? was.get(from) : encode(text) }, ...list.map((f) => ({ path: f.path, bytes: encode(f.text) }))];
+    /** Whether a file has exactly these bytes now (null: it isn't there). Another program can write between any two steps. */
+    const holds = async (path, bytes) => {
+      const now = await files.read(path).catch((e) => { if (e.status === 404) return null; throw e; });
+      return bytes && now ? (await blobSha(now)) === (await blobSha(bytes)) : !bytes && !now;
+    };
+    const still = async (path) => {
+      if (!(await holds(path, was.get(path)))) throw Object.assign(new GitHubError(409, `${path} changed on this device meanwhile.`), { paths: [path], onDevice: true });
+    };
+    const begun = [];
+    try {
+      for (const f of next) {
+        await still(f.path);
+        begun.push(f);
+        await files.write(f.path, f.bytes);
+      }
+      await still(from);
+      await files.remove(from);
+      if (!(await holds(from, null))) throw new GitHubError(0, `${from} couldn't be removed from its old folder.`);
+    } catch (e) {
+      // Put back only what this move wrote. The old file first: the new one goes only when the note is surely in its old place.
+      // A file that can't be read just now can be one that another program is writing: it isn't touched, and both stay.
+      const there = () => files.read(from).then(() => "yes", (x) => (x.status === 404 ? "no" : "maybe"));
+      if ((await there()) === "no") await files.write(from, was.get(from)).catch(() => {});
+      const now = await there();
+      if (now !== "yes") throw new GitHubError(e.status ?? 0, `${e.message} The note is in ${to} now${now === "maybe" ? `, and maybe in ${from} too` : ""}.`);
+      const left = [];
+      for (const { path, bytes } of begun.reverse()) {
+        const old = was.get(path);
+        try {
+          // A write that failed half way leaves its own old text, or an empty new file.
+          if (await holds(path, old)) continue;
+          if (!(await holds(path, bytes)) && (await files.read(path)).length) { left.push(path); continue; }
+          await (old ? files.write(path, old) : files.remove(path));
+        } catch { left.push(path); }
+      }
+      throw left.length ? Object.assign(new GitHubError(e.status ?? 0, `${e.message} These files couldn't be put back as they were: ${left.join(", ")}.`), { left }) : e;
+    }
+    const shas = {};
+    for (const f of next) this.state(r).paths.set(shas[f.path] = await blobSha(f.bytes), f.path);
     return { commit: null, parent: null, shas };
   }
 
@@ -453,8 +511,8 @@ export class LocalSource {
   }
 }
 
-const ROUTED = new Set(["tree", "headSha", "repo", "branch", "readText", "readBlob", "readBlobText", "writeText", "writeBytes", "commitFiles", "searchCode"]);
-const MIRRORED = new Set(["tree", "readText", "readBlob", "readBlobText", "writeText", "writeBytes", "commitFiles", "searchCode"]);
+const ROUTED = new Set(["tree", "headSha", "repo", "branch", "readText", "readBlob", "readBlobText", "writeText", "writeBytes", "commitFiles", "moveFile", "searchCode"]);
+const MIRRORED = new Set(["tree", "readText", "readBlob", "readBlobText", "writeText", "writeBytes", "commitFiles", "moveFile", "searchCode"]);
 
 /**
  * The GitHub client, with every call about a local vault (its first argument) answered by `local` instead, and,

@@ -2110,3 +2110,77 @@ test("a vault whose notes were deleted keeps nothing until it's opened again", a
   m.wanted(r.id, true); ready();
   assert.equal(await m.files(r), copy);
 });
+
+/** GitHub's side of a move, and a copy that has these files. */
+async function movable(start) {
+  const gh = await fakeGitHub(start), mem = memoryFiles(), m = mirrorWith(mem);
+  gh.moves = 0;
+  gh.moveFile = async (r, { from, to, text = null, files = [] }) => {
+    gh.check();
+    gh.moves++;
+    const was = gh.files.get(from).text;
+    gh.files.delete(from);
+    await gh.set(to, text ?? was);
+    for (const f of files) await gh.set(f.path, f.text);
+    return { commit: "c", parent: "p", shas: Object.fromEntries([to, ...files.map((f) => f.path)].map((p) => [p, gh.files.get(p).sha])) };
+  };
+  await reload(gh, m);
+  const sha = (path) => gh.files.get(path).sha;
+  const move = { from: "Wiki/A/N.md", to: "Wiki/B/N.md", sha: sha("Wiki/A/N.md"), files: [{ path: HOME, sha: sha(HOME), text: "[[B/N]]" }] };
+  return { gh, mem, m, move, texts: () => Object.fromEntries([...mem.files].map(([p, f]) => [p, dec(f.bytes)]).sort()) };
+}
+const MOVE = { [HOME]: "[[A/N]]", "Wiki/A/N.md": "note" }, MOVED = { "Wiki/B/N.md": "note", [HOME]: "[[B/N]]" };
+
+test("a move goes to GitHub, then the copy has it too, with nothing left to upload", async () => {
+  const { gh, m, move, texts } = await movable(MOVE);
+  await m.moveFile(gh, repo, move, "Move");
+  assert.deepEqual(texts(), MOVED);
+  assert.equal(m.changedPaths(repo).size, 0);
+  await reload(gh, m);
+  assert.deepEqual(texts(), MOVED);
+  gh.online = false;
+  assert.deepEqual((await m.tree(gh, repo, "main")).tree.map((e) => e.path).sort(), Object.keys(MOVED).sort());
+});
+
+test("a list asked for before a move, and answered after it, doesn't bring the old note back", async () => {
+  const { gh, m, move, texts } = await movable(MOVE);
+  const { tree } = gh;
+  let answer;
+  gh.tree = async () => { const old = await tree.call(gh); await new Promise((r) => { answer = r; }); return old; };
+  const asked = m.tree(gh, repo, "main");
+  while (!answer) await new Promise((r) => setTimeout(r, 1));
+  await m.moveFile(gh, repo, move, "Move");
+  answer();
+  assert.deepEqual((await asked).tree.map((e) => e.path).sort(), Object.keys(MOVED).sort());
+  await m.state(repo).syncing;
+  assert.deepEqual(texts(), MOVED);
+});
+
+test("a move is refused, with nothing moved, offline or when a file has changes GitHub doesn't", async () => {
+  for (const path of ["Wiki/A/N.md", HOME, "Wiki/B/N.md"]) {
+    const { gh, mem, m, move, texts } = await movable(MOVE);
+    mem.edit(path, "another tool's");
+    const before = texts();
+    await assert.rejects(m.moveFile(gh, repo, move, "Move"), (e) => e.isConflict && e.onDevice, path);
+    await reload(gh, m);
+    await assert.rejects(m.moveFile(gh, repo, move, "Move"), (e) => e.status === 423 && /Upload them first/.test(e.message), path);
+    assert.deepEqual([texts(), gh.moves], [before, 0]);
+  }
+  const { gh, m, move, texts } = await movable(MOVE);
+  gh.online = false;
+  await assert.rejects(m.moveFile(gh, repo, move, "Move"), (e) => unreachable(e));
+  assert.deepEqual([texts(), m.changedPaths(repo).size], [MOVE, 0]);
+});
+
+test("a move works while the copy still has GitHub's older versions, and brings none of them back", async () => {
+  const { gh, m, move, texts } = await movable(MOVE);
+  await gh.set("Wiki/A/N.md", "newer");
+  await gh.set(HOME, "newer [[A/N]]");
+  const sha = (path) => gh.files.get(path).sha;
+  await m.moveFile(gh, repo, { ...move, sha: sha("Wiki/A/N.md"), files: [{ path: HOME, sha: sha(HOME), text: "newer [[B/N]]" }] }, "Move");
+  assert.equal(texts()["Wiki/A/N.md"], undefined);
+  assert.notEqual(texts()["Wiki/B/N.md"], "note");
+  await reload(gh, m);
+  assert.deepEqual(texts(), { "Wiki/B/N.md": "newer", [HOME]: "newer [[B/N]]" });
+  assert.equal(m.changedPaths(repo).size, 0);
+});

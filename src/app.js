@@ -6,7 +6,7 @@ import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, 
 import { Mirror, UnsentError, unreachable } from "./mirror.js";
 import { mergeLines, mergeNotes } from "./merge.js";
 import {
-  LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
+  LinkIndex, localOnlyRoot, pictureTarget, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
   mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate,
   splitFrontMatter, titleProblem, foldersOf, folderProblem, HIDDEN_CHARS, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
@@ -36,6 +36,7 @@ import { noteCopy, saveNoteCopy } from "./note-export.js";
 import { aiTimeSamples, aiTimeEstimate, aiTimeLabel, aiMinutes } from "./ai-time.js";
 import { isPaused, isPausedStatus, canPause, pauseEdits, pauseClears, pausedMinutes, epicPaused, PAUSED } from "./task-pause.js";
 import { excerpt, findWords } from "./search.js";
+import { linkMover } from "./move.js";
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
@@ -952,6 +953,7 @@ function renderHeader() {
   const writable = canWrite();
   $("#new-btn").hidden = !writable;
   $("#export-note-btn").hidden = f?.kind !== "md";
+  $("#move-note-btn").hidden = !writable || f?.kind !== "md";
   $("#side-new").hidden = !writable;
   $("#side-new-folder").hidden = !writable;
   if (f) {
@@ -4851,10 +4853,7 @@ function blobUrl(repo, sha, path = "") {
 }
 
 /** The path of a picture named in a note: beside the note first, then as a link finds it. */
-function imageAt(tree, rel, fromPath) {
-  const dir = fromPath.slice(0, fromPath.lastIndexOf("/") + 1);
-  return tree.index.has(dir + rel) ? tree.index.resolve(dir + rel) : tree.index.resolve(rel, fromPath);
-}
+const imageAt = (tree, rel, fromPath) => pictureTarget(tree.index, rel, fromPath);
 
 /** A small picture as a link to its own page, where it's in full size. */
 const fullSizeLink = (repo, path, img = null) => h("a", { class: "review-picture", href: hrefFor(repo, path), title: "Open in full size", "aria-label": `Screenshot ${baseName(path)}: open in full size` }, img);
@@ -6363,6 +6362,237 @@ async function newFolder() {
       h("label", { class: "field" }, h("span", {}, "Its first note"), first, hint)],
   });
   await dialog.done;
+}
+
+// ---- moving a note to another folder ----
+
+/** What would be lost if the open note was drawn again, when it's this one; else "". */
+function unsavedIn(repo, path) {
+  const f = app.file;
+  if (f?.repo.id !== repo.id || f.path !== path) return "";
+  if (f.imageUpload) return "an upload under way";
+  if (f.dirty) return "unsaved changes";
+  if (hasCaptureDraft(f)) return "ideas in its New tasks box that aren't added yet";
+  return f.commentEditors?.some((c) => c && c.view.state.doc.toString().trim() !== c.suggested.trim()) ? "a comment that isn't posted yet" : "";
+}
+
+/** Why a note can't be moved, or "". The pages the vault's settings name by their path stay where the settings say. */
+function staysPut(repo, tree, path) {
+  if (!canWrite(repo)) return "You can read this repo but not move notes in it.";
+  const overview = overviewPrefs();
+  const role = path === repo.home ? "Home page" : path === repo.inbox || path === tree.ownInbox ? "Inbox" : path === cleanDir(repo.template) ? "note template"
+    : overview.repo === repo.id && overview.path === path ? "overview of all inboxes" : "";
+  if (role) return `${shownName(path)} is this vault's ${role}. Choose another one in Settings before you move it.`;
+  if (isInboxPath(path, repo.inbox, repo.inboxes || "")) return `${shownName(path)} is someone's inbox, and the app finds it by its folder, ${cleanDir(repo.inboxes)}. It has to stay there.`;
+  if (!isLocal(repo) && localOnlyRoot(path)) return "A note in a _local_only folder isn't on GitHub. Move it in the folder on this device.";
+  if (tree.truncated) return "GitHub sent only part of the file list, so the links to this note can't all be checked. Move it on GitHub.";
+  const unsaved = unsavedIn(repo, path), open = app.file?.repo.id === repo.id && app.file.path === path;
+  if (unsaved) return `This note has ${unsaved}. ${unsaved.includes("upload") ? "Wait for it to finish" : "Save or remove that first"}, then move it.`;
+  return (open && app.saving) || taskTurn(repo, path) ? "Wait for the current save to finish." : "";
+}
+
+/**
+ * Moves a note to another folder of its vault, in one save with the notes whose links change. The dialog asks which
+ * folder; a drag in the file list has chosen it already (`folder`), and the person still says yes.
+ */
+async function moveNote(repo, path, folder = null) {
+  let tree;
+  try { tree = await loadTree(repo); } catch (e) { return toast(e.message, "error"); }
+  const stays = tree.files.has(path) ? staysPut(repo, tree, path) : `There's no ${path} any more.`;
+  if (stays) return toast(stays, "info");
+  const setup = await loadTaskSetup(repo).catch(() => null);
+  const here = dirName(path), title = shownName(path), named = (dir) => dir || "Top level";
+  const folders = ["", ...foldersOf(tree.files.keys())];
+  const pick = h("select", { class: "input", onchange: () => update() }, folders.map((d) => h("option", { value: d, selected: d === (folder ?? here) }, named(d))));
+  const hint = h("small", {});
+  const same = (s) => s.normalize("NFC").toLowerCase();
+  const plan = () => {
+    const to = (pick.value ? `${pick.value}/` : "") + baseName(path);
+    if (pick.value === here) return { idle: `It's in ${here || "the top level"} now.` };
+    if (!isLocal(repo) && localOnlyRoot(to) !== localOnlyRoot(path)) return { error: "A _local_only folder is for notes that stay on one device, and this vault is on GitHub." };
+    if (HIDDEN_CHARS.test(to)) return { error: "That folder's name has an invisible character in it." };
+    const there = [...tree.files.keys()].find((p) => same(p) === same(to)); // the note itself, in "notes" for "Notes": one folder on Windows and macOS
+    if (there) return { error: `${there} already exists.` };
+    return { to, note: isSetupTask(setup, path) && !isSetupTask(setup, to) ? " It's a task: outside its tasks folder it won't show on boards and lists any more." : "" };
+  };
+  let box, moveBtn, cancelBtn, state = "";
+  const update = () => {
+    const p = plan();
+    hint.textContent = p.error || p.idle || `It will be ${p.to}. Links to it keep working.${p.note}`;
+    hint.classList.toggle("bad", !!p.error);
+    moveBtn.disabled = !p.to;
+  };
+  const problem = problemLine();
+  const busy = (on) => { pick.disabled = moveBtn.disabled = on; };
+  await modal({
+    title: "Move note", text: `Which folder should ${title} be in?`, problem,
+    body: [h("label", { class: "field" }, h("span", {}, "Folder"), pick, hint)],
+    buttons: [
+      { label: "Cancel", value: null },
+      { label: "Move", kind: "primary", icon: "folder", onclick: async () => {
+        const { to } = plan();
+        if (!to || state) return false;
+        state = "reading";
+        busy(true);
+        sayProblem(problem, "Checking the links…", true);
+        try {
+          tree = await newestTree(repo, tree);
+          const now = plan(); // the list can be a newer one
+          if (!tree.files.has(path) || now.to !== to) throw new Error(now.error || `there's no ${path} any more.`);
+          const move = await plannedMove(repo, tree, path, to);
+          if (state !== "reading") return false; // cancelled meanwhile
+          state = "saving";
+          cancelBtn.disabled = true;
+          box.focus(); // no button can have it now
+          sayProblem(problem, "Moving…", true);
+          const res = await gh.moveFile(repo, { ...move, from: fullPath(repo, path), to: fullPath(repo, to), files: move.files.map((x) => ({ ...x, path: fullPath(repo, x.path) })) },
+            `Move ${path} to ${pick.value || "the top level"} from ${APP_NAME}`);
+          noteMoved(repo, path, to, move, res);
+          const n = move.files.length;
+          toast(`Moved ${title} to ${pick.value || "the top level"}${n ? `, and updated the links in ${n} other note${n === 1 ? "" : "s"}` : ""}`, "ok");
+          return true;
+        } catch (e) {
+          const names = e.paths?.map((p) => shownName(p)).join(", ");
+          sayProblem(problem, names ? `Not moved: changed on ${e.onDevice || isLocal(repo) ? "this device" : "GitHub"} meanwhile: ${names}. Reload, then move it again.`
+            : (e.status === 409 || e.status === 422) && !isLocal(repo) ? "Not moved: someone saved to GitHub at the same moment. Try again."
+            : state === "saving" && !isLocal(repo) && unreachable(e) ? "GitHub didn't answer, so the note may have moved or not. Reload to see where it is."
+            : `Not moved: ${e.message}`);
+          if (state) { state = ""; busy(false); update(); cancelBtn.disabled = false; pick.focus(); }
+          return false;
+        }
+      } },
+    ],
+    onOpen: ({ dlg, buttons }) => {
+      [cancelBtn, moveBtn] = buttons;
+      box = dlg;
+      box.tabIndex = -1;
+      // While it saves there's nothing to cancel any more; while it only reads there is.
+      const hold = (e) => { if (state === "saving" && (e.type === "cancel" || e.key === "Escape")) e.preventDefault(); };
+      dlg.addEventListener("cancel", hold);
+      dlg.addEventListener("keydown", hold); // Chrome closes a dialog on the second Escape, whatever "cancel" says
+      dlg.addEventListener("close", () => { state = state === "saving" ? state : "closed"; });
+      update();
+      (moveBtn.disabled ? pick : moveBtn).focus();
+    },
+  });
+}
+
+/** The file list as it is now: a note added since could link to the one that moves. */
+async function newestTree(repo, tree) {
+  if (!isLocal(repo)) {
+    const { sha } = await gh.headSha(repo);
+    if (sha && sha === tree.head && !tree.offline) return tree;
+  }
+  const now = await loadTree(repo, true);
+  if (now.offline || (!isLocal(repo) && !now.head)) throw new Error("GitHub can't be reached, and a move doesn't wait to upload.");
+  if (app.repo === repo) renderTree();
+  if (now.truncated) throw new Error("GitHub sent only part of the file list, so the links can't all be checked.");
+  return now;
+}
+
+/** What a move saves: the note's version, its text when its own links change, and the other notes with changed links. Nothing is saved yet. */
+async function plannedMove(repo, tree, from, to) {
+  const paths = [...tree.files.keys()];
+  const mover = linkMover({ from, to, before: tree.index, after: new LinkIndex(paths.map((p) => (p === from ? to : p))), folder: repo.folder });
+  // A _local_only note beside a GitHub vault isn't part of a commit: its links stay as they are.
+  const notes = paths.filter((p) => p !== from && kindOf(p) === "md" && (isLocal(repo) || !localOnlyRoot(p)));
+  const texts = await readNotes(repo, tree, notes);
+  const unread = notes.filter((p) => !texts.has(p));
+  if (unread.length) throw new Error(`${unread.length === 1 ? shownName(unread[0]) : `${unread.length} notes`} couldn't be read, so the links can't be checked. Try again.`);
+  const linking = notes.filter((p) => mover(texts.get(p), p).text !== texts.get(p));
+  const read = async (path) => {
+    while (taskTurn(repo, path)) await taskTurn(repo, path).last;
+    const unsaved = unsavedIn(repo, path);
+    if (unsaved) throw new Error(`${shownName(path)} links to this note and has ${unsaved}. Finish that first.`);
+    const { text, sha } = await gh.readText(repo, fullPath(repo, path)); // as it is now, with the version a save goes on
+    const next = mover(text, path).text;
+    return { path, sha, text: next === text ? null : next };
+  };
+  const own = await read(from);
+  const files = [];
+  await inParallel(linking, 6, async (p) => { files.push(await read(p)); });
+  return { head: tree.head, sha: own.sha, text: own.text, files: files.filter((x) => x.text !== null).sort((a, b) => a.path.localeCompare(b.path)) };
+}
+
+/** After a move: the file list, and what this browser keeps by a note's path, follow the note. */
+function noteMoved(repo, from, to, move, res) {
+  const tree = app.trees.get(repo.id);
+  wroteCommit(repo, res);
+  const cache = baseCache("baseProps", repo);
+  for (const x of move.files) {
+    const sha = res.shas[fullPath(repo, x.path)];
+    cache[sha] = noteProps(x.text);
+    tree?.files.set(x.path, sha);
+  }
+  const sha = res.shas[fullPath(repo, to)];
+  if (move.text !== null) cache[sha] = noteProps(move.text);
+  if (tree) {
+    tree.files.delete(from);
+  }
+  store.set("recent", store.get("recent", []).map((r) => (r.repo === repo.id && r.path === from ? { ...r, path: to } : r)));
+  for (const kind of ["draft", "folds"]) {
+    const old = `${kind}:${repo.id}:${from}`, at = `${kind}:${repo.id}:${to}`, kept = store.get(old), there = store.get(at);
+    // Drafts can wait at the new place too, from when the note was there before: all of them stay.
+    const drafts = kind === "draft" && there ? [...readDrafts(kept), ...readDrafts(there)].sort((a, b) => b.at - a.at) : null;
+    if (kept != null && store.set(at, drafts ? packDrafts(drafts.filter((d, i) => drafts.findIndex((o) => o.id === d.id) === i)) : kept)) store.remove(old);
+  }
+  for (let dir = dirName(to); dir; dir = dirName(dir)) app.openFolders.add(dir);
+  store.set("openFolders", [...app.openFolders]);
+  if (tree) treeChanged(repo, to, sha);
+  const f = app.file;
+  if (f?.repo.id !== repo.id) return;
+  if (f.path === from) {
+    closeFile(); // else leaving it would keep a draft at its old place
+    location.replace(hrefFor(repo, to));
+  } else if (move.files.some((x) => x.path === f.path)) {
+    closeFile();
+    route();
+  } else {
+    redrawNote();
+    renderShortcuts();
+  }
+}
+
+/** Drags a note in the file list to a folder there, or to the top level: the list's empty part and its Files label. */
+function dragNotes() {
+  const side = $("#side"), list = $("#tree"), label = $(".side-files");
+  let dragged = null, over = null, timer = null;
+  const show = (el) => {
+    if (el === over) return;
+    over?.classList.remove("drop-here");
+    clearTimeout(timer);
+    over = el;
+    over?.classList.add("drop-here");
+    // A closed folder opens when the drag rests on it, to reach the folders inside.
+    if (over?.matches("details:not([open])")) timer = setTimeout(() => { over.open = true; }, 700);
+  };
+  const end = () => { show(null); dragged = null; };
+  side.addEventListener("dragstart", (e) => {
+    end();
+    const row = e.target.closest?.("a.row.file[data-path]");
+    if (!row || kindOf(row.dataset.path) !== "md" || row.dataset.repo !== app.repo?.id || !canWrite()) return;
+    dragged = { repo: app.repo, path: row.dataset.path };
+  });
+  document.addEventListener("dragend", end); // the row itself can be drawn again during its drag
+  for (const zone of [list, label]) {
+    const target = (e) => (zone === list && e.target.closest?.("details.folder")) || list;
+    zone.addEventListener("dragover", (e) => {
+      if (!dragged || document.body.classList.contains("filtering")) return;
+      const el = target(e);
+      if ((el.dataset.folder ?? "") === dirName(dragged.path)) return show(null);
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      show(el);
+    });
+    zone.addEventListener("dragleave", (e) => { if (!zone.contains(e.relatedTarget)) show(null); });
+    zone.addEventListener("drop", (e) => {
+      if (!dragged || !over) return;
+      e.preventDefault();
+      const { repo, path } = dragged, folder = over.dataset.folder ?? "";
+      end();
+      moveNote(repo, path, folder);
+    });
+  }
 }
 
 /**
@@ -8079,11 +8309,12 @@ function titleMenu(x, y) {
     if (await copyText(text)) toast(done, "ok");
     else toast("The browser didn't allow copying. Select it here instead: " + text, "error");
   } }, icon(glyph), label);
-  const menu = h("div", { id: "title-menu", class: "menu title-menu", role: "menu", "aria-label": `Copy for ${shownName(f.path)}` },
+  const menu = h("div", { id: "title-menu", class: "menu title-menu", role: "menu", "aria-label": `Copy or move ${shownName(f.path)}` },
     item("link", "Copy link", at.app, "Copied the link",
       isLocal(f.repo) ? "Opens this page in the app, in this browser only: the vault is on this device" : "Opens this page in the app, for anyone with this vault"),
     at.github ? item("external", "Copy GitHub link", at.github, "Copied the GitHub link", "The file on GitHub: opens in any browser, for anyone who can see the repo") : null,
-    item("file", "Copy file path", at.path, "Copied the file path", at.path));
+    item("file", "Copy file path", at.path, "Copied the file path", at.path),
+    f.kind === "md" && canWrite(f.repo) ? h("button", { role: "menuitem", title: "Put this note in another folder of the vault", onclick: () => { close(); moveNote(f.repo, f.path); } }, icon("folder"), "Move to a folder") : null);
   document.body.append(menu);
   const w = menu.offsetWidth, hgt = menu.offsetHeight;
   menu.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
@@ -8248,6 +8479,8 @@ function start() {
   versionBtn.addEventListener("click", () => { closeMenu(); switchVersion(!DEV_BUILD); });
   versionBtn.hidden = DOWNLOAD;
   $("#export-note-btn").addEventListener("click", () => { closeMenu(); exportNote(); });
+  $("#move-note-btn").addEventListener("click", () => { closeMenu(); if (app.file) moveNote(app.file.repo, app.file.path); });
+  dragNotes();
   addEventListener("beforeprint", () => {
     const f = app.file;
     if (document.getElementById("print-note") || f?.kind !== "md" || !f.dom?.preview) return;

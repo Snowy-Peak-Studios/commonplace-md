@@ -185,6 +185,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node new-folder.mjs <screenshots-folder>` uses a made-up GitHub and a vault on the device, and refuses external requests. New folder must save the folder with its first note, in one commit and with no placeholder file, and open the note ready to type in. Names that can't be used are refused with the reason, a save that fails keeps the names, and a vault you can only read has no button. Keyboard and touch, desktop and phone, light and dark.
 
+## Move notes
+
+`node move-notes.mjs <screenshots-folder>` moves notes between folders on a made-up GitHub and in vaults on the device: by drag, with the keyboard alone and by touch. The note and the notes whose links change must go in one commit, with everything else as it was. It checks cancel, taken names, pages the settings name, unsaved text, read-only vaults, a save by someone else at each moment, a refusal, no answer, a second press while it saves, and that a draft follows its note.
+
 ## Settings in tabs
 
 `node settings-tabs.mjs <screenshots-folder>` uses fictional vaults in the browser, and fails on any GitHub request. One panel of Settings shows at a time; tabs switch by click, keyboard and tap, an address names a tab, and a change that redraws the page stays on its tab. The chosen button of a row must stand out from the row and be readable: in Settings, Read/Edit above a note, and New note. Keyboard and touch, desktop and phone, light and dark. `BASE` defaults to port 8765.

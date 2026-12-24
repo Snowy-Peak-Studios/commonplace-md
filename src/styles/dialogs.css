@@ -14,6 +14,7 @@ dialog.modal {
   box-shadow: var(--shadow-lg);
 }
 dialog.modal.wide { width: min(1240px, calc(100vw - 32px)); }
+dialog.modal:focus { outline: none; }
 dialog.modal::backdrop { background: var(--scrim); backdrop-filter: blur(2px); }
 dialog.modal[open] { display: flex; flex-direction: column; animation: pop 0.14s ease-out; }
 @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.985); } }

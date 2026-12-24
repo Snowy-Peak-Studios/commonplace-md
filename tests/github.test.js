@@ -239,3 +239,37 @@ test("a file read by its blob is guarded too, as the shared settings are", async
   await assert.rejects(gh.writeText(repo, ".commonplace.json", "{}", sha, "m"), /UTF-8/);
   assert.deepEqual(sent, ["GET"]);
 });
+
+test("a move is one commit: the same bytes at the new path, the old path gone, the other notes changed", async () => {
+  const { gh, writes } = batchGitHub({ "A/N.md": "n1", "Home.md": "h1", "B/There.md": "t1" });
+  const { request } = gh, trees = [];
+  gh.request = async (method, path, options) => { if (path.endsWith("/git/trees")) trees.push(options.body); return request(method, path, options); };
+  const move = { from: "A/N.md", to: "B/N.md", sha: "n1", files: [{ path: "Home.md", sha: "h1", text: "home" }] };
+  const res = await gh.moveFile(batchRepo, move, "Move");
+  assert.deepEqual(trees, [{ base_tree: "headtree", tree: [
+    { path: "B/N.md", mode: "100644", type: "blob", sha: "n1" }, { path: "A/N.md", mode: "100644", type: "blob", sha: null },
+    { path: "Home.md", mode: "100644", type: "blob", content: "home" }] }]);
+  assert.deepEqual(res, { commit: "made", parent: "head", shas: { "B/N.md": "n1", "Home.md": await blobSha("home") } });
+  await gh.moveFile(batchRepo, { ...move, text: "new" }, "Move");
+  assert.deepEqual(trees[1].tree[0], { path: "B/N.md", mode: "100644", type: "blob", content: "new" });
+  writes.length = 0;
+  await assert.rejects(gh.moveFile(batchRepo, { ...move, head: "older" }, "Move"), (e) => e.isConflict, "a newer commit can have another link");
+  for (const [change, path] of [[{ sha: "n0" }, "A/N.md"], [{ to: "B/There.md" }, "B/There.md"], [{ files: [{ path: "Home.md", sha: "h0", text: "x" }] }, "Home.md"]])
+    await assert.rejects(gh.moveFile(batchRepo, { ...move, ...change }, "Move"), (e) => e.isConflict && e.paths.join() === path);
+  assert.deepEqual(writes, [], "nothing is written when one of them changed");
+});
+
+test("a note that isn't UTF-8 can move as it is, but not with other text; a byte order mark stays", async () => {
+  const bytes = new Uint8Array([0x63, 0x61, 0x66, 0xe9]), bad = await blobSha(bytes);
+  decodeFile(bytes, bad);
+  const marked = new Uint8Array([0xef, 0xbb, 0xbf, 0x61]), sha = await blobSha(marked);
+  decodeFile(marked, sha);
+  const sent = [];
+  const gh = withSafeText({ async moveFile(r, move) { sent.push(move); return { shas: {} }; } });
+  await gh.moveFile({}, { from: "a.md", to: "B/a.md", sha: bad }, "m");
+  assert.equal(sent[0].text, null);
+  await assert.rejects(gh.moveFile({}, { from: "a.md", to: "B/a.md", sha: bad, text: "x" }, "m"), /isn't saved as UTF-8/);
+  await assert.rejects(gh.moveFile({}, { from: "b.md", to: "B/b.md", sha, files: [{ path: "a.md", sha: bad, text: "x" }] }, "m"), /isn't saved as UTF-8/);
+  await gh.moveFile({}, { from: "b.md", to: "B/b.md", sha, text: "b" }, "m").catch(() => {});
+  assert.equal(sent.at(-1).text, "\ufeffb");
+});

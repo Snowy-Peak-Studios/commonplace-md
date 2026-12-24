@@ -373,7 +373,7 @@ export function fencedBlocks(text, { sections = false } = {}) {
 }
 
 /** Markdown prose and section boundaries, with their original line numbers. Code fences keep their contents out. */
-function* proseLines(lines) {
+export function* proseLines(lines) {
   let section = "", sectionFence = "", codeFence = "";
   for (const [line, text] of lines.entries()) {
     const match = /^([ \t]*)(`{3,}|~{3,})(.*)$/.exec(text);
@@ -525,7 +525,12 @@ export function relativeLink(href, fromPath = "") {
   const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
   const address = at < 0 ? null : decode(raw.slice(at + 1)).trim() || null;
   if (!at) return fromPath ? { path: fromPath, address } : null;
-  const target = decode((at < 0 ? raw : raw.slice(0, at)).split("?")[0]);
+  const path = joinPath(fromPath, decode((at < 0 ? raw : raw.slice(0, at)).split("?")[0]));
+  return path ? { path, address } : null;
+}
+
+/** The path a relative `target` in the file at `fromPath` means, `.` and `..` worked out; null above the top, or for the top itself. */
+export function joinPath(fromPath, target) {
   const parts = target.startsWith("/") ? [] : String(fromPath).split("/").slice(0, -1);
   for (const seg of target.split("/")) {
     if (!seg || seg === ".") continue;
@@ -533,8 +538,13 @@ export function relativeLink(href, fromPath = "") {
     else if (!parts.length) return null;
     else parts.pop();
   }
-  if (!parts.length) return null;
-  return { path: parts.join("/"), address };
+  return parts.join("/") || null;
+}
+
+/** The vault's file a picture's or recording's address in a note means: beside the note, as GitHub reads it, else as a wikilink finds it. */
+export function pictureTarget(index, rel, fromPath) {
+  const beside = joinPath(fromPath, rel);
+  return beside && index.has(beside) ? index.resolve(beside) : index.resolve(rel, fromPath);
 }
 
 /** The folder name whose notes stay on this device: Git ignores it, so other people and devices never have them. */

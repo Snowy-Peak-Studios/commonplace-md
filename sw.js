@@ -91,6 +91,7 @@ const SHELL = [
   "src/markdown.js",
   "src/merge.js",
   "src/mirror.js",
+  "src/move.js",
   "src/note-export.js",
   "src/pdf-export.js",
   "src/pdf-pages.js",

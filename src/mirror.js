@@ -525,9 +525,10 @@ export class Mirror {
       .filter((e) => e.type === "blob" && e.path.startsWith(prefix) && !hidden(e.path.slice(prefix.length)))
       .map((e) => [e.path, e]));
     // Saved from here since GitHub was asked: its list may be from before that.
-    const added = [];
+    const added = [], moved = new Set();
     for (const [path, { n, sha, up }] of st.seen) {
       if (!up || n <= asked) continue;
+      if (sha == null) { remote.delete(path); moved.add(path); continue; }
       if (!remote.has(path)) added.push({ path, type: "blob", sha });
       remote.set(path, { ...remote.get(path), path, type: "blob", sha });
     }
@@ -539,7 +540,7 @@ export class Mirror {
     st.remoteBySha = new Map([...remote].map(([path, e]) => [e.sha, path]));
     st.changed = p.changed;
     if (!readOnly) for (const [path, sha] of p.adopt) st.bases.set(path, sha);
-    const tree = data.tree.map((e) => (p.shas.has(e.path) ? { ...e, sha: p.shas.get(e.path) } : e));
+    const tree = data.tree.filter((e) => !moved.has(e.path)).map((e) => (p.shas.has(e.path) ? { ...e, sha: p.shas.get(e.path) } : e));
     tree.push(...added.map((e) => ({ ...e, sha: p.shas.get(e.path) })));
     for (const path of p.changed) if (!remote.has(path)) tree.push({ path, type: "blob", sha: p.shas.get(path) });
     for (const path of p.unlisted) tree.push({ path, type: "blob", sha: st.local.get(path) });
@@ -970,6 +971,51 @@ export class Mirror {
     for (const f of list) this.accepted(r, f.path, res.shas?.[f.path]);
     await this.inTime((async () => {
       for (const f of list) await this.written(r, f.path, f.text, res.shas?.[f.path], f.sha).catch(() => {});
+    })());
+    return res;
+  }
+
+  /**
+   * Moves a file on GitHub, and then in the copy. It never waits for a connection: a move made on an old list could
+   * undo what others did since. A file that waits to upload, or that another tool changed here, goes to GitHub first.
+   */
+  async moveFile(github, r, move, message) {
+    const { from, to, sha, text = null, files: list = [] } = move;
+    await this.catchUp(r);
+    const files = await this.files(r), known = [{ path: from, sha }, { path: to, sha: null }, ...list];
+    for (const { path } of known) {
+      this.notHeld(r, path);
+      if (this.status(r, path)) throw new GitHubError(423, `${path} has changes on this device that aren't on GitHub yet. Upload them first.`);
+    }
+    let bytes = null;
+    if (files) {
+      const checked = await this.inTime((async () => {
+        for (const f of known) if (this.inVault(r, f.path)) await this.checkLocal(r, files, f.path, f.sha, null, this.state(r).bases.get(f.path)); // not downloaded yet, or an older version of GitHub's
+        bytes = text ?? await files.read(from).catch(() => null);
+        if (text === null && bytes && (await blobSha(bytes)) !== sha) bytes = null;
+        return true;
+      })(), false);
+      if (!checked) throw new GitHubError(423, "This vault's copy didn't answer, so nothing was moved. Try again.");
+    }
+    const res = await github.moveFile(r, move, message);
+    const st = this.state(r);
+    st.remote.delete(from);
+    if (st.remoteBySha.get(sha) === from) st.remoteBySha.delete(sha);
+    st.remoteBySha.set(res.shas[to], to);
+    for (const f of known.slice(1)) this.accepted(r, f.path, res.shas[f.path]);
+    if (files) await this.inTime((async () => {
+      if (bytes !== null) await this.written(r, to, bytes, res.shas[to]).catch(() => {}); // else the next sync brings it
+      for (const f of list) await this.written(r, f.path, f.text, res.shas[f.path], f.sha).catch(() => {});
+      await this.turn(r, from, async () => {
+        if (!this.live(r, st)) return;
+        const here = await this.shaHere(files, from);
+        if (here != null && here !== sha && here !== st.bases.get(from)) return this.changedHere(r, from); // another tool wrote it just now: it stays
+        if (here != null) await files.remove(from);
+        st.bases.delete(from);
+        this.has(st, from, null, true);
+      }).catch(() => {});
+      await this.saveBases(r);
+      this.notify(r);
     })());
     return res;
   }
