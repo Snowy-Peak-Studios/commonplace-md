@@ -53,6 +53,7 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 | `src/styles/` | The shared look (light and dark), one file per area: `tokens.css`, `page.css`, `sidebar.css`, `toolbar.css`, `document.css`, `editor.css`, `preview.css`, `csv.css`, `dialogs.css`, `settings.css`, `toast.css`, `base-files.css`, and `phone.css` (the phone layout) last |
 | `src/app.js` | Routing, the file tree, the views, saving, drafts, new notes, settings, invite links |
 | `src/help.js` | The Help page's guides: which `docs/` files it shows, their links and headings, and loading them (fetched, or packed in the download) |
+| `src/keep-focus.js` | The keyboard's place when a note is drawn again: the focus goes to the same control, or to what took its place |
 | `src/print.js`, `src/print.css` | A light print/PDF copy of the rendered note, with expanded folds and no app controls |
 | `src/pdf-export.js`, `src/pdf-pages.js` | Export as PDF: the copy drawn locally and cut into A4 pages, with every page cut moved between lines first (a line by its highest text), pictures taller than a page made smaller, pixel art enlarged sharp first (the renderer smooths), and each wrapped code chip split into one box per line (the renderer paints a wrapped inline box as one rectangle over the text) |
 | `src/inbox-overview.js`, `src/inbox-overview-view.js` | Optional selected-source overview: strict bindings, source-scoped rows, lazy view and private setup |

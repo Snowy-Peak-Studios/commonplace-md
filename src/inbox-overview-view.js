@@ -35,7 +35,7 @@ export function mountOverview(el, optionsText, api) {
   const summary = h("p", { class: "muted overview-summary" });
   const sourceSummary = h("summary", {}, "Selected sources");
   const sourceDetails = h("details", { class: "overview-source-status" }, sourceSummary, statuses);
-  const button = h("button", { type: "button", class: "btn small", onclick: () => refresh() }, icon("reload"), "Refresh selected vaults");
+  const button = h("button", { type: "button", class: "btn small", onclick: () => { if (button.ariaDisabled !== "true") refresh(); } }, icon("reload"), "Refresh selected vaults");
   const box = h("section", { class: "attention inbox-overview", "aria-label": `Inbox overview: ${options.context}` },
     h("div", { class: "suggest-head" }, icon("inbox"), h("strong", {}, options.context), button),
     h("p", { class: "muted" }, "Read-only · open an item to act in its source vault"), summary, sourceDetails, list);
@@ -84,7 +84,7 @@ export function mountOverview(el, optionsText, api) {
   async function refresh() {
     const g = ++generation;
     if (!api.current()) return;
-    button.disabled = true;
+    button.ariaDisabled = "true"; // not `disabled`: that would take the focus from it
     api.prune(options.sources.map(sourceKey));
     for (const entry of entries) { entry.state = "loading"; entry.rows = []; entry.message = ""; }
     render();
@@ -111,7 +111,7 @@ export function mountOverview(el, optionsText, api) {
       }
       render();
     }, () => current(g));
-    if (current(g)) { button.disabled = false; render(); }
+    if (current(g)) { button.ariaDisabled = "false"; render(); }
   }
   render();
   queueMicrotask(() => refresh());

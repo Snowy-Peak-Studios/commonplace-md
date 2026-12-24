@@ -238,6 +238,7 @@ a.chip.parent-chip:hover { border-color: var(--accent); }
 .chip.unclaim > span { grid-area: 1 / 1; }
 .chip.unclaim .claim-state { visibility: hidden; }
 .chip.unclaim:is(:hover, :focus-visible) { border-color: var(--accent); }
+.suggest-head .btn[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
 .chip.unclaim:disabled { opacity: 0.6; cursor: progress; }
 @media (hover: hover) {
   .chip.unclaim:not(:hover):not(:focus-visible) .claim-state { visibility: visible; }

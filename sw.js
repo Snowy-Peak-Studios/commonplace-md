@@ -87,6 +87,7 @@ const SHELL = [
   "src/inserts.js",
   "src/issue-view.js",
   "src/issues.js",
+  "src/keep-focus.js",
   "src/local.js",
   "src/markdown.js",
   "src/merge.js",

@@ -47,7 +47,7 @@ page.on('request',async req=>{
 // stays above zero, probably for a request dropped when leaving touch mode reloads the page.
 const quiet=async()=>{for(const start=Date.now(),end=start+30000;unanswered||Date.now()-Math.max(start,lastRequest)<500;){assert(Date.now()<end,'GitHub requests came to an end');await new Promise(r=>setTimeout(r,20));}};
 const go=async path=>{await page.goto(BASE+'#/'+path,{waitUntil:'networkidle0'});};
-const settled=async()=>{await page.waitForFunction(()=>document.querySelector('.inbox-overview')&&!document.querySelector('.overview-summary')?.textContent.includes('Reading selected sources')&&!document.querySelector('.inbox-overview button')?.disabled,{timeout:20000});};
+const settled=async()=>{await page.waitForFunction(()=>document.querySelector('.inbox-overview')&&!document.querySelector('.overview-summary')?.textContent.includes('Reading selected sources')&&document.querySelector('.inbox-overview button')?.ariaDisabled!=='true',{timeout:20000});};
 const refresh=async()=>{await page.click('.inbox-overview button');await settled();};
 const changePrefs=async change=>page.evaluate(change=>{const key='commonplace:inboxOverview',oldValue=localStorage.getItem(key);const next={...JSON.parse(oldValue),...change};localStorage.setItem(key,JSON.stringify(next));dispatchEvent(new StorageEvent('storage',{key,oldValue,newValue:JSON.stringify(next)}));},change);
 const checkCompactPhone=async()=>{
@@ -108,6 +108,8 @@ try{
   }
  }
  await page.setViewport({width:1280,height:1000,isMobile:false,hasTouch:false});await quiet();await settled();
+ // With the keyboard: Refresh keeps the focus, while it reads and after.
+ await page.focus('.inbox-overview .suggest-head button');await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>document.activeElement.textContent.trim()),'Refresh selected vaults');await settled();assert.equal(await page.evaluate(()=>document.activeElement.textContent.trim()),'Refresh selected vaults');console.log('PASS Refresh keeps the keyboard focus');
  betaMode='offline';await refresh();assert((await page.$eval('.inbox-overview',e=>e.textContent)).includes('Stale'));assert.equal(await page.$$eval('.overview-kind[aria-label="For review"] li',x=>x.length),6);
  // Reuse an existing source copy even before that copy has been loaded in this session.
  await page.evaluate(async()=>{const {LocalSource,idb}=await import('./src/local.js');const {blobSha}=await import('./src/github.js');const repo=JSON.parse(localStorage.getItem('commonplace:repos')).find(r=>r.id==='beta');const notes={'Inbox.md':'---\nowner: Ana Lee\n---\n# Inbox\n','Tasks/Review.md':'---\nid: N-1\nstatus: Testing\nreviewer: Ana Lee\nassignee: Ana Lee\n---\n# Beta review\n'};await new LocalSource().create({...repo,id:'mirror:beta',local:'browser'},{seed:Object.entries(notes).map(([path,text])=>({path,bytes:new TextEncoder().encode(text)}))});const bases={};for(const [path,text]of Object.entries(notes))bases[path]=await blobSha(text);await idb('meta','readwrite',store=>store.put({bases,syncedAt:Date.now()-60000,pending:{}},'bases:mirror:beta'));});

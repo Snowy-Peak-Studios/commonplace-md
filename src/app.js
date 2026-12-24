@@ -43,6 +43,7 @@ import { FORMAT_ACTIONS } from "./formatting.js";
 import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength, NOTE_WIDTH, readNoteWidth } from "./fonts.js";
 import { CODE_COLOURS, codeColoursId, applyCodeColours as putCodeColours } from "./code-colours.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
+import { focusIn, followFocus, placeOf, putBack, toPlace } from "./keep-focus.js";
 import { SETTINGS_TABS, settingsTab, tabForKey } from "./settings-tabs.js";
 import { HELP_TOPICS, SOURCE_URL, helpFile, helpTopic, helpHref, helpLink, helpAsset, helpSlug, helpMarkdown, loadHelp } from "./help.js";
 
@@ -331,7 +332,13 @@ function modal({ title, text, body = [], wide = false, cls = "", problem = null,
     dlg.tabIndex = -1;
     keepOpen(dlg, () => held);
     if (problem) dlg.addEventListener("input", () => clearProblem(problem));
-    dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
+    // The browser gives the focus back to what opened the dialog; when the note was drawn again meanwhile, that is gone.
+    const preview = document.activeElement?.closest(".preview"), place = preview && document.activeElement !== preview ? placeOf(preview, document.activeElement) : null;
+    dlg.addEventListener("close", () => {
+      dlg.remove();
+      if (place && preview.isConnected && document.activeElement === document.body) toPlace(preview, place);
+      resolve(result);
+    });
     document.body.append(dlg);
     dlg.showModal();
     onOpen?.({ dlg, buttons: els });
@@ -2067,6 +2074,7 @@ const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
 function renderPreview() {
   const f = app.file;
   if (f?.kind !== "md") return;
+  const focused = focusIn(f.dom.preview), focusPlace = focused && placeOf(f.dom.preview, focused);
   // Its blocks carry their source lines, so Edit and Read can stay on the same part (alignPanes).
   const env = { ...linkEnv(f.repo, f.path), sourceLines: true };
   const { html, frontMatter } = renderNote(md, f.text, env);
@@ -2121,6 +2129,7 @@ function renderPreview() {
   const properties = frontMatter ? drawPart(() => propertiesBox(frontMatter, env, inForm, f.repo, propsOpen), (e) => drawFailed("note's Properties box", e)) : "";
   fill(f.dom.preview, title, formFailed ?? form, isTask && !form ? drawPart(() => parentTaskLink(f, setup, props)) : null, pauseInfo, aiEstimate, properties, body);
   for (const [at, scroller] of boards()) if (f.boardsAt.get(at)) scroller.scrollLeft = f.boardsAt.get(at);
+  if (focusPlace) toPlace(f.dom.preview, focusPlace);
   commentFocus?.focus();
   fitWide(f);
   alignLater();
@@ -2398,7 +2407,7 @@ function isSprintNote(setup, path) {
  * comes next, or show the old value while the new one is being saved.
  */
 let pressing = false, savingField = 0, redrawTimer = 0;
-const usingForm = () => pressing || savingField > 0 || !!document.activeElement?.closest(".preview .task-form");
+const usingForm = () => pressing || savingField > 0 || (!putBack() && !!document.activeElement?.closest(".preview .task-form"));
 
 /** Saves a task's field; from its first step on, a redraw of the form waits for it. */
 async function whileSaving(save) {
@@ -8548,6 +8557,7 @@ function start() {
   $("#export-note-btn").addEventListener("click", () => { closeMenu(); exportNote(); });
   $("#move-note-btn").addEventListener("click", () => { closeMenu(); if (app.file) moveNote(app.file.repo, app.file.path); });
   dragNotes();
+  followFocus();
   addEventListener("beforeprint", () => {
     const f = app.file;
     if (document.getElementById("print-note") || f?.kind !== "md" || !f.dom?.preview) return;
