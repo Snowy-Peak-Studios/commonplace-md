@@ -30,6 +30,7 @@ const repos = () => page.evaluate(() => JSON.parse(localStorage.getItem('commonp
 
 /** Opens Add a vault on this device from Settings, with A copy you downloaded picked, and gives it `file`. */
 async function openRestore(file, keep = 'browser') {
+  await until(() => !document.querySelector('dialog.modal')); // a dialog just closed is still on the page for a moment
   // With no vault yet, the first page shows instead of Settings: its own Restore link opens the same dialog.
   await page.goto(`${BASE}#/settings`, { waitUntil: 'networkidle0' });
   await page.evaluate(() => (document.querySelector('.welcome [data-choice=restore]')
