@@ -199,7 +199,7 @@ export async function showOverviewSetup(api) {
   await modal({ title: "Set up inbox overview", body: [body], wide: true, problem, buttons: [
     { label: "Cancel", value: null },
     { label: "Save and open overview", kind: "primary", value: "save", onclick: async () => {
-      api.sayProblem(problem, "");
+      api.sayProblem(problem, "Saving…", true);
       try {
         const options = { context: context.value.trim() || "My inbox", show: kinds.filter((k) => k.input.checked).map((k) => k.kind), refresh: "manual", limit: Number(limit.value), reviewStatuses: states.value.split(",").map((s) => s.trim()).filter(Boolean),
           sources: rows.filter((r) => r.check.checked).map((r) => overviewSource(r.repo, { person: r.person.value.trim(), login: r.login.value.trim(), inbox: r.inbox.value.trim() })) };

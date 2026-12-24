@@ -109,6 +109,91 @@ async function busy() {
   console.log("PASS progress is a grey status that stays while a field is touched, and a failure turns it into a red alert");
 }
 
+const box = "dialog.modal[open]";
+const settle = () => new Promise((r) => setTimeout(r, 250));
+const reopen = async (open) => {
+  await page.evaluate(() => { location.hash = "#/setup/Home.md"; });
+  await page.reload({ waitUntil: "networkidle0" });
+  await page.evaluate(() => { location.hash = "#/settings"; });
+  await page.waitForFunction((text) => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === text), {}, open);
+  await press(open);
+  await page.waitForSelector(box);
+};
+const labels = () => page.evaluate(() => JSON.parse(localStorage.getItem("commonplace:repos")).map((r) => r.label));
+const state = () => page.$eval(box, (d) => ({ said: d.querySelector(".modal-problem").textContent, off: [...d.querySelectorAll(".modal-foot button")].map((b) => b.disabled), fields: [...d.querySelectorAll(".modal-body :is(input, select)")].filter((e) => !e.disabled).length, focus: document.activeElement === d ? "dialog" : document.activeElement.textContent.trim() }));
+/** Every way to press the main button again: the mouse, touch, the button's own click, Enter and Space. */
+async function pressAgain(okText) {
+  const ok = await page.evaluateHandle((box, text) => [...document.querySelectorAll(`${box} .modal-foot button`)].find((b) => b.textContent.trim() === text), box, okText);
+  await ok.click(); await ok.tap(); await ok.evaluate((b) => b.click());
+  await page.keyboard.press("Enter"); await page.keyboard.press("Space");
+  await settle();
+}
+/** Holds the next work: the network, or what every save on this device does first. `go(fail)` lets it on. */
+const gate = (kind) => page.evaluate((kind) => {
+  let open; const wait = new Promise((r) => { open = r; });
+  window.begun = 0;
+  const owner = kind === "network" ? window : crypto.subtle, name = kind === "network" ? "fetch" : "digest", real = owner[name].bind(owner);
+  owner[name] = async (...args) => { window.begun++; if (await wait) throw new Error("No connection."); return real(...args); };
+  window.go = (fail = false) => { owner[name] = real; open(fail); };
+}, kind);
+const begun = () => page.waitForFunction(() => window.begun > 0);
+
+/** While a dialog works, a second press starts nothing; what Cancel does then is plain; after a failure its button is ready again. */
+async function works() {
+  const example = () => page.evaluate(() => { for (const v of ['input[name="local-keep"][value="browser"]', 'input[name="local-start"][value="example"]']) document.querySelector("dialog.modal[open] " + v).click(); });
+  // Adding a vault: a failure first, then two presses make one vault.
+  await reopen("Add a vault on this device"); await example();
+  await gate("network"); await press("Add vault", box); await begun();
+  await settle(); await page.screenshot({ path: `${OUT}/working-desktop-light.png` });
+  const asked = await page.evaluate(() => window.begun);
+  await pressAgain("Add vault");
+  assert.equal(await page.evaluate(() => window.begun), asked, "a second press asks for nothing");
+  assert.deepEqual(await state(), { said: "Getting the example notes…", off: [false, true], fields: 0, focus: "dialog" });
+  await page.evaluate(() => window.go(true)); await page.waitForSelector(`${box} .modal-problem.bad`);
+  const failed = await state(); assert.deepEqual([failed.off, failed.focus], [[false, false], "Add vault"]); assert.ok(failed.fields > 5);
+  const before = await labels();
+  await gate("network"); await page.keyboard.press("Enter"); await begun(); await pressAgain("Add vault"); await page.evaluate(() => window.go());
+  await page.waitForFunction((box) => !document.querySelector(box), {}, box); await settle();
+  assert.equal((await labels()).length, before.length + 1, "one vault, not two");
+  // The storage is full half way: nothing of that vault stays, so the next try is a whole one.
+  await reopen("Add a vault on this device"); await example(); await page.evaluate(() => { const real = IDBObjectStore.prototype.put; let n = 0; IDBObjectStore.prototype.put = function (...a) { if (++n === 4) { IDBObjectStore.prototype.put = real; throw new Error("The storage is full."); } return real.apply(this, a); }; });
+  await press("Add vault", box); await page.waitForSelector(`${box} .modal-problem.bad`); assert.match((await state()).said, /storage is full/); assert.equal((await labels()).length, before.length + 1);
+  await press("Add vault", box); await page.waitForFunction((box) => !document.querySelector(box), {}, box); await settle();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("commonplace:repos")).at(-1).home), "Home.md", "with the example's own settings");
+  // Cancelled while the example comes: no vault, also when it arrives later.
+  const now = await labels();
+  await reopen("Add a vault on this device"); await example(); await gate("network"); await press("Add vault", box); await begun();
+  await press("Cancel", box); await page.evaluate(() => window.go()); await settle(); await settle();
+  assert.deepEqual(await labels(), now, "a cancelled vault isn't made later");
+  console.log("PASS Add a vault: one press at a time makes one vault, a failure gives the button back, and Cancel makes none");
+
+  // A new note: cancelled while its template is read, none is made; two presses make one.
+  await page.evaluate(() => { const all = JSON.parse(localStorage.getItem("commonplace:repos")); all[0].template = "Inbox.md"; localStorage.setItem("commonplace:repos", JSON.stringify(all)); });
+  for (const cancel of [true, false]) {
+    await page.evaluate(() => { location.hash = "#/setup/Home.md"; }); await page.reload({ waitUntil: "networkidle0" });
+    await page.click("#side-new"); await page.waitForSelector(box); await page.type(`${box} input`, "Fresh"); await gate("device");
+    await page.keyboard.press("Enter"); await begun();
+    if (cancel) await press("Cancel", box); else await pressAgain("Creating…");
+    await page.evaluate(() => window.go()); await page.waitForFunction((box) => !document.querySelector(box), {}, box); await settle();
+    assert.equal(await page.$$eval('#tree a.row.file[data-path="Fresh.md"]', (a) => a.length), cancel ? 0 : 1);
+  }
+  console.log("PASS New note: Cancel before the save makes none, and more presses make one");
+
+  // The other two save at once: they say so, and can't be left half way.
+  for (const [open, ok, ready] of [["Set up inbox overview", "Save and open overview", async () => { await source("Second", true); await page.$eval(`${box} [aria-label="Private dashboard vault"]`, (e) => { e.value = "third"; }); }], ["Task fields", "Save to the repo", async () => {}]]) {
+    await reopen(open); await ready(); await gate("device");
+    const b = await page.evaluateHandle((box, text) => [...document.querySelectorAll(`${box} .modal-foot button`)].find((b) => b.textContent.trim() === text), box, ok);
+    await b.focus(); await page.keyboard.press("Enter"); await begun(); const once = await page.evaluate(() => window.begun);
+    await pressAgain(ok); await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); await press("Cancel", box);
+    assert.equal(await page.evaluate(() => window.begun), once, open);
+    assert.deepEqual(await state(), { said: "Saving…", off: [true, true], fields: 0, focus: "dialog" }, open);
+    await page.evaluate(() => window.go(true)); await page.waitForSelector(`${box} .modal-problem.bad`);
+    const after = await state(); assert.deepEqual([after.off, after.focus], [[false, false], ok], open);
+    await page.keyboard.press("Enter"); await page.waitForFunction((box) => !document.querySelector(box), {}, box);
+    console.log(`PASS ${open}: says it's saving, takes one press, stays open till it's done, and gives the button back after a failure`);
+  }
+}
+
 try {
   await page.goto(BASE, { waitUntil: "networkidle0" });
   await page.evaluate(async () => {
@@ -144,6 +229,9 @@ try {
     console.log(`PASS ${size}, ${d.open}: what's wrong is said beside the buttons, without scrolling`);
   }
   await busy();
+  await page.setViewport({ width: 1280, height: 850, hasTouch: true });
+  await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
+  await works();
   assert.deepEqual(errors, []); assert.deepEqual(remote, []);
   console.log("PASS no page errors or remote requests");
 } finally { await browser.close(); }

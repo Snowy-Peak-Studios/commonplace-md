@@ -268,22 +268,56 @@ const skeleton = () => h("div", { class: "skeleton", role: "status", "aria-live"
 
 /**
  * Opens a modal, named by its title for screen readers. Each button is { label, kind, icon, value, onclick }; an
- * `onclick` returning false keeps the dialog open. `problem`, from `problemLine()`, stays in sight beside the buttons.
- * Resolves with the chosen button's value (null when dismissed).
+ * `onclick` returning false keeps the dialog open. While an `onclick` works, the answers and buttons are locked and the
+ * dialog stays open, so nothing is done twice or left half way. With `canLeave`, Cancel and Escape still close it, until
+ * the work calls `work.hold()`, which is false when they did already; `work.open()` says whether the dialog is still
+ * there. When the work ends, `ready` sets the buttons as the answers allow. `problem`, from `problemLine()`, stays in
+ * sight beside the buttons. Resolves with the chosen button's value (null when dismissed).
  */
-function modal({ title, text, body = [], wide = false, cls = "", problem = null, buttons, onOpen }) {
+function modal({ title, text, body = [], wide = false, cls = "", problem = null, buttons, onOpen, ready = null }) {
   return new Promise((resolve) => {
     const dlg = h("dialog", { class: `modal${wide ? " wide" : ""}${cls ? ` ${cls}` : ""}`, "aria-label": title }); // not by an id, which a note's own HTML can use too
-    let result = null;
+    let result = null, locked = null, held = false; // locked: what a button's work turned off, while it runs
     const foot = h("div", { class: "modal-foot" });
+    const lock = (controls) => { for (const x of controls) if (!x.disabled) { x.disabled = true; locked.push(x); } };
+    const work = {
+      open: () => dlg.open,
+      hold: () => {
+        if (!dlg.open) return false;
+        held = true;
+        if (locked) lock(foot.querySelectorAll("button"));
+        return true;
+      },
+    };
+    const run = async (b, el) => {
+      const at = dlg.contains(document.activeElement) && document.activeElement.matches("input, select, textarea") ? document.activeElement : el; // Enter in a field
+      const doing = b.onclick(work); // at once: a file picker opens only from the press itself
+      // An answer that's wrong is told at once: nothing to lock, and the focus stays.
+      const early = typeof doing?.then !== "function" ? { said: doing }
+        : await Promise.race([doing.then((said) => ({ said })), Promise.resolve().then(() => {}).then(() => {}).then(() => null)]);
+      if (early) { held = false; return early.said; }
+      held ||= !b.canLeave;
+      locked = [];
+      lock([...dlg.querySelectorAll(".modal-body :is(input, select, textarea, button)"), ...els.filter((x, i) => buttons[i].onclick || (held && !buttons[i].spacer))]);
+      dlg.focus(); // what had it can't have it now
+      try { return await doing; } finally {
+        for (const x of locked) x.disabled = false;
+        locked = null;
+        held = false;
+        ready?.();
+        if (dlg.open && (document.activeElement === dlg || !dlg.contains(document.activeElement)))
+          (at.disabled ? dlg.querySelector(".modal-body :is(input, select):enabled") ?? dlg : at).focus();
+      }
+    };
     const els = buttons.map((b) => {
       if (b.spacer) return foot.appendChild(h("span", { class: "spacer" }));
       const el = h("button", {
         type: "button",
         class: `btn ${b.kind || ""}`,
         onclick: async () => {
+          if (locked && (held || b.onclick)) return;
           if (b.onclick) {
-            const r = await b.onclick();
+            const r = await run(b, el);
             if (r === false) return;
             result = r === undefined ? b.value ?? true : r;
           } else result = b.value ?? null;
@@ -294,6 +328,8 @@ function modal({ title, text, body = [], wide = false, cls = "", problem = null,
       return el;
     });
     dlg.append(h("div", { class: "modal-body" }, h("h2", {}, title), text ? h("p", {}, text) : null, ...body), ...(problem ? [problem] : []), foot);
+    dlg.tabIndex = -1;
+    keepOpen(dlg, () => held);
     if (problem) dlg.addEventListener("input", () => clearProblem(problem));
     dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
     document.body.append(dlg);
@@ -311,6 +347,12 @@ const sayProblem = (line, text, busy = false) => {
 };
 /** An answer changed: what was wrong may not be any more. What the dialog is doing stays. */
 const clearProblem = (line) => { if (line.classList.contains("bad")) line.textContent = ""; };
+
+/** Escape doesn't close the dialog while `held()`. */
+function keepOpen(dlg, held) {
+  dlg.addEventListener("cancel", (e) => { if (held()) e.preventDefault(); });
+  dlg.addEventListener("keydown", (e) => { if (e.key === "Escape" && held()) e.preventDefault(); }); // Chrome closes it on a second Esc all the same
+}
 
 const confirmDialog = (title, text, okLabel, danger = false) => modal({
   title, text,
@@ -2663,7 +2705,7 @@ async function addSubtask(parent, setup) {
   const tree = await loadTree(repo);
   const folder = setup.configured ? setup.folder : dirName(parent.path);
   const name = h("input", { class: "input", autocomplete: "off", placeholder: "What's to be done?" });
-  const hint = h("small", {});
+  const hint = h("small", { role: "status" });
   let createBtn;
   const plan = () => {
     const title = name.value.trim();
@@ -2692,15 +2734,17 @@ async function addSubtask(parent, setup) {
     body: [h("label", { class: "field" }, h("span", {}, "Title"), name, hint)],
     buttons: [
       { label: "Cancel", value: null },
-      { label: "Add subtask", kind: "primary", icon: "plus", onclick: async () => {
+      { label: "Add subtask", kind: "primary", icon: "plus", canLeave: true, onclick: async (work) => {
         const p = plan();
         if (!p.path) return false;
-        createBtn.disabled = true;
+        hint.textContent = "Adding it…";
+        hint.classList.remove("bad");
         try {
           // In the tree of pages it sits where its parent task does, whatever the note template says.
           const place = typeof props.parent === "string" && props.parent.trim() ? [["parent", props.parent.trim()]] : [];
           const own = [...place, [fieldProp(setup, "part_of"), `[[${shownName(parent.path)}]]`], ...inherit.map((k) => [k, String(props[k]).trim()])];
           const text = withProps(await startingText(repo, tree, p), own);
+          if (!work.hold()) return false;
           const id = String(props.id ?? "").trim();
           const res = await gh.writeText(repo, fullPath(repo, p.path), text, null,
             `${id ? id + ": add" : "Add"} ${p.path} as a subtask of ${shownName(parent.path)} from ${APP_NAME}`);
@@ -2711,7 +2755,6 @@ async function addSubtask(parent, setup) {
         } catch (e) {
           hint.textContent = `It wasn't added: ${e.message}`;
           hint.classList.add("bad");
-          createBtn.disabled = false;
           return false;
         }
       } },
@@ -2841,7 +2884,7 @@ async function startNextSprint(f, setup, current, open, tasks, sprintList) {
   const start = h("input", { class: "input", type: "date", value: plan.start });
   const end = h("input", { class: "input", type: "date", value: plan.end });
   const goal = h("input", { class: "input", autocomplete: "off", placeholder: "What should this sprint get done?" });
-  const hint = h("small", {});
+  const hint = h("small", { role: "status" });
   const boxes = [...open.map((t) => ({ ...t, recommended: true, carried: true })), ...backlog]
     .map((t) => h("input", { type: "checkbox", checked: t.recommended, value: t.path }));
   const total = h("small", { class: "muted" });
@@ -2903,9 +2946,10 @@ async function startNextSprint(f, setup, current, open, tasks, sprintList) {
     body,
     buttons: [
       { label: "Cancel", value: null },
-      { label: "Start sprint", kind: "primary", icon: "plus", onclick: async () => {
+      { label: "Start sprint", kind: "primary", icon: "plus", canLeave: true, onclick: async (work) => {
         if (problem()) return false;
-        createBtn.disabled = true;
+        hint.textContent = "Starting it…";
+        hint.classList.remove("bad");
         let files = [];
         try {
           const title = name.value.trim();
@@ -2917,6 +2961,7 @@ async function startNextSprint(f, setup, current, open, tasks, sprintList) {
             const { text, sha } = await gh.readText(repo, fullPath(repo, box.value));
             files.push({ path: box.value, sha, text: withProps(text, [[field.prop, `[[${title}]]`]]) });
           }
+          if (!work.hold()) return false;
           const moved = files.length - 1;
           const res = await gh.commitFiles(repo, files.map((x) => ({ path: fullPath(repo, x.path), text: x.text, sha: x.sha })),
             `Start ${title}${moved ? `, with ${moved} unfinished task${moved === 1 ? "" : "s"} from ${current.name}` : ""} from ${APP_NAME}`);
@@ -2937,7 +2982,6 @@ async function startNextSprint(f, setup, current, open, tasks, sprintList) {
             : e.status === 422 || e.status === 409 ? (isLocal(repo) ? "Not started: the notes changed on this device. Reload and try again." : "Not started: GitHub has newer changes. Reload from GitHub and try again.")
             : `Not started: ${e.message}`;
           hint.classList.add("bad");
-          createBtn.disabled = false;
           return false;
         }
       } },
@@ -3228,7 +3272,7 @@ async function exportNote() {
     h("option", { value: "pdf" }, "PDF (.pdf)"));
   const status = h("p", { role: "status", class: "muted" });
   const destination = h("p", { class: "muted" });
-  let button, active = true;
+  let active = true;
   const updateDestination = () => {
     destination.textContent = format.value === "pdf" ? "PDF downloads a formatted, expanded copy. PDF text cannot be selected or searched."
       : native ? "Choose a name and destination in the next dialog."
@@ -3241,10 +3285,8 @@ async function exportNote() {
     h("p", {}, "Markdown and plain text keep the complete note source, including properties. Images stay as links."),
     h("label", { for: "note-copy-format" }, "File format"), format,
     destination, status,
-  ], buttons: [{ label: "Cancel", value: false }, { label: "Export", kind: "primary", icon: "download", onclick: async () => {
+  ], buttons: [{ label: "Cancel", value: false }, { label: "Export", kind: "primary", icon: "download", canLeave: true, onclick: async () => {
     if (app.file !== f) { status.textContent = "The open note changed. Close this dialog and try again."; return false; }
-    button.disabled = true;
-    format.disabled = true;
     const menuButton = $("#export-note-btn");
     menuButton.disabled = true;
     try {
@@ -3264,9 +3306,8 @@ async function exportNote() {
       toast(result === "saved" ? "Copy saved. Your note is unchanged." : "Copy download started. Your note is unchanged.", "ok");
       return true;
     } catch (error) { status.textContent = "Copy not saved: " + error.message; return false; }
-    finally { button.disabled = false; format.disabled = false; menuButton.disabled = false; }
-  } }], onOpen: ({ dlg, buttons }) => {
-    button = buttons[1];
+    finally { menuButton.disabled = false; }
+  } }], onOpen: ({ dlg }) => {
     dlg.addEventListener("close", () => { active = false; });
     format.focus();
   } });
@@ -4429,7 +4470,7 @@ const CLAIM_CHECK_MS = 8000;
  */
 function confirmClaim(repo, path, text) {
   const status = h("p", { class: "claim-check", role: "status" }, "Checking which files other tasks plan to change…");
-  let timer, dialog, answered = false;
+  let timer, answered = false;
   const say = (said) => { answered = true; status.textContent = said; status.hidden = !said; return said; };
   const unknown = "The files other tasks plan to change couldn't be checked. Look at the task's Occupied assets before you start.";
   const looked = claimWarning(repo, path).catch(() => unknown).then(say);
@@ -4438,8 +4479,7 @@ function confirmClaim(repo, path, text) {
   return modal({
     title: `Claim ${shownName(path)}?`, text, body: [status],
     buttons: [{ label: "Cancel", value: false },
-      { label: "Claim", kind: "primary", onclick: async () => answered || (!(await checked) && dialog.open) }], // Cancel while it waits wins
-    onOpen: ({ dlg }) => { dialog = dlg; },
+      { label: "Claim", kind: "primary", canLeave: true, onclick: async (work) => answered || (!(await checked) && work.open()) }], // Cancel while it waits wins
   }).then((ok) => { clearTimeout(timer); return Boolean(ok); });
 }
 
@@ -5322,7 +5362,7 @@ function editBoardCard(f, card, fields) {
     return h("label", { class: "field" }, h("span", {}, field.label), control, list);
   });
   modal({ title: shownName(card.path), body: rows,
-    buttons: [{ label: "Done", kind: "primary", onclick: async () => { await pending; } }] });
+    buttons: [{ label: "Done", kind: "primary", canLeave: true, onclick: async () => { await pending; } }] });
 }
 
 /** A base's views as tabs over one table. The last tab chosen is remembered per base. */
@@ -6071,8 +6111,8 @@ async function resolveConflict(f) {
         body: [h("div", { class: "merge-labels" }, h("span", {}, isLocal(f.repo) ? "On this device now" : "On GitHub now"), h("span", {}, "Yours")), host],
         buttons: [
           { label: "Decide later", kind: "ghost", value: null }, { spacer: true },
-          ...f.locked ? [{ label: "Download yours", icon: "download", onclick: async () => { await downloadFile(f); return false; } }]
-            : garbled ? [{ label: "Copy yours", onclick: async () => { await copyOut(originalText); return false; } }] : [],
+          ...f.locked ? [{ label: "Download yours", icon: "download", canLeave: true, onclick: async () => { await downloadFile(f); return false; } }]
+            : garbled ? [{ label: "Copy yours", canLeave: true, onclick: async () => { await copyOut(originalText); return false; } }] : [],
           { label: isLocal(f.repo) ? "Use the saved version" : "Use the GitHub version", value: "theirs" },
           ...garbled ? [] : [{ label: "Combine", onclick: () => ({ combine: mv.b.state.doc.toString() }) },
           { label: "Save my version", kind: "primary", icon: "upload", onclick: () => ({ mine: mv.b.state.doc.toString() }) }],
@@ -6284,12 +6324,15 @@ async function asNewTask(repo, tree, p, text) {
 }
 
 /** Saves a new file, `{ path, title, kind }`, with what it starts with. Fails when there's one already. */
-async function createNote(repo, tree, p) {
+/** Makes the note `p`; false when `work`, a dialog's, was cancelled before the save. */
+async function createNote(repo, tree, p, work = null) {
   const text = await startingText(repo, tree, p);
+  if (work && !work.hold()) return false;
   const res = await gh.writeText(repo, fullPath(repo, p.path), text, null, `Add ${p.path} from ${APP_NAME}`);
   wroteCommit(repo, res);
   if (p.kind === "md") baseCache("baseProps", repo)[res.sha] = noteProps(text);
   treeChanged(repo, p.path, res.sha);
+  return true;
 }
 
 async function newNote() {
@@ -6299,7 +6342,7 @@ async function newNote() {
   const tree = await loadTree(repo);
   const notesDir = cleanDir(repo.notes);
   const name = h("input", { class: "input", autocomplete: "off", placeholder: notesDir ? "What's it about?" : "Name" });
-  const hint = h("small", {});
+  const hint = h("small", { role: "status" });
   let kind = "md";
   let folder = null;
   const body = [h("label", { class: "field" }, h("span", {}, notesDir ? "Title" : "Name"), name, hint)];
@@ -6345,7 +6388,7 @@ async function newFolder() {
   const inside = h("select", { class: "input", onchange: () => dialog.update() },
     h("option", { value: "" }, "Top level"), foldersOf(tree.files.keys()).map((d) => h("option", { value: d }, d)));
   const first = h("input", { class: "input", autocomplete: "off", placeholder: "What's it about?" });
-  const hint = h("small", {});
+  const hint = h("small", { role: "status" });
   const plan = () => {
     const folder = name.value.trim(), title = first.value.trim();
     if (!folder) return {};
@@ -6415,7 +6458,7 @@ async function moveNote(repo, path, folder = null) {
     if (there) return { error: `${there} already exists.` };
     return { to, note: isSetupTask(setup, path) && !isSetupTask(setup, to) ? " It's a task: outside its tasks folder it won't show on boards and lists any more." : "" };
   };
-  let box, moveBtn, cancelBtn, state = "";
+  let moveBtn, saving = false;
   const update = () => {
     const p = plan();
     hint.textContent = p.error || p.idle || `It will be ${p.to}. Links to it keep working.${p.note}`;
@@ -6423,27 +6466,24 @@ async function moveNote(repo, path, folder = null) {
     moveBtn.disabled = !p.to;
   };
   const problem = problemLine();
-  const busy = (on) => { pick.disabled = moveBtn.disabled = on; };
   await modal({
     title: "Move note", text: `Which folder should ${title} be in?`, problem,
     body: [h("label", { class: "field" }, h("span", {}, "Folder"), pick, hint)],
+    ready: update, // the file list can be another one now
     buttons: [
       { label: "Cancel", value: null },
-      { label: "Move", kind: "primary", icon: "folder", onclick: async () => {
+      { label: "Move", kind: "primary", icon: "folder", canLeave: true, onclick: async (work) => {
         const { to } = plan();
-        if (!to || state) return false;
-        state = "reading";
-        busy(true);
+        if (!to) return false;
+        saving = false;
         sayProblem(problem, "Checking the links…", true);
         try {
           tree = await newestTree(repo, tree);
           const now = plan(); // the list can be a newer one
           if (!tree.files.has(path) || now.to !== to) throw new Error(now.error || `there's no ${path} any more.`);
           const move = await plannedMove(repo, tree, path, to);
-          if (state !== "reading") return false; // cancelled meanwhile
-          state = "saving";
-          cancelBtn.disabled = true;
-          box.focus(); // no button can have it now
+          if (!work.hold()) return false; // cancelled meanwhile
+          saving = true;
           sayProblem(problem, "Moving…", true);
           const res = await gh.moveFile(repo, { ...move, from: fullPath(repo, path), to: fullPath(repo, to), files: move.files.map((x) => ({ ...x, path: fullPath(repo, x.path) })) },
             `Move ${path} to ${pick.value || "the top level"} from ${APP_NAME}`);
@@ -6455,22 +6495,14 @@ async function moveNote(repo, path, folder = null) {
           const names = e.paths?.map((p) => shownName(p)).join(", ");
           sayProblem(problem, names ? `Not moved: changed on ${e.onDevice || isLocal(repo) ? "this device" : "GitHub"} meanwhile: ${names}. Reload, then move it again.`
             : (e.status === 409 || e.status === 422) && !isLocal(repo) ? "Not moved: someone saved to GitHub at the same moment. Try again."
-            : state === "saving" && !isLocal(repo) && unreachable(e) ? "GitHub didn't answer, so the note may have moved or not. Reload to see where it is."
+            : saving && !isLocal(repo) && unreachable(e) ? "GitHub didn't answer, so the note may have moved or not. Reload to see where it is."
             : `Not moved: ${e.message}`);
-          if (state) { state = ""; busy(false); update(); cancelBtn.disabled = false; pick.focus(); }
           return false;
         }
       } },
     ],
-    onOpen: ({ dlg, buttons }) => {
-      [cancelBtn, moveBtn] = buttons;
-      box = dlg;
-      box.tabIndex = -1;
-      // While it saves there's nothing to cancel any more; while it only reads there is.
-      const hold = (e) => { if (state === "saving" && (e.type === "cancel" || e.key === "Escape")) e.preventDefault(); };
-      dlg.addEventListener("cancel", hold);
-      dlg.addEventListener("keydown", hold); // Chrome closes a dialog on the second Escape, whatever "cancel" says
-      dlg.addEventListener("close", () => { state = state === "saving" ? state : "closed"; });
+    onOpen: ({ buttons }) => {
+      moveBtn = buttons[1];
       update();
       (moveBtn.disabled ? pick : moveBtn).focus();
     },
@@ -6621,18 +6653,15 @@ function createDialog(repo, tree, { title, body, plan, hint, names, idle }) {
     body,
     buttons: [
       { label: "Cancel", value: null },
-      { label: "Create", kind: "primary", icon: "plus", onclick: async () => {
+      { label: "Create", kind: "primary", icon: "plus", canLeave: true, onclick: async (work) => {
         const p = plan();
         if (!p.path) return false;
-        createBtn.disabled = true;
         createBtn.lastChild.textContent = "Creating…";
         try {
-          await createNote(repo, tree, p);
-          return p.path;
+          return (await createNote(repo, tree, p, work)) && p.path;
         } catch (e) {
           hint.textContent = `It wasn't created: ${e.message}`;
           hint.classList.add("bad");
-          createBtn.disabled = false;
           createBtn.lastChild.textContent = "Create";
           return false;
         }
@@ -6982,7 +7011,7 @@ async function editTaskFields(r) {
         const next = { folder: folder.value.trim().replace(/^\/+|\/+$/g, "") || "Tasks", fields: fields.map((f) => ({ ...f, key: f.custom ? f.prop : f.key })) };
         const wrong = next.fields.find((f) => f.custom && !f.label) ? "Every field of your own needs a name." : taskSetupProblem(next);
         if (wrong) { sayProblem(problem, wrong); return false; }
-        sayProblem(problem, "");
+        sayProblem(problem, "Saving…", true);
         try {
           const latest = await readMarker(r, true);
           const text = mergeMarker(latest.text, { repo: latest.text || isLocal(r) ? null : r, tasks: taskSetupJson(next) });
@@ -7374,8 +7403,7 @@ async function whileBusy(title, text, work) {
   let box;
   modal({ title, text, cls: "busy", buttons: [], onOpen: ({ dlg }) => {
     box = dlg;
-    dlg.addEventListener("cancel", (e) => e.preventDefault());
-    dlg.addEventListener("keydown", (e) => { if (e.key === "Escape") e.preventDefault(); }); // Chrome closes it on a second Esc all the same
+    keepOpen(dlg, () => true);
   } });
   try { return await work(); } finally { box.close(); }
 }
@@ -7660,7 +7688,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
     problem,
     buttons: [
       { label: "Cancel", value: null },
-      { label: "Add vault", kind: "primary", onclick: async () => {
+      { label: "Add vault", kind: "primary", canLeave: true, onclick: async (work) => {
         const opening = folderOk && value(mode) === "open";
         const kind = opening || (folderOk && value(keep) === "folder") ? "folder" : "browser";
         const label = name.value.trim() || opened?.name || "My notes";
@@ -7699,6 +7727,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
                 }
               }
             }
+            if (!work.hold()) return false;
             madeFolder = !there;
             handle = there || await place.getDirectoryHandle(folderName, { create: true });
           } catch (e) {
@@ -7706,6 +7735,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
             return false;
           }
         }
+        if (!work.hold()) return false; // cancelled while the example came: nothing is made
         sayProblem(problem, restoring ? `Restoring ${starter.files.length} files…` : "Setting it up…", true);
         let made = null, release = null;
         try {
@@ -7726,9 +7756,9 @@ async function addLocalVault({ startWith = "empty" } = {}) {
           };
           made = r;
           const seeded = await local.create(r, { handle, seed });
+          if (!seeded) made = null; // the files there aren't this vault's: they stay as they are
           // A copy goes only into an empty place: never mixed with files already there.
           if (restoring && !seeded) {
-            made = null; // the files there aren't the restore's: they stay as they are
             throw new Error("There are notes there already, so the copy wasn't restored. Pick another name or place.");
           }
           if (opening || !seeded) Object.assign(r, { home: "", inbox: "", inboxes: "", notes: "", template: "", vault: false });
@@ -7736,8 +7766,8 @@ async function addLocalVault({ startWith = "empty" } = {}) {
           renderRepoPicker();
           return r;
         } catch (e) {
-          // Nothing half-made stays: a restore that failed leaves no vault, and no files it wrote.
-          if (restoring && made && !app.repos.includes(made)) {
+          // Nothing half-made stays: a vault that failed leaves no files it wrote, so it can be tried again.
+          if (!opening && made && !app.repos.includes(made)) {
             if (made.local === "browser") await local.remove(made).catch(() => {});
             else {
               await local.remove(made).catch(() => {});

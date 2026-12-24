@@ -211,7 +211,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Setup errors
 
-`node setup-errors.mjs <screenshots-folder>` uses made-up vaults in the browser and refuses external requests. It checks that what stops Add a vault, Set up inbox overview and Task fields is said once, in red, right above the buttons and in sight without scrolling, on a computer and a phone, and that it's marked as an alert for screen readers.
+`node setup-errors.mjs <screenshots-folder>` uses made-up vaults in the browser and refuses external requests. It checks that what stops Add a vault, Set up inbox overview and Task fields is said once, in red, right above the buttons and in sight without scrolling, on a computer and a phone, and that it's marked as an alert for screen readers. While a dialog works, a second press by mouse, touch or keyboard must start nothing (one vault, not two), Cancel must leave nothing half made, saving can't be left half way, and after a failure the button is ready again with the focus.
 
 ## Missing notes
 
