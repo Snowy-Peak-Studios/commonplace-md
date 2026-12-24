@@ -26,10 +26,11 @@
     z-index: 50;
     width: min(86vw, 330px);
     transform: translateX(-102%);
-    transition: transform 0.2s ease;
+    visibility: hidden; /* once it's out: the keyboard and screen readers pass over it */
+    transition: transform 0.2s ease, visibility 0s 0.2s;
     box-shadow: var(--shadow-lg);
   }
-  body.side-open #side { transform: none; }
+  body.side-open #side { transform: none; visibility: visible; transition: transform 0.2s ease, visibility 0s; }
   body.side-open #scrim { display: block; position: fixed; inset: 0; z-index: 45; background: var(--scrim); }
   body.side-closed #side { display: flex; }
   #side-resize { display: none; }

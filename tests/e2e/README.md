@@ -209,6 +209,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node menu-and-dialogs.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. It checks that Escape closes More by keyboard, mouse and touch and puts the focus back on it, that one Escape closes one thing (the menu, the file list, a dialog or the editor's search), that the focus is back on More after a dialog opened from it, and that each dialog's name for screen readers, as the browser gives it, is its title.
 
+## Skip the file list
+
+`node skip-files.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. With the keyboard alone, on a narrow window, a phone and a computer: Tab must never stop in the file list while it's hidden, or anywhere out of sight; opening the list takes the focus into it and closing gives it back; Ctrl+K still opens it with the search ready; and **Skip to the note** goes to the note, or to its text in Edit, without changing the address.
+
 ## Setup errors
 
 `node setup-errors.mjs <screenshots-folder>` uses made-up vaults in the browser and refuses external requests. It checks that what stops Add a vault, Set up inbox overview and Task fields is said once, in red, right above the buttons and in sight without scrolling, on a computer and a phone, and that it's marked as an alert for screen readers. While a dialog works, a second press by mouse, touch or keyboard must start nothing (one vault, not two), Cancel must leave nothing half made, saving can't be left half way, and after a failure the button is ready again with the focus.

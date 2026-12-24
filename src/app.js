@@ -957,7 +957,12 @@ async function refreshUser() {
 }
 
 function closeSideOnPhone() {
-  if (isPhone()) document.body.classList.remove("side-open");
+  if (isPhone()) closeSide();
+}
+/** Closes the file list that lies over the page; the focus goes from it to the button that opens it. */
+function closeSide() {
+  if (isPhone() && $("#side").contains(document.activeElement)) $("#menu-btn").focus();
+  document.body.classList.remove("side-open");
 }
 
 // ================================================================
@@ -8461,9 +8466,20 @@ function start() {
   $("#menu-btn").addEventListener("click", () => {
     document.body.classList.toggle(isPhone() ? "side-open" : "side-closed");
     if (!isPhone()) store.set("sideClosed", document.body.classList.contains("side-closed"));
+    else if (document.body.classList.contains("side-open")) $("#side-close").focus();
   });
-  $("#scrim").addEventListener("click", () => document.body.classList.remove("side-open"));
-  $("#side-close").addEventListener("click", () => document.body.classList.remove("side-open"));
+  $("#scrim").addEventListener("click", closeSide);
+  $("#side-close").addEventListener("click", closeSide);
+  // A window made narrow hides the list, also when the focus is in it.
+  matchMedia("(min-width: 861px)").addEventListener("change", () => { if (!document.body.classList.contains("side-open")) closeSideOnPhone(); });
+  $("#skip-btn").addEventListener("click", () => {
+    closeSideOnPhone();
+    const main = $("#main"), f = app.file;
+    if (f?.editor && f.dom?.view.classList.contains("editing")) return f.editor.focus();
+    main.tabIndex = -1; // only for now: a press on the note mustn't move the focus to it
+    main.onblur = () => { if (document.activeElement !== main) main.removeAttribute("tabindex"); }; // not when the whole window loses the focus
+    main.focus();
+  });
   $("#repo-select").addEventListener("change", (e) => {
     const repo = app.repos.find((r) => r.id === e.target.value);
     if (repo) location.hash = hrefFor(repo);
@@ -8555,8 +8571,8 @@ function start() {
     } else if (e.key === "Escape" && more.open) {
       // Not when this Escape was for something else: the editor, an input method, a dialog.
       if (!e.defaultPrevented && !e.isComposing && !$("dialog[open]")) closeMenu();
-    } else if (e.key === "Escape" && document.body.classList.contains("side-open")) {
-      document.body.classList.remove("side-open");
+    } else if (e.key === "Escape" && document.body.classList.contains("side-open") && !$("dialog[open]")) {
+      closeSide();
     }
   });
   addEventListener("hashchange", route);
