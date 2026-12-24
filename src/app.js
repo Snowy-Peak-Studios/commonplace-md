@@ -1221,8 +1221,105 @@ function showProblem(title, message, error, action = null) {
 // Opening a file
 // ================================================================
 
+/** Whether a note can be made at this address: a .md file with a name New note would take, in a folder that's there or could be. */
+function canBeNote(tree, path) {
+  if (!/\.md$/i.test(path) || /[\p{Cc}\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u.test(path)) return false;
+  const good = (part) => part === part.trim() && !titleProblem(part), dir = dirName(path);
+  return good(shownName(path)) && (!dir || [...tree.files.keys()].some((p) => p.startsWith(dir + "/")) || dir.split("/").every(good));
+}
+
+/** Whether this file is there though the list doesn't have it, as GitHub sent only part of the list. It's put in the list then. */
+async function outsideList(repo, tree, path) {
+  if (!tree.truncated || path.split("/").some((part) => !part || part.startsWith("."))) return false;
+  try {
+    // Read only: kept on this device as text, a picture or a PDF would be damaged.
+    const { sha } = await gh.readText(repo, fullPath(repo, path), { readOnly: true });
+    if (app.trees.get(repo.id) === tree) treeChanged(repo, path, sha);
+    else tree.files.set(path, sha);
+    return true;
+  } catch (e) {
+    if (e.status === 404) return false;
+    throw e;
+  }
+}
+
+/** The path with its folders written as the ones that are there: `ideas/New.md` goes in `Ideas`, not in a second folder. */
+function inFoldersThere(tree, path) {
+  const parts = path.split("/"), name = parts.pop(), dirs = new Set([...tree.files.keys()].flatMap((p) => {
+    const all = p.split("/").slice(0, -1);
+    return all.map((_, i) => all.slice(0, i + 1).join("/"));
+  }));
+  let at = "";
+  for (const part of parts) {
+    const next = at + part;
+    at = (dirs.has(next) ? next : [...dirs].find((d) => d.toLowerCase() === next.toLowerCase()) ?? next) + "/";
+  }
+  return at + name;
+}
+
+/** The page to open instead of a missing one: written with other capitals or, when vault rules allow one page of a name, elsewhere. */
+const pageInstead = (repo, tree, path) => (tree.index.has(path) ? tree.index.resolve(path)
+  : repo.vault && /\.md$/i.test(path) ? tree.index.resolve(shownName(path)) : null);
+
+/**
+ * An address with no file behind it: an old link, or a note that was renamed or deleted. It offers Home and, for a note
+ * this person can add here, to create it; or the page there is instead of it.
+ */
+function showMissing(repo, tree, path) {
+  const home = h("a", { class: "btn", href: hrefFor(repo) }, icon("home"), "Go to Home");
+  const there = pageInstead(repo, tree, path);
+  const text = `There's no ${path} in ${repo.label}.` + (there ? ` A page called “${shownName(there)}” is at ${there}.` : "");
+  const said = h("p", { class: "missing-said bad", role: "alert" });
+  let first = null;
+  if (there) first = h("a", { class: "btn primary", href: hrefFor(repo, there) }, icon("file"), "Open that page");
+  else if (canWrite(repo) && canBeNote(tree, path)) {
+    // Kept focusable while it works, so the keyboard stays where it is.
+    first = h("button", { class: "btn primary", type: "button", onclick: async () => {
+      if (first.getAttribute("aria-disabled")) return;
+      const nav = app.nav, title = shownName(path);
+      first.setAttribute("aria-disabled", "true");
+      sayProblem(said, "Creating…", true);
+      // The list as it is now: the page may have been made or moved since. True once that's shown instead.
+      const isThere = async () => {
+        const before = app.trees.get(repo.id), now = await loadTree(repo, true).catch(() => null);
+        // With no connection it's only what this device keeps: the fuller list from before stays.
+        if (now?.offline && before && !before.offline) {
+          app.trees.set(repo.id, before);
+          if (now.files.has(path)) treeChanged(repo, path, now.files.get(path));
+          tree = before;
+        }
+        else if (now) tree = now;
+        if (app.repo === repo) renderTree();
+        if (!tree.files.has(path) && !pageInstead(repo, tree, path) && !(await outsideList(repo, tree, path))) return false;
+        toast(`${title} is there already.`, "info");
+        if (nav === app.nav) await openFile(repo, tree, path, null, nav);
+        return true;
+      };
+      try {
+        if (await isThere()) return;
+        const at = inFoldersThere(tree, path);
+        await createNote(repo, tree, { path: at, title, kind: "md" });
+        if (nav === app.nav || (!app.file && location.hash === hrefFor(repo, path))) openNew(repo, at);
+        toast(`Created ${title}`, "ok");
+      } catch (e) {
+        if ((e.status === 409 || e.status === 422) && await isThere().catch(() => false)) return;
+        first.removeAttribute("aria-disabled");
+        if (nav === app.nav) sayProblem(said, `It wasn't created: ${e.message}`);
+        else toast(`${title} wasn't created: ${e.message}`, "error");
+      }
+    } }, icon("plus"), "Create this note");
+  }
+  showProblem("No such file", text, null, h("div", {}, h("div", { class: "btn-row" }, first, home), said));
+}
+
 async function openFile(repo, tree, path, heading, nav) {
-  if (!tree.files.has(path)) return showProblem("No such file", `There's no ${path} in ${repo.label}.`);
+  if (!tree.files.has(path) && tree.truncated) {
+    try { await outsideList(repo, tree, path); } catch (e) {
+      return nav === app.nav ? showProblem(`Couldn't open ${shownName(path)}`, e.message, e) : undefined;
+    }
+    if (nav !== app.nav) return;
+  }
+  if (!tree.files.has(path)) return showMissing(repo, tree, path);
   const kind = kindOf(path);
   markActive(path);
   if (kind === "image" || kind === "media" || kind === "binary" || kind === "pdf") {
@@ -5990,6 +6087,15 @@ async function asNewTask(repo, tree, p, text) {
   return setProps(out, [[sprint.prop, `[[${sprint.next.name}]]`]]) ?? out;
 }
 
+/** Saves a new file, `{ path, title, kind }`, with what it starts with. Fails when there's one already. */
+async function createNote(repo, tree, p) {
+  const text = await startingText(repo, tree, p);
+  const res = await gh.writeText(repo, fullPath(repo, p.path), text, null, `Add ${p.path} from ${APP_NAME}`);
+  wroteCommit(repo, res);
+  if (p.kind === "md") baseCache("baseProps", repo)[res.sha] = noteProps(text);
+  treeChanged(repo, p.path, res.sha);
+}
+
 async function newNote() {
   const repo = app.repo;
   if (!repo) return;
@@ -6047,11 +6153,7 @@ async function newNote() {
         createBtn.disabled = true;
         createBtn.lastChild.textContent = "Creating…";
         try {
-          const text = await startingText(repo, tree, p);
-          const res = await gh.writeText(repo, fullPath(repo, p.path), text, null, `Add ${p.path} from ${APP_NAME}`);
-          wroteCommit(repo, res);
-          if (p.kind === "md") baseCache("baseProps", repo)[res.sha] = noteProps(text);
-          treeChanged(repo, p.path, res.sha);
+          await createNote(repo, tree, p);
           return p.path;
         } catch (e) {
           hint.textContent = `It wasn't created: ${e.message}`;

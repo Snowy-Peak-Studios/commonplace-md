@@ -79,7 +79,12 @@ body.note-resizing { cursor: col-resize; user-select: none; }
 }
 .empty .big { width: 44px; height: 44px; color: var(--muted); stroke-width: 1.5; margin-bottom: 10px; }
 .empty h2 { font-size: 18px; margin: 0 0 6px; color: var(--text); }
-.empty p { margin: 0 0 18px; }
+.empty p { margin: 0 0 18px; overflow-wrap: anywhere; }
+.empty .btn-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.empty .btn-row .btn { min-height: 40px; }
+.empty .btn-row .btn[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+.empty .missing-said { margin: 14px 0 0; }
+.empty .missing-said.bad { color: var(--danger); }
 .skeleton { margin: 0 auto; padding: 40px 32px; min-height: min(50dvh, 360px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; opacity: 0; animation: loading-appear 0s 300ms forwards; }
 .note-column .skeleton { max-width: 760px; }
 .note-custom .skeleton { max-width: var(--note-w, 960px); }
