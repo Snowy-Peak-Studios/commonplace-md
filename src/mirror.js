@@ -39,12 +39,14 @@ const SEARCHED = /\.(md|markdown|txt|csv|tsv|base|json|ya?ml|canvas)$/i;
  * (`shas`), the files changed on this device and not on GitHub (`changed`), the files to download (`download`), the
  * files gone from GitHub and unchanged here (`remove`), and the files the copy already has as GitHub does (`adopt`,
  * path -> sha: a clone's files, kept with no download).
+ * `partial`: GitHub sent only part of its files, so one that isn't there isn't deleted: it's `unlisted`, and stays.
  */
-export function plan(remote, local, bases) {
+export function plan(remote, local, bases, partial = false) {
   const shas = new Map();
   const changed = new Set();
   const download = [];
   const remove = [];
+  const unlisted = [];
   const adopt = new Map();
   for (const [path, e] of remote) {
     const here = local.get(path);
@@ -63,13 +65,13 @@ export function plan(remote, local, bases) {
   }
   for (const [path, here] of local) {
     if (remote.has(path)) continue;
-    if (bases.get(path) === here) remove.push(path);
+    if (bases.get(path) === here) (partial ? unlisted : remove).push(path);
     else {
       shas.set(path, here);
       changed.add(path);
     }
   }
-  return { shas, changed, download, remove, adopt };
+  return { shas, changed, download, remove, unlisted, adopt, partial };
 }
 
 /** How many files of the copy are read and hashed at the same time, when their shas aren't known yet. */
@@ -198,6 +200,7 @@ export class Mirror {
         syncing: null,
         github: null, // the GitHub client last used, to upload with later
         remoteKnown: false, // `remote` comes from GitHub's tree this session
+        partial: false, // GitHub sent only part of that tree: a file that isn't in `remote` may be there all the same
         pending: new Map(), // path -> { base, sha, at, message, state: "" | "conflict" | "gone", error, sent, saved, to }: saves waiting to upload (`sha`: the text saved; `saved`: when, last; `to`: the repo it was saved for; `sent`: shas GitHub may have got although no answer came)
         flushing: null,
         kept: { bases: new Map(), pending: new Map() }, // as the device's record was last seen, to tell another tab's changes
@@ -527,15 +530,17 @@ export class Mirror {
       remote.set(path, { ...remote.get(path), path, type: "blob", sha });
     }
     // A save that waits is a change even when its text is GitHub's older one: an undo of a save that got no answer.
-    const p = plan(remote, st.local, new Map([...st.bases].filter(([path]) => !st.pending.has(path))));
+    const p = plan(remote, st.local, new Map([...st.bases].filter(([path]) => !st.pending.has(path))), !!data.truncated);
     st.remote = new Map([...remote].map(([path, e]) => [path, e.sha]));
     st.remoteKnown = true;
+    st.partial = !!data.truncated;
     st.remoteBySha = new Map([...remote].map(([path, e]) => [e.sha, path]));
     st.changed = p.changed;
     if (!readOnly) for (const [path, sha] of p.adopt) st.bases.set(path, sha);
     const tree = data.tree.map((e) => (p.shas.has(e.path) ? { ...e, sha: p.shas.get(e.path) } : e));
     tree.push(...added.map((e) => ({ ...e, sha: p.shas.get(e.path) })));
     for (const path of p.changed) if (!remote.has(path)) tree.push({ path, type: "blob", sha: p.shas.get(path) });
+    for (const path of p.unlisted) tree.push({ path, type: "blob", sha: st.local.get(path) });
     // A combined overview must never start downloads, removals or queued uploads at its sources.
     if (!readOnly && current()) st.syncing = this.sync(github, r, files, p, remote).catch(() => {}).then(() => this.flush(r)).catch(() => {});
     return { ...data, tree, changed: p.changed, syncedAt: st.syncedAt };
@@ -568,7 +573,7 @@ export class Mirror {
       await this.keep(r, files, path, sha, bytes, { noted: true, st });
     }
     if (!this.live(r, st)) return;
-    for (const path of [...st.bases.keys()]) if (!remote.has(path) && !st.local.has(path)) st.bases.delete(path);
+    if (!p.partial) for (const path of [...st.bases.keys()]) if (!remote.has(path) && !st.local.has(path)) st.bases.delete(path);
     for (const path of p.download) st.handled.push([path, remote.get(path).sha]);
     st.syncedAt = Date.now();
     await this.saveBases(r);
@@ -678,13 +683,28 @@ export class Mirror {
     try {
       const res = await github.readText(r, path);
       this.comesFrom(st, path, res.sha, res.sha);
-      if (!opts.readOnly) this.keep(r, files, path, res.sha, enc(res.text), { st, since }).catch(() => {});
+      if (!opts.readOnly) this.keepRead(github, r, files, path, res, { st, since }).catch(() => {});
       return res;
     } catch (e) {
       if (!unreachable(e) || opts.fresh || !st.local.has(path)) throw e;
       st.offline = true;
       return this.readHere(r, files, path);
     }
+  }
+
+  /**
+   * GitHub's own bytes of a file that was read as text. Its text gives them back, unless it isn't text, or starts with
+   * a byte order mark: then they're downloaded, so the copy never gets a file that differs from GitHub's.
+   */
+  async exactBytes(github, r, text, sha) {
+    const bytes = enc(text);
+    return await blobSha(bytes) === sha ? bytes : new Uint8Array(await (await github.readBlob(r, sha)).arrayBuffer());
+  }
+
+  /** Keeps a file that was read as text. One that isn't text, and is kept already, isn't downloaded again. */
+  async keepRead(github, r, files, path, { text, sha }, at) {
+    if (await blobSha(text) !== sha && at.st.local.get(path) === sha && at.st.bases.get(path) === sha) return;
+    await this.keep(r, files, path, sha, await this.exactBytes(github, r, text, sha), at);
   }
 
   async bytesBySha(github, r, sha) {
@@ -994,6 +1014,7 @@ export class Mirror {
       // A conflict that is none any more: GitHub has this same text by now, or the version it's based on again.
       for (const [path, p] of [...st.pending]) {
         if (!p.state || !st.remoteKnown) continue;
+        if (p.state === "gone" && st.partial && !st.remote.has(path)) { p.state = ""; continue; } // only GitHub knows: it's asked below
         const there = st.remote.get(path) ?? null;
         const here = await this.inTime(this.shaHere(files, path).catch(() => null), null);
         if ((p.sha && [p.sha, p.base].includes(there)) || (here && here === there)) p.state = "";
@@ -1009,6 +1030,7 @@ export class Mirror {
           const data = await github.tree(r, r.branch);
           st.remote = new Map(data.tree.filter((e) => e.type === "blob").map((e) => [e.path, e.sha]));
           st.remoteKnown = true;
+          st.partial = !!data.truncated;
         } catch (e) {
           if (unreachable(e)) return { uploaded, waiting: st.pending.size };
         }
@@ -1031,12 +1053,19 @@ export class Mirror {
         }
         const sha = await blobSha(bytes);
         let there = st.remote.get(path);
-        if (there === sha) {
-          // The list can be older than a save made in another tab, or one that got no answer: only GitHub knows.
+        const unlisted = st.partial && !st.remote.has(path);
+        if (there === sha || unlisted) {
+          // The list can be older than a save made in another tab, or one that got no answer, or be only a part: only
+          // GitHub knows.
           try {
             there = (await github.readText(r, path)).sha;
           } catch (e) {
             if (unreachable(e)) { st.offline = true; break; }
+            if (unlisted && e.status !== 404) {
+              if (st.pending.get(path) === p) p.error = e.message;
+              else if (st.pending.has(path)) list.push(path); // saved again just now
+              continue;
+            }
             there = null;
           }
         }
@@ -1055,9 +1084,14 @@ export class Mirror {
           continue;
         }
         p.sha ??= sha; // what the person chose to upload: a later try sends only that
-        if (p.base && st.remoteKnown && !st.remote.has(path)) { p.state = "gone"; continue; }
+        if (p.base && (unlisted ? there == null : st.remoteKnown && !st.remote.has(path))) {
+          if (st.pending.get(path) === p) p.state = "gone";
+          else if (st.pending.has(path)) list.push(path); // saved again just now
+          continue;
+        }
+        const text = dec(bytes), exact = await blobSha(text) === sha ? text : bytes; // a file that isn't text goes as it is
         try {
-          await this.send(github, r, path, dec(bytes), p.base, p.message, [...p.sent ?? [], p.base], () => st.pending.get(path) === p);
+          await this.send(github, r, path, exact, p.base, p.message, [...p.sent ?? [], p.base], () => st.pending.get(path) === p);
         } catch (e) {
           if (unreachable(e)) {
             const now = st.pending.get(path); // GitHub may have it all the same, also when the note was saved again since
@@ -1165,20 +1199,20 @@ export class Mirror {
     this.comesFrom(st, path, sha, sha);
     let done = true, late = false;
     if (files && this.inVault(r, path)) {
-      const bytes = enc(text);
+      const bytes = await this.exactBytes(st.github, r, text, sha).catch(() => null);
       done = await this.inTime(this.turn(r, path, async () => {
-        const local = await blobSha(bytes);
         try {
+          if (!bytes) throw new Error("GitHub's file didn't come");
           const now = await this.shaHere(files, path);
           if (late || !this.live(r, st)) return false;
-          if (now != null && ![opened, this.lateSave(st, path, opened), st.bases.get(path), sha, local].includes(now)) throw new Error("changed by another tool");
-          if (now !== local) await files.write(path, bytes);
+          if (now != null && ![opened, this.lateSave(st, path, opened), st.bases.get(path), sha].includes(now)) throw new Error("changed by another tool");
+          if (now !== sha) await files.write(path, bytes);
         } catch {
           st.changed.add(path);
           return false;
         }
         st.bases.set(path, sha);
-        this.has(st, path, local);
+        this.has(st, path, sha);
         st.changed.delete(path);
         return true;
       }), null);

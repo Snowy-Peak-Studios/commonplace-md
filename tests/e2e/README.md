@@ -203,6 +203,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node missing-note.mjs <screenshots-folder>` uses a made-up GitHub and vaults in the browser, and refuses external requests. It checks that an address with no note behind it offers Create this note and Go to Home, on a computer and a phone, in light and dark; that a moved page, a name with other capitals, a file that isn't a note and a person who can only read get the right offer; that a folder in other capitals isn't made twice and a partial file list doesn't hide a note; and that on GitHub it's one save, an error can be tried again, and a note made or moved meanwhile isn't overwritten or made twice.
 
+## A partial file list
+
+`node partial-list.mjs` uses a made-up GitHub that sends only part of its file list, and refuses external requests. For a copy in the browser and one in a folder it checks that nothing is removed from the device, that a save made with no connection is uploaded though its note isn't in the list, that a file that isn't text is kept byte for byte once it's opened, and that with a whole list a note deleted on GitHub still goes.
+
 ## Top bar width
 
 `node toolbar-fit.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. It opens a saved and a changed note at 17 widths from 320 to 1280 px, also with the Inbox and Up buttons and the longer Upload label, and fails when a control of the top bar is off the screen, covered or under 24 px wide. At 320 px it opens the More menu and saves by keyboard and by touch. Up to 600 px, Forward, Reload and Help must be in the More menu and not in the bar, and the title must keep at least 50 px; Reload and Help are picked there by keyboard and by touch. Phone/desktop light/dark screenshots.

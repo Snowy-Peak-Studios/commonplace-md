@@ -1899,3 +1899,172 @@ test("two tabs that save, upload, reload and lose their connection in any order 
     }
   }
 });
+
+// ---- a vault so large that GitHub sends only part of its file list ----
+
+/** The same GitHub, whose list leaves these paths out. */
+function sendsPart(gh, left) {
+  const whole = gh.tree;
+  gh.tree = async function () {
+    const data = await whole.call(this);
+    return left.length ? { tree: data.tree.filter((e) => !left.includes(e.path)), truncated: true } : data;
+  };
+}
+
+test("a partial file list removes nothing from the copy", async () => {
+  const gh = await fakeGitHub({ "Wiki/Home.md": "home\n", "Wiki/Far.md": "far\n", "Wiki/Edited.md": "one\n" });
+  const mem = memoryFiles(), m = mirrorWith(mem), left = [];
+  sendsPart(gh, left);
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  left.push("Wiki/Far.md", "Wiki/Edited.md");
+  mem.edit("Wiki/Edited.md", "changed here\n");
+  m.state(repo).local.clear(); // read again, as when the vault is opened
+  const t = await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  assert.equal(t.truncated, true);
+  assert.deepEqual([...mem.files.keys()].sort(), ["Wiki/Edited.md", "Wiki/Far.md", "Wiki/Home.md"]);
+  assert.equal(dec(mem.files.get("Wiki/Edited.md").bytes), "changed here\n");
+  // The app still lists them, and knows which one was changed here.
+  assert.deepEqual(t.tree.map((e) => e.path).sort(), ["Wiki/Edited.md", "Wiki/Far.md", "Wiki/Home.md"]);
+  assert.deepEqual([...t.changed], ["Wiki/Edited.md"]);
+  // GitHub's own version is what opens, also when it moved on unseen, and it's kept.
+  await gh.set("Wiki/Far.md", "far, newer\n");
+  assert.equal((await m.readText(gh, repo, "Wiki/Far.md")).text, "far, newer\n");
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(dec(mem.files.get("Wiki/Far.md").bytes), "far, newer\n");
+  // With the whole list again, what was deleted on GitHub goes, as before.
+  left.length = 0;
+  gh.files.delete("Wiki/Far.md");
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  assert.deepEqual([...mem.files.keys()].sort(), ["Wiki/Edited.md", "Wiki/Home.md"]);
+});
+
+test("a save that waits is uploaded though the partial list hasn't its note, and is gone only when GitHub says so", async () => {
+  const gh = await fakeGitHub({ "Wiki/Home.md": "home\n", "Wiki/Far.md": "far\n", "Wiki/Deleted.md": "old\n" });
+  const mem = memoryFiles(), m = mirrorWith(mem), left = [];
+  sendsPart(gh, left);
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  const opened = await Promise.all(["Wiki/Far.md", "Wiki/Deleted.md"].map((path) => m.readText(gh, repo, path)));
+  gh.online = false;
+  await m.writeText(gh, repo, "Wiki/Far.md", "far, from the train\n", opened[0].sha, "Update");
+  await m.writeText(gh, repo, "Wiki/Deleted.md", "mine\n", opened[1].sha, "Update");
+  gh.online = true;
+  gh.files.delete("Wiki/Deleted.md");
+  left.push("Wiki/Far.md", "Wiki/Deleted.md");
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  await m.flush(repo);
+  assert.equal(gh.files.get("Wiki/Far.md").text, "far, from the train\n");
+  assert.equal(m.state(repo).pending.has("Wiki/Far.md"), false);
+  assert.equal(m.status(repo, "Wiki/Deleted.md"), "gone");
+  assert.equal(gh.files.has("Wiki/Deleted.md"), false);
+  assert.equal(dec(mem.files.get("Wiki/Deleted.md").bytes), "mine\n");
+});
+
+test("a save called gone by an older version is asked about again, and goes when its note is there", async () => {
+  const gh = await fakeGitHub({ "Wiki/Home.md": "home\n", "Wiki/Far.md": "far\n" });
+  const m = mirrorWith(memoryFiles()), left = [];
+  sendsPart(gh, left);
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  const { sha } = await m.readText(gh, repo, "Wiki/Far.md");
+  gh.online = false;
+  await m.writeText(gh, repo, "Wiki/Far.md", "mine\n", sha, "Update");
+  m.state(repo).pending.get("Wiki/Far.md").state = "gone";
+  gh.online = true;
+  left.push("Wiki/Far.md");
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  await m.flush(repo);
+  assert.equal(gh.files.get("Wiki/Far.md").text, "mine\n");
+});
+
+test("a note deleted on GitHub isn't made again when the file list can't be had", async () => {
+  const gh = await fakeGitHub({ "Wiki/Home.md": "home\n", "Wiki/Far.md": "far\n" });
+  const m = mirrorWith(memoryFiles()), left = [];
+  sendsPart(gh, left);
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  const { sha } = await m.readText(gh, repo, "Wiki/Far.md");
+  left.push("Wiki/Far.md");
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  gh.online = false;
+  await m.writeText(gh, repo, "Wiki/Far.md", "mine\n", sha, "Update");
+  gh.online = true;
+  gh.files.delete("Wiki/Far.md");
+  m.state(repo).remoteKnown = false; // another tab changed the queue
+  gh.tree = async () => { throw new GitHubError(403, "rate limit"); };
+  await m.flush(repo);
+  assert.equal(gh.files.has("Wiki/Far.md"), false);
+  assert.equal(m.status(repo, "Wiki/Far.md"), "gone");
+});
+
+/** The same GitHub with one file of these bytes, too big to be kept at once, read as GitHub's client reads it. */
+async function withBytes(path, bytes) {
+  const gh = await fakeGitHub({ "Wiki/Home.md": "home\n" });
+  const put = async (data) => { gh.files.set(path, { text: dec(data), sha: await blobSha(data) }); gh.bytes = data; };
+  await put(bytes);
+  gh.tree = async () => ({ tree: [{ path, type: "blob", sha: gh.files.get(path).sha, size: 2_000_000 }], truncated: false });
+  gh.readBlob = async () => new Blob([gh.bytes]);
+  const write = gh.writeText;
+  gh.writeText = async function (r, at, data, sha, message) {
+    if (at !== path) return write.call(this, r, at, data, sha, message);
+    if (this.files.get(path).sha !== sha) throw new GitHubError(409, "conflict");
+    await put(typeof data === "string" ? enc(data) : data);
+    return { sha: this.files.get(path).sha, commit: "c", parent: "p" };
+  };
+  return gh;
+}
+const ODD = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0xd8, 0x80]);
+const settled = () => new Promise((done) => setTimeout(done, 10));
+
+test("a file that isn't text, or starts with a byte order mark, is kept with every byte as on GitHub", async () => {
+  for (const [path, bytes] of [["Wiki/data.xyz", ODD], ["Wiki/Marked.md", Uint8Array.from([0xef, 0xbb, 0xbf, ...enc("# Marked\n")])]]) {
+    const gh = await withBytes(path, bytes), mem = memoryFiles(), m = mirrorWith(mem);
+    await m.tree(gh, repo, "main");
+    await m.state(repo).syncing;
+    assert.equal(mem.files.has(path), false);
+    await m.readText(gh, repo, path);
+    await settled();
+    assert.deepEqual(new Uint8Array(mem.files.get(path).bytes), bytes, path);
+    // Opened again though GitHub's list leaves it out: it isn't downloaded a second time.
+    const whole = gh.readBlob;
+    gh.readBlob = async () => assert.fail("downloaded again");
+    m.state(repo).remote.delete(path);
+    await m.readText(gh, repo, path);
+    await settled();
+    assert.deepEqual(new Uint8Array(mem.files.get(path).bytes), bytes, path);
+    gh.readBlob = whole;
+    // Read only: nothing is written.
+    mem.files.delete(path);
+    m.state(repo).local.delete(path);
+    await m.readText(gh, repo, path, { readOnly: true });
+    await settled();
+    assert.equal(mem.files.has(path), false);
+  }
+});
+
+test("a changed file that isn't text is uploaded, and GitHub's version is taken, byte for byte", async () => {
+  const path = "Wiki/data.xyz", mine = Uint8Array.from([...ODD, 0xfe, 0]);
+  const gh = await withBytes(path, ODD), mem = memoryFiles(), m = mirrorWith(mem);
+  const again = async () => { m.state(repo).local.clear(); await m.tree(gh, repo, "main"); await m.state(repo).syncing; };
+  await again();
+  const { text, sha } = await m.readText(gh, repo, path);
+  await settled();
+  // Another tool changed it, and the person takes GitHub's version.
+  await mem.write(path, mine);
+  await again();
+  assert.equal(m.status(repo, path), "changed");
+  assert.equal(await m.settle(repo, path, text, sha, await blobSha(mine)), true);
+  assert.deepEqual(new Uint8Array(mem.files.get(path).bytes), ODD);
+  // Changed again, and the person uploads it.
+  await mem.write(path, mine);
+  await again();
+  await m.upload(repo, path);
+  assert.deepEqual(new Uint8Array(gh.bytes), mine);
+  assert.deepEqual(new Uint8Array(mem.files.get(path).bytes), mine);
+});

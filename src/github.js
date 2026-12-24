@@ -274,9 +274,9 @@ export class GitHub {
     return res.data;
   }
 
-  /** One commit per save. Without a `sha` it creates the file; with a stale one GitHub refuses. */
+  /** One commit per save, of a text or of the bytes of a file that isn't text. Without a `sha` it creates the file; with a stale one GitHub refuses. */
   writeText(r, path, text, sha, message) {
-    return this.writeContents(r, path, encodeBase64(text), message, sha);
+    return this.writeContents(r, path, typeof text === "string" ? encodeBase64(text) : encodeBytes(text), message, sha);
   }
 
   /** An attachment adds a new file, with no overwrite SHA and no offline queue. */
