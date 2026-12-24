@@ -93,19 +93,22 @@ export function slideFor(points, line, editorY, scrollTop, fade = 300) {
 /**
  * Where to scroll the page so that something in the reading view is near the top once the pane has slid along: `y` is
  * its height with no slide, and `points`, `y` and `top` (of the page's view) are heights on the screen at scroll `at`.
- * `max` is the furthest scroll. At most `room` below the top, and not above it when there's a scroll like that.
+ * `max` is the furthest scroll. At most `room` below the top, in the editor too (a folded section above it is short
+ * here and long there), and not above the top when there's a scroll like that.
  */
 export function scrollFor(points, y, { top, at, max, room = 16 }) {
   const below = (scroll) => {
     const moved = scroll - at;
     return y - moved + slideFor(points, top + moved, top + moved, scroll) - top;
   };
-  if (below(0) <= room) return 0;
+  const line = lineAt(points, y) ?? y;
+  const early = (scroll) => below(scroll) > room || line - (scroll - at) - top > room;
+  if (!early(0)) return 0;
   let lo = 0, hi = Math.max(0, Math.floor(max));
-  if (below(hi) > room) return hi;
+  if (early(hi)) return hi;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
-    if (below(mid) > room) lo = mid; else hi = mid;
+    if (early(mid)) lo = mid; else hi = mid;
   }
   // One pixel in the editor can be many in the reading view, beside a tall picture: then a little low, not out of sight.
   return below(hi) >= -2 ? hi : lo;

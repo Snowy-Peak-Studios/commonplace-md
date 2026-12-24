@@ -99,6 +99,11 @@ try {
     await new Promise((r) => setTimeout(r, 200));
     await page.evaluate(() => [...document.querySelectorAll("article a")].find((x) => x.textContent === "News").click());
     await shown("What's new?");
+    const level = await page.evaluate(() => {
+      const top = (list) => [...list].find((x) => x.textContent.endsWith("What's new?"))?.getBoundingClientRect().top;
+      return Math.abs(top(document.querySelectorAll(".cm-line")) - top(document.querySelectorAll("article.preview h2")));
+    });
+    assert.ok(level < 40, `the heading is level in both panes (${level} apart)`);
     await page.screenshot({ path: `${OUT}/beside-the-editor-${choice}.png` });
   }
   await page.emulateCPUThrottling(1);

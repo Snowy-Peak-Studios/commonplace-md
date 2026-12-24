@@ -52,6 +52,10 @@ test("a scroll to a place in the sliding reading view counts the slide in", () =
   // Inside the tall embed one pixel of scroll is 125 there: not above the top.
   const inside = lands(1500, 0).below;
   assert.ok(inside >= -2 && inside <= 160, String(inside));
+  // A folded section, 1700 high in the editor and 70 here: the editor comes along to the heading below it.
+  const folded = [{ line: 0, y: 0 }, { line: 400, y: 400 }, { line: 2100, y: 470 }, { line: 4000, y: 2400 }];
+  const to = scrollFor(folded, 470, { top: 0, at: 0, max: 5000 });
+  assert.ok(2100 - to >= 0 && 2100 - to <= 16, `the editor's heading is ${2100 - to} below the top`);
   assert.equal(scrollFor([], 500, { top: 0, at: 0, max: 900, room: 0 }), 500, "with nothing to line up, a plain scroll");
 });
 
