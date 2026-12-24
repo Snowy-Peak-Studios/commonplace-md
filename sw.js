@@ -96,6 +96,7 @@ const SHELL = [
   "src/pdf-pages.js",
   "src/print.css",
   "src/print.js",
+  "src/search.js",
   "src/settings-tabs.js",
   "src/sprint-charts.js",
   "src/store.js",

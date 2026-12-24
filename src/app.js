@@ -35,6 +35,7 @@ import { exportPdf } from "./pdf-export.js";
 import { noteCopy, saveNoteCopy } from "./note-export.js";
 import { aiTimeSamples, aiTimeEstimate, aiTimeLabel, aiMinutes } from "./ai-time.js";
 import { isPaused, isPausedStatus, canPause, pauseEdits, pauseClears, pausedMinutes, epicPaused, PAUSED } from "./task-pause.js";
+import { excerpt, findWords } from "./search.js";
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
@@ -598,11 +599,23 @@ function treeChanged(repo, path, sha) {
   }
 }
 
-const fileRow = (repo, path, iconName = iconFor(path), label = shownName(path), sub = null, dot = "") => {
+/** A text with the searched words marked, as parts for `h()`. */
+function marked(text, words) {
+  const parts = [];
+  let from = 0;
+  for (const [start, end] of findWords(text, words)) {
+    parts.push(text.slice(from, start), h("mark", {}, text.slice(start, end)));
+    from = end;
+  }
+  return parts.length ? [...parts, text.slice(from)].filter(Boolean) : [text];
+}
+
+/** A page in the file list. `words` are the searched ones, to mark in its name and in `sub`, the line under it. */
+const fileRow = (repo, path, iconName = iconFor(path), label = shownName(path), sub = null, dot = "", words = []) => {
   const wait = !dot && COPY_BADGE[copyStatus(repo, path)]?.[0];
   const id = sideTaskIds(repo)?.get(path);
   return h("a", { class: "row file", href: hrefFor(repo, path), "data-path": path, "data-repo": repo.id, title: dot ? `${path}: ${dot}` : wait ? `${path}: ${wait}` : path },
-    icon(iconName), h("span", { class: "name" }, id ? sideTaskId(id) : null, label, sub ? h("small", {}, sub) : null),
+    icon(iconName), h("span", { class: "name" }, id ? sideTaskId(id, words) : null, marked(label, words), sub ? h("small", {}, marked(sub, words)) : null),
     dot ? h("span", { class: "inbox-dot", role: "img", "aria-label": dot }) : null,
     wait ? h("span", { class: "wait-dot", role: "img", "aria-label": wait }) : null);
 };
@@ -610,7 +623,11 @@ const fileRow = (repo, path, iconName = iconFor(path), label = shownName(path), 
 // ---- task IDs in the file list ----
 
 // The space after the ID is inside its span, so a screen reader reads the ID and the name as two words.
-const sideTaskId = (id) => h("span", { class: "task-id", "data-id": id }, `${id} `);
+// A search finds an ID by its start only, so only that is marked.
+const sideTaskId = (id, words = []) => {
+  const hit = words.length === 1 && taskIdMatch(id, words[0]) ? words[0].length : 0;
+  return h("span", { class: "task-id", "data-id": id }, hit ? h("mark", {}, id.slice(0, hit)) : null, `${id.slice(hit)} `);
+};
 const sideIdMaps = new WeakMap();
 const sideIdWaits = new WeakSet();
 
@@ -808,7 +825,7 @@ function renderMatches(host, repo, tree, q, run) {
   const results = h("div", { class: "search-results" });
   fill(host,
     h("div", { class: "side-label" }, "Page names"),
-    ...matches.map((path) => fileRow(repo, path, iconFor(path), shownName(path), dirName(path) || null)),
+    ...matches.map((path) => fileRow(repo, path, iconFor(path), shownName(path), dirName(path) || null, "", [q])),
     matches.length ? null : h("p", { class: "side-empty" }, "No page names match."),
     h("div", { class: "side-label" }, "Page text"),
     status,
@@ -823,6 +840,10 @@ async function searchText(repo, tree, query, namePaths, status, host, run) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const candidates = [...tree.files].filter(([path]) => SEARCHABLE_TEXT.test(path) && !namePaths.has(path));
   const matches = [];
+  const show = () => {
+    fill(host, ...matches.map(({ path, line }) => fileRow(repo, path, iconFor(path), shownName(path), line, "", words)));
+    markActive();
+  };
   let next = 0;
   let done = 0;
   let failed = 0;
@@ -838,24 +859,21 @@ async function searchText(repo, tree, query, namePaths, status, host, run) {
           ? (await gh.readText(repo, fullPath(repo, path))).text
           : await gh.readBlobText(repo, sha);
         const lower = text.toLowerCase();
-        if (words.every((word) => lower.includes(word))) {
-          const lines = text.split(/\r?\n/);
-          const line = lines.find((value) => words.some((word) => value.toLowerCase().includes(word)));
-          if (line && matches.length < 100) matches.push({ path, line: line.trim().replace(/\s+/g, " ").slice(0, 220) });
+        if (matches.length < 100 && words.every((word) => lower.includes(word))) {
+          const line = excerpt(text, words);
+          if (line) matches.push({ path, line });
         }
       } catch { failed++; }
       done++;
       if (done % 20 === 0 && run === textSearchRun) {
         status.textContent = `Searching page text… ${done} of ${candidates.length}`;
-        fill(host, ...matches.map(({ path, line }) => fileRow(repo, path, iconFor(path), shownName(path), line)));
-        markActive();
+        show();
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(8, candidates.length) }, worker));
   if (run !== textSearchRun) return;
-  fill(host, ...matches.map(({ path, line }) => fileRow(repo, path, iconFor(path), shownName(path), line)));
-  markActive();
+  show();
   status.textContent = matches.length ? `${matches.length}${matches.length === 100 ? "+" : ""} matching page${matches.length === 1 ? "" : "s"}`
     : failed ? `No matches found; ${failed} page${failed === 1 ? " could" : "s could"} not be read.` : "No text matches.";
 }

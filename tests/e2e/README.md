@@ -77,6 +77,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node comment-reply.mjs <screenshots-folder>` makes a local browser vault with fictional people: a mention in a task's Comments and an unrelated one in another note. It replies with **Post** in the Comments box and checks the saved dated comment, that the answered mention leaves Needs attention while the other stays, and that the Inbox dot agrees, before and after a reload. The Comments box must be one line high when empty, keep its text off the edge, grow with it and then scroll, on desktop and phone, light and dark. No token or remote calls.
 
+## Search results
+
+`node search-results.mjs <screenshot directory>` searches a made-up vault in the browser's own storage: the part of the line around the found word shows with the word marked, also in page names, folders and task IDs, for several words and signs, on desktop and phone, in light and dark, and a result opens by keyboard and touch.
+
 ## Task IDs in the file list
 
 `node sidebar-task-ids.mjs <screenshots-folder>` uses fictional notes with every GitHub request intercepted and writes refused; no token. It checks that a task's ID shows before its name in the tree and in Recent, that a note outside the tasks folder (even with an `id` property) and a task without an ID show none, that the search finds a task by its whole ID or its start in any case (the whole ID first) and still by name, Ctrl+K, Tab and Enter to open it, and at phone width in light and dark that a long name is cut while its ID stays. `BASE` defaults to port 8785.
