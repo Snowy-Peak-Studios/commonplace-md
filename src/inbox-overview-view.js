@@ -184,7 +184,7 @@ export async function showOverviewSetup(api) {
       h("label", { class: "checkline" }, check, h("span", {}, repo.label, h("small", { class: "muted" }, repo.local ? " · on this device" : ` · ${repo.owner}/${repo.repo} · ${repo.branch} · ${repo.folder || "/"}`))), details) };
   });
   const missingSources = previous?.sources.filter((source) => { try { resolveOverviewSource(source, api.repos()); return false; } catch { return true; } }) || [];
-  const error = h("p", { class: "error", role: "alert" });
+  const problem = api.problemLine();
   const body = h("div", {}, h("p", {}, "Choose only the vaults to include. This creates a read-only overview; source notes stay in their own vaults."),
     h("p", { class: "hint" }, "The dashboard is kept only in this browser profile. Export or back up its private local vault to keep it; another device needs its own setup and local bindings. The first scan may read every Markdown note in each selected vault for mentions and captures. The row limit limits display, not requests or bytes."),
     h("label", { class: "field" }, h("span", {}, "Context name"), context),
@@ -195,10 +195,11 @@ export async function showOverviewSetup(api) {
     h("label", { class: "field" }, h("span", {}, "Maximum visible rows"), limit),
     h("h3", {}, "Selected sources"),
     missingSources.length ? h("p", { class: "note" }, `${missingSources.length} saved source bindings are unavailable on this device. Add them in Settings to include them again; saving keeps only the choices below.`) : null, ...rows.map((r) => r.node),
-    rows.length ? null : h("p", {}, "Add source vaults in Settings first."), error);
-  await modal({ title: "Set up inbox overview", body: [body], wide: true, buttons: [
+    rows.length ? null : h("p", {}, "Add source vaults in Settings first."));
+  await modal({ title: "Set up inbox overview", body: [body], wide: true, problem, buttons: [
     { label: "Cancel", value: null },
     { label: "Save and open overview", kind: "primary", value: "save", onclick: async () => {
+      api.sayProblem(problem, "");
       try {
         const options = { context: context.value.trim() || "My inbox", show: kinds.filter((k) => k.input.checked).map((k) => k.kind), refresh: "manual", limit: Number(limit.value), reviewStatuses: states.value.split(",").map((s) => s.trim()).filter(Boolean),
           sources: rows.filter((r) => r.check.checked).map((r) => overviewSource(r.repo, { person: r.person.value.trim(), login: r.login.value.trim(), inbox: r.inbox.value.trim() })) };
@@ -208,7 +209,7 @@ export async function showOverviewSetup(api) {
         if (rows.some((r) => r.check.checked && r.repo.id === target.value)) throw new Error("Keep the private dashboard separate from its source vaults.");
         await api.save({ target: target.value, path: destination, options });
         return true;
-      } catch (e) { error.textContent = e.message; return false; }
+      } catch (e) { api.sayProblem(problem, e.message); return false; }
     } },
   ] });
 }

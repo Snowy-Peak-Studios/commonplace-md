@@ -23,6 +23,11 @@ dialog.modal[open] { display: flex; flex-direction: column; animation: pop 0.14s
 .modal-body p { margin: 0 0 14px; color: var(--text-2); font-size: 14px; }
 .modal-foot { flex: none; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 22px 18px; }
 .modal-foot .spacer { flex: 1; }
+/* What stops the main button: between the text, which scrolls, and the buttons, so it's always in sight. */
+.modal-problem { flex: none; max-height: 30vh; overflow-y: auto; margin: 0; border-top: 1px solid var(--line); padding: 12px 22px 0; color: var(--text-2); font-size: 14px; overflow-wrap: anywhere; }
+.modal-problem.bad { color: var(--danger); }
+.modal-problem:empty { display: none; }
+.modal-problem:not(:empty) + .modal-foot { border-top: 0; }
 /* The editor's Insert menu: a search, the list, and a read-mode preview of the chosen entry. */
 dialog.modal.insert-modal { width: min(860px, calc(100vw - 32px)); }
 .insert-search { margin-bottom: 12px; }

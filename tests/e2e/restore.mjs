@@ -149,7 +149,7 @@ try {
   await openRestore(evil, 'browser');
   check(await until(() => document.querySelector('dialog.modal .bad')?.textContent.includes("can't be restored")), 'a path outside the vault is refused when the zip is picked');
   await (await addButton()).click();
-  check(await until(() => document.querySelector('dialog.modal p.fine.bad')?.textContent.includes('Choose the .zip')), 'and Add vault asks for a good copy');
+  check(await until(() => document.querySelector('dialog.modal .modal-problem.bad')?.textContent.includes('Choose the .zip')), 'and Add vault asks for a good copy');
   await page.keyboard.press('Escape');
   const broken = path.join(tmp, 'broken.zip');
   fs.writeFileSync(broken, Buffer.from('this is not a zip'));

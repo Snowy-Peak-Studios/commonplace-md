@@ -266,9 +266,10 @@ const skeleton = () => h("div", { class: "skeleton", role: "status", "aria-live"
 
 /**
  * Opens a modal, named by its title for screen readers. Each button is { label, kind, icon, value, onclick }; an
- * `onclick` returning false keeps the dialog open. Resolves with the chosen button's value (null when dismissed).
+ * `onclick` returning false keeps the dialog open. `problem`, from `problemLine()`, stays in sight beside the buttons.
+ * Resolves with the chosen button's value (null when dismissed).
  */
-function modal({ title, text, body = [], wide = false, cls = "", buttons, onOpen }) {
+function modal({ title, text, body = [], wide = false, cls = "", problem = null, buttons, onOpen }) {
   return new Promise((resolve) => {
     const dlg = h("dialog", { class: `modal${wide ? " wide" : ""}${cls ? ` ${cls}` : ""}`, "aria-label": title }); // not by an id, which a note's own HTML can use too
     let result = null;
@@ -290,13 +291,24 @@ function modal({ title, text, body = [], wide = false, cls = "", buttons, onOpen
       foot.append(el);
       return el;
     });
-    dlg.append(h("div", { class: "modal-body" }, h("h2", {}, title), text ? h("p", {}, text) : null, ...body), foot);
+    dlg.append(h("div", { class: "modal-body" }, h("h2", {}, title), text ? h("p", {}, text) : null, ...body), ...(problem ? [problem] : []), foot);
+    if (problem) dlg.addEventListener("input", () => clearProblem(problem));
     dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
     document.body.append(dlg);
     dlg.showModal();
     onOpen?.({ dlg, buttons: els });
   });
 }
+
+/** What stops a dialog's main button, in red, or what it's doing (`busy`). It takes no room while it's empty. */
+const problemLine = () => h("p", { class: "modal-problem bad", role: "alert" });
+const sayProblem = (line, text, busy = false) => {
+  line.classList.toggle("bad", !busy);
+  line.setAttribute("role", busy ? "status" : "alert"); // progress doesn't interrupt a screen reader
+  line.textContent = text;
+};
+/** An answer changed: what was wrong may not be any more. What the dialog is doing stays. */
+const clearProblem = (line) => { if (line.classList.contains("bad")) line.textContent = ""; };
 
 const confirmDialog = (title, text, okLabel, danger = false) => modal({
   title, text,
@@ -3637,7 +3649,7 @@ function lineLengthSettings() {
 
 async function openOverviewSetup() {
   const mod = await loadOverviewModule();
-  return mod.showOverviewSetup({ h, fill, modal, preferences: overviewPrefs, repos: () => app.repos, login: loginFor,
+  return mod.showOverviewSetup({ h, fill, modal, problemLine, sayProblem, preferences: overviewPrefs, repos: () => app.repos, login: loginFor,
     existing: async (prefs) => {
       const repo = app.repos.find((r) => r.id === prefs.repo && r.local === "browser");
       if (!repo) throw new Error("Choose a private dashboard kept in this browser.");
@@ -6289,13 +6301,13 @@ async function editTaskFields(r) {
     m = await readMarker(r);
     if (m.text) saved = JSON.parse(m.text).tasks ?? null;
   } catch (e) {
-    return toast(e instanceof SyntaxError ? `${MARKER} in ${r.repo} isn't valid JSON. Fix it on GitHub first.` : e.message, "error");
+    return toast(e instanceof SyntaxError ? `${MARKER} in ${r.repo || r.label} isn't valid JSON. Fix it ${isLocal(r) ? "in the vault" : "on GitHub"} first.` : e.message, "error");
   }
   // A repo without a setup starts from a new project's fields, every one on.
   const setup = taskSetup(saved ?? {});
   const fields = setup.fields.map((f) => ({ ...f, values: f.values ? [...f.values] : undefined }));
   const list = h("div", { class: "task-fields" });
-  const problem = h("p", { class: "task-problem", role: "alert" });
+  const problem = problemLine();
   const folder = h("input", { class: "input", value: setup.folder, spellcheck: "false", autocapitalize: "off", "aria-label": "Tasks folder" });
   const values = (f) => h("input", { class: "input", value: (f.values || []).join(", "), spellcheck: "false",
     placeholder: "Values, split by commas", "aria-label": `${f.label}: values`,
@@ -6331,9 +6343,9 @@ async function editTaskFields(r) {
       f.custom ? h("button", { class: "icon-btn", type: "button", title: "Remove this field", "aria-label": `Remove ${f.label}`,
         onclick: () => { fields.splice(fields.indexOf(f), 1); render(); } }, icon("trash")) : h("span"));
   };
-  const render = () => fill(list,
+  const render = () => { clearProblem(problem); fill(list,
     h("div", { class: "task-field head" }, h("span", {}, "Field"), h("span", {}, "Property"), h("span", {}, "Choices and options"), h("span")),
-    ...fields.map(row));
+    ...fields.map(row)); };
   render();
   const addField = () => {
     let n = 1;
@@ -6345,22 +6357,22 @@ async function editTaskFields(r) {
     title: `Task fields: ${r.label || r.repo}`,
     wide: true,
     text: saved
-      ? `Every task in ${r.owner}/${r.repo} gets these fields. They're kept in its ${MARKER}, so everyone on the project shares them.`
-      : `${r.repo} has no task setup yet, so its tasks have status, priority, area, assignee and requested by. Saving keeps the fields ticked below in its ${MARKER}, for everyone on the project.`,
+      ? `Every task in ${isLocal(r) ? r.label : `${r.owner}/${r.repo}`} gets these fields. They're kept in its ${MARKER}, so everyone on the project shares them.`
+      : `${r.repo || r.label} has no task setup yet, so its tasks have status, priority, area, assignee and requested by. Saving keeps the fields ticked below in its ${MARKER}, for everyone on the project.`,
     body: [
       h("label", { class: "field" }, h("span", {}, "Tasks folder"), folder, h("small", {}, "The folder the tasks are in, inside the repo's folder.")),
       list,
       h("button", { class: "btn small", type: "button", onclick: addField }, icon("plus"), "Add a field"),
-      problem,
     ],
+    problem,
     buttons: [
       { label: "Cancel", value: false },
       { spacer: true },
       canWrite(r) ? { label: "Save to the repo", kind: "primary", onclick: async () => {
         const next = { folder: folder.value.trim().replace(/^\/+|\/+$/g, "") || "Tasks", fields: fields.map((f) => ({ ...f, key: f.custom ? f.prop : f.key })) };
         const wrong = next.fields.find((f) => f.custom && !f.label) ? "Every field of your own needs a name." : taskSetupProblem(next);
-        if (wrong) { problem.textContent = wrong; return false; }
-        problem.textContent = "";
+        if (wrong) { sayProblem(problem, wrong); return false; }
+        sayProblem(problem, "");
         try {
           const latest = await readMarker(r);
           const text = mergeMarker(latest.text, { repo: latest.text || isLocal(r) ? null : r, tasks: taskSetupJson(next) });
@@ -6369,7 +6381,7 @@ async function editTaskFields(r) {
           toast(`Task fields saved in ${r.repo || r.label}.`, "ok");
           return true;
         } catch (e) {
-          problem.textContent = e.message;
+          sayProblem(problem, e.message);
           return false;
         }
       } } : null,
@@ -6935,7 +6947,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
   const fine = h("p", { class: "fine" }, folderOk
     ? "The browser shows the app only the folder's name, not its whole path on the disk."
     : noFolderText("a new vault is kept in the browser. It's lost if the browser's data is cleared, so download a copy now and then (Settings, Download a copy)."));
-  const problem = h("p", { class: "fine bad" });
+  const problem = problemLine();
   function sync(showCopy = true) {
     const opening = folderOk && value(mode) === "open";
     const inFolder = folderOk && !opening && value(keep) === "folder";
@@ -6957,7 +6969,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
     fill(locationText, picked(location, "No location picked yet"));
     fill(openedText, picked(opened, "No folder picked yet"));
     fill(where, location ? `The vault is made as a new folder, ${cleanName(name.value) || "My notes"}, inside ${location.name}.` : "The vault is made as a new folder with its name, inside the location you pick.");
-    problem.textContent = "";
+    clearProblem(problem);
   }
   // A name typed while creating doesn't stick to a folder opened afterwards: the folder names it, unless typed again.
   mode.addEventListener("change", () => { named = false; sync(); });
@@ -6971,7 +6983,8 @@ async function addLocalVault({ startWith = "empty" } = {}) {
     // Opened to restore a copy: its chooser is at the dialog's end, so it's brought into view.
     onOpen: () => { if (startWith === "copy") pickCopy.focus(); },
     body: [folderOk ? h("div", { class: "field" }, h("span", {}, "What"), mode) : null,
-      h("label", { class: "field" }, h("span", {}, "Name"), name), keepField, locationField, openedField, startField, fine, problem],
+      h("label", { class: "field" }, h("span", {}, "Name"), name), keepField, locationField, openedField, startField, fine],
+    problem,
     buttons: [
       { label: "Cancel", value: null },
       { label: "Add vault", kind: "primary", onclick: async () => {
@@ -6982,24 +6995,24 @@ async function addLocalVault({ startWith = "empty" } = {}) {
         const place = location;
         const folderName = !opening && kind === "folder" ? cleanName(label) : "";
         if (!opening && kind === "folder" && (!place || !folderName)) {
-          problem.textContent = place ? "The name needs letters or numbers, to name its folder." : "Pick a location first: the vault's folder is made inside it.";
+          sayProblem(problem, place ? "The name needs letters or numbers, to name its folder." : "Pick a location first: the vault's folder is made inside it.");
           return false;
         }
         let starter;
         if (!opening && value(start) === "copy") {
-          if (!copy) { problem.textContent = "Choose the .zip to restore first."; return false; }
+          if (!copy) { sayProblem(problem, "Choose the .zip to restore first."); return false; }
           starter = { files: copy.files, settings: copy.settings };
         } else if (example) {
-          problem.textContent = "Getting the example notes…";
+          sayProblem(problem, "Getting the example notes…", true);
           try { starter = await fetchExample(example); }
-          catch (e) { problem.textContent = e.message; return false; }
+          catch (e) { sayProblem(problem, e.message); return false; }
           if (hasWorkLoop(example) && !workLoop.checked) starter = { ...starter, files: withoutWorkLoop(starter.files) };
         }
         const restoring = !opening && value(start) === "copy";
         let handle = null;
         let madeFolder = false;
         if (opening) {
-          if (!opened) { problem.textContent = "Pick the vault's folder first."; return false; }
+          if (!opened) { sayProblem(problem, "Pick the vault's folder first."); return false; }
           handle = opened;
         } else if (kind === "folder") {
           try {
@@ -7008,7 +7021,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
             if (there) {
               for await (const [entry] of there.entries()) {
                 if (!entry.startsWith(".") || starter?.files.some((file) => file.path.split("/")[0] === entry)) {
-                  problem.textContent = `${place.name} already has a folder ${folderName} with files in it. Open it instead (Open a folder as a vault), or pick another name.`;
+                  sayProblem(problem, `${place.name} already has a folder ${folderName} with files in it. Open it instead (Open a folder as a vault), or pick another name.`);
                   return false;
                 }
               }
@@ -7016,11 +7029,11 @@ async function addLocalVault({ startWith = "empty" } = {}) {
             madeFolder = !there;
             handle = there || await place.getDirectoryHandle(folderName, { create: true });
           } catch (e) {
-            problem.textContent = `The folder couldn't be made in ${location.name}: ${e?.message || e}`;
+            sayProblem(problem, `The folder couldn't be made in ${location.name}: ${e?.message || e}`);
             return false;
           }
         }
-        problem.textContent = restoring ? `Restoring ${starter.files.length} files…` : "Setting it up…";
+        sayProblem(problem, restoring ? `Restoring ${starter.files.length} files…` : "Setting it up…", true);
         let made = null, release = null;
         try {
           const seed = opening ? [] : starter?.files ?? emptyVault(label, kind);
@@ -7058,7 +7071,7 @@ async function addLocalVault({ startWith = "empty" } = {}) {
               if (madeFolder) await place.removeEntry(folderName, { recursive: true }).catch(() => {});
             }
           }
-          problem.textContent = e.message;
+          sayProblem(problem, e.message);
           return false;
         } finally {
           release?.();
