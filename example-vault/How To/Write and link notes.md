@@ -42,6 +42,8 @@ The file goes into **Attachments folder** in vault Settings, or next to the note
 
 **Audio and video** work the same way: drop or choose an `.mp3`, `.m4a`, `.wav`, `.mp4`, `.webm` or another recording, up to 25 MiB. The note gets `![[lesson-2026-11-23-12-00-00-abcd1234.mp3]]`, which shows a small player with 5 seconds back and on, the speed and Repeat ([[Other kinds of files#Audio and video in a note]]).
 
+**A PDF** works the same way too, up to 25 MiB. The note gets a link with the file's own name, such as `[[report-2026-12-24-12-00-00-abcd1234.pdf|Report.pdf]]`. Press it to open the PDF on its own page.
+
 ## Insert Markdown or a block
 
 In **Edit**, press **Insert** in the editing row beside the formatting controls and **Add media**. It lists common Markdown (a heading, a list, a checklist, a callout, a table, a diagram) and every block the app draws (task sections, the top tasks, a sprint, a board and more). Search by a word, such as *list* or *sprint*.

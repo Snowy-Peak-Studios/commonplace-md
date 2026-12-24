@@ -146,7 +146,7 @@ login: your-github-login
 
 ### New tasks
 
-To include context, put the cursor on the intended idea in the multiline box and paste an image or file when the clipboard provides file data, or choose **Attach file** (desktop and phone). The file is saved in this vault's Attachments folder, or beside the inbox when none is configured. Its Markdown link is added to that line; pictures have a preview and other files keep a readable filename. **Add** saves the note with the link; after **Keep changes**, press **Save**. Files are limited to 10 MiB. A failed upload keeps your text and offers **Retry attachment**. When an agent turns the idea into a task, it carries the link into the new task note; the attachment stays in the vault after the capture is cleared.
+To include context, put the cursor on the intended idea in the multiline box and paste an image or file when the clipboard provides file data, or choose **Attach file** (desktop and phone). The file is saved in this vault's Attachments folder, or beside the inbox when none is configured. Its Markdown link is added to that line; pictures have a preview and other files keep a readable filename. **Add** saves the note with the link; after **Keep changes**, press **Save**. Files are limited to 10 MiB, and PDFs and recordings to 25 MiB. A failed upload keeps your text and offers **Retry attachment**. When an agent turns the idea into a task, it carries the link into the new task note; the attachment stays in the vault after the capture is cleared.
 
 A `new-tasks` block holds one idea per line. Set `owner` to the person whose agent should turn the items into task notes.
 

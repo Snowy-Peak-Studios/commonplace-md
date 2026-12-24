@@ -2069,6 +2069,22 @@ test("a changed file that isn't text is uploaded, and GitHub's version is taken,
   assert.deepEqual(new Uint8Array(mem.files.get(path).bytes), mine);
 });
 
+test("a second file chosen while the first uploads goes too", async () => {
+  const gh = await withBytes("Wiki/data.xyz", ODD), mem = memoryFiles(), m = mirrorWith(mem);
+  await m.tree(gh, repo, "main"); await m.state(repo).syncing;
+  await mem.write("Wiki/a.pdf", Uint8Array.from([...ODD, 1])); await mem.write("Wiki/b.pdf", Uint8Array.from([...ODD, 2]));
+  m.state(repo).local.clear(); await m.tree(gh, repo, "main"); await m.state(repo).syncing;
+  let release; const sent = [], hold = new Promise((r) => { release = r; });
+  gh.writeText = async (r, path, bytes) => { sent.push([path, bytes.at(-1)]); if (path.endsWith("a.pdf")) await hold; return { sha: await blobSha(bytes), commit: "c", parent: null }; };
+  const first = m.upload(repo, "Wiki/a.pdf");
+  while (!sent.length) await new Promise((r) => setTimeout(r, 1));
+  const second = m.upload(repo, "Wiki/b.pdf");
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(sent, [["Wiki/a.pdf", 1], ["Wiki/b.pdf", 2]]);
+  assert.deepEqual([m.status(repo, "Wiki/a.pdf"), m.status(repo, "Wiki/b.pdf")], ["", ""]);
+});
+
 test("a file changed by another tool while it's open can be had byte for byte", async () => {
   const path = "Wiki/data.xyz", mine = Uint8Array.from([...ODD, 0xfe]);
   const gh = await withBytes(path, ODD), mem = memoryFiles(), m = mirrorWith(mem);

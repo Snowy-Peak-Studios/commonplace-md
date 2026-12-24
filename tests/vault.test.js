@@ -1406,7 +1406,13 @@ test("capture attachments support other files, safe names, collisions and moving
   const picture = captureAttachment({ name: "paste.png", type: "image/png", size: 10 }, "Inbox.md", "Attachments", [], now, "imagekey");
   assert.match(picture.link, /^!\[\[/);
   assert.throws(() => captureAttachment({ ...file, size: 0 }, "Inbox.md", "", []), /empty/);
-  assert.throws(() => captureAttachment({ ...file, size: 11 * 1024 * 1024 }, "Inbox.md", "", []), /10 MiB/);
+  assert.throws(() => captureAttachment({ name: "a.zip", type: "", size: 11 * 1024 * 1024 }, "Inbox.md", "", []), /file is over 10 MiB/);
+  assert.match(captureAttachment({ ...file, size: 25 * 1024 * 1024 }, "Inbox.md", "", [], now, "deadbeef").path, /\.pdf$/); // a scan can be big
+  assert.throws(() => captureAttachment({ ...file, size: 25 * 1024 * 1024 + 1 }, "Inbox.md", "", []), /PDF is over 25 MiB/);
+  assert.match(captureAttachment({ name: "%% a\u202Efdp\n%%%.pdf", type: "application/pdf", size: 9 }, "Inbox.md", "", [], now, "deadbeef").link, /^\[\[[\w-]+\.pdf\|[^%\p{Cc}\p{Cf}]*%? a fdp +%\.pdf\]\]$/u);
+  const { isPdfFile } = await import("../src/vault.js");
+  assert.deepEqual([{ name: "a.PDF" }, { name: "a", type: "application/pdf" }, { name: "a.pdf", type: "image/png" }, { name: "a.mp3", type: "application/pdf" }].map(isPdfFile), [true, true, false, false]);
+  assert.match(captureAttachment({ name: "scan", type: "application/pdf", size: 9 }, "Inbox.md", "", [], now, "deadbeef").link, /^\[\[scan-.*\.pdf\|scan\]\]$/);
   assert.throws(() => captureAttachment(file, "Inbox.md", "../outside", []), /valid Attachments/);
   assert.deepEqual(captureAttachmentText("- First\n- Second", 3, a.link), { text: "- First " + a.link + "\n- Second", cursor: 8 + a.link.length });
   assert.equal(captureAttachmentText("- First\n- Second", 13, a.link).text, "- First\n- Second " + a.link);

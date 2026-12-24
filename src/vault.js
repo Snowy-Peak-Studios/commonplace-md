@@ -41,6 +41,10 @@ export const isMediaPath = (path) => !!mediaType(path);
 export const isMediaFile = (file) => isMediaPath(file.name || "") || MEDIA_EXTENSIONS.has(file.type);
 export const MEDIA_ACCEPT = ["audio/*", "video/*", ...[...MEDIA_TYPES.keys()].map((ext) => "." + ext)].join(",");
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+/** A picked, pasted or dropped PDF: kept as it is, with a link to it. */
+export const isPdfFile = ({ name = "", type = "" }) => (/^application\/(x-)?pdf$/.test(type) ? !isImagePath(name) && !isMediaPath(name)
+  : /\.pdf$/i.test(name) && (!type || type === "application/octet-stream"));
+export const PDF_ACCEPT = "application/pdf,.pdf";
 
 /** Pick a safe, vault-wide unique basename so the inserted wikilink resolves from any note. */
 export function imageAttachment(file, notePath, settings, paths, now = new Date(), key = crypto.randomUUID()) {
@@ -87,15 +91,17 @@ export function captureAttachment(file, notePath, settings, paths, now = new Dat
   }
   if (isMediaFile(file) && file.size <= MAX_MEDIA_BYTES) return mediaAttachment(file, notePath, settings, paths, now, key);
   if (!file.size) throw new Error("This file is empty.");
-  if (file.size > MAX_IMAGE_BYTES) throw new Error("This file is over 10 MiB. Choose a smaller file.");
-  const extension = /\.([a-z0-9]{1,16})$/i.exec(file.name)?.[1].toLowerCase() || "bin";
+  const pdf = isPdfFile(file);
+  if (file.size > (pdf ? MAX_MEDIA_BYTES : MAX_IMAGE_BYTES)) throw new Error(`This ${pdf ? "PDF is over 25" : "file is over 10"} MiB. Choose a smaller file.`);
+  const extension = pdf ? "pdf" : /\.([a-z0-9]{1,16})$/i.exec(file.name)?.[1].toLowerCase() || "bin";
   // Reuse the folder and safe-name rules, comparing the final extension for collision detection.
   const converted = [...paths].map((path) => path.toLowerCase().endsWith("." + extension) ? path.slice(0, -extension.length) + "png" : path);
   const stem = file.name.replace(/\.[^.]*$/, "") || "file";
-  const base = imageAttachment({ name: stem + ".png", type: "image/png", size: file.size }, notePath, settings, converted, now, key);
+  const base = imageAttachment({ name: stem + ".png", type: "image/png", size: 1 }, notePath, settings, converted, now, key);
   const name = base.name.replace(/\.png$/, "." + extension);
   const path = base.path.replace(/\.png$/, "." + extension);
-  const label = (file.name || name).replace(/[\[\]|\r\n]/g, " ").trim();
+  // Nothing in the name may end the link, start a hidden comment (%%) or turn the text around.
+  const label = (file.name || name).replace(/[\[\]|\p{Cc}\p{Cf}]|%(?=%)/gu, " ").trim() || name;
   return { name, path, link: `[[${name}|${label}]]` };
 }
 

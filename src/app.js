@@ -7,7 +7,7 @@ import { Mirror, UnsentError, unreachable } from "./mirror.js";
 import { mergeLines, mergeNotes } from "./merge.js";
 import {
   LinkIndex, localOnlyRoot, pictureTarget, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
-  mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate,
+  mediaType, mediaAttachment, MEDIA_ACCEPT, isPdfFile, PDF_ACCEPT, captureAttachment, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate,
   splitFrontMatter, titleProblem, foldersOf, folderProblem, HIDDEN_CHARS, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
   withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
@@ -429,8 +429,8 @@ const COPY_BADGE = {
   gone: ["Deleted on GitHub", "Saved on this device while the note was deleted or moved on GitHub. The line above the note can save it as a new note."],
   changed: ["Not on GitHub", "Changed on this device (by another tool or agent), not on GitHub. Upload sends it; the app never overwrites it."],
 };
-/** A note changed here and not saved to GitHub can be uploaded with Save (as Upload), even with no unsaved changes. */
-const uploadable = (f) => !!f && !viewOnly(f.kind) && ["changed", "waiting", "gone"].includes(copyStatus(f.repo, f.path));
+/** A file changed here and not saved to GitHub can be uploaded with Save (as Upload), even with no unsaved changes; also a picture or a PDF. */
+const uploadable = (f) => !!f && ["changed", "waiting", "gone"].includes(copyStatus(f.repo, f.path));
 let gh = client(app.token, tokenMap());
 /** Whether the app can open a repo: one on GitHub needs a token, a local vault doesn't. */
 const usable = (repo = app.repo) => !!app.token || isLocal(repo);
@@ -1043,9 +1043,9 @@ function renderHeader() {
 
   image.classList.toggle("busy", !!f?.imageUpload);
   fill(image, icon(f?.imageUpload ? "spinner" : "image"), h("span", { class: "label" }, f?.imageUpload ? "Uploading…" : "Add media"));
-  image.title = f?.imageUpload ? "Uploading the file…" : "Add an image, audio or video at the cursor";
+  image.title = f?.imageUpload ? "Uploading the file…" : "Add an image, audio, video or a PDF at the cursor";
   const save = $("#save-btn");
-  save.hidden = !f || viewOnly(f.kind) || !writable || (f.locked && !uploadable(f));
+  save.hidden = !f || !writable || ((f.locked || viewOnly(f.kind)) && !uploadable(f));
   save.disabled = !(f?.dirty || uploadable(f)) || app.saving || !!f?.imageUpload;
   save.classList.toggle("busy", app.saving);
   const [ic, label] = app.saving ? ["spinner", "Saving"] : f?.dirty ? ["upload", "Save"] : uploadable(f) ? ["upload", "Upload"] : ["check", "Saved"];
@@ -1790,14 +1790,14 @@ function onTextChanged(text, changes) {
 
 /**
  * The chooser (**Add media** in the editing row), the clipboard and an editor drop all go through the same action,
- * for an image, an audio or a video file. Here: the paste and the drop on the editor.
+ * for an image, an audio or a video file, or a PDF. Here: the paste and the drop on the editor.
  */
 function setupImageTools(f) {
   if (f.dom.imageTools) return;
   f.dom.imageTools = true;
   const pane = f.dom.editorPane;
-  const media = (type) => /^(image|audio|video)\//.test(type);
-  const imageFile = (transfer) => transfer && ([...transfer.files].find((file) => media(file.type) || isImagePath(file.name) || isMediaFile(file))
+  const media = (type) => /^(image|audio|video)\/|^application\/pdf$/.test(type);
+  const imageFile = (transfer) => transfer && ([...transfer.files].find((file) => media(file.type) || isImagePath(file.name) || isMediaFile(file) || isPdfFile(file))
     || [...(transfer.items ?? [])].find((item) => item.kind === "file" && media(item.type))?.getAsFile());
   const handle = (event, transfer, at) => {
     const file = imageFile(transfer);
@@ -1822,8 +1822,8 @@ const upper = (word) => word[0].toUpperCase() + word.slice(1);
 async function addImage(f, file, at = f.editor?.state.selection.main.head) {
   if (app.file !== f || app.mode !== "edit" || !canEdit(f) || at == null) return;
   if (f.imageUpload || app.saving) return toast("Wait for the current save or upload to finish.", "info");
-  // An image, or an audio or video file: each is named and embedded the same way.
-  const what = !isImagePath(file.name) && !file.type.startsWith("image/") && isMediaFile(file)
+  // An image, or an audio or video file: each is named and embedded the same way. A PDF gets a link, which opens it.
+  const what = isPdfFile(file) ? "PDF" : !isImagePath(file.name) && !file.type.startsWith("image/") && isMediaFile(file)
     ? mediaKind(file.name) || file.type.split("/")[0] : "image";
   const a = what === "image" ? "an image" : `a ${what} file`;
   if (!isLocal(f.repo) && navigator.onLine === false) return toast(`Connect to GitHub before adding ${a}.`, "error");
@@ -1834,13 +1834,16 @@ async function addImage(f, file, at = f.editor?.state.selection.main.head) {
   f.imageUpload = { at };
   renderHeader();
   try {
-    const image = (what === "image" ? imageAttachment : mediaAttachment)(file, f.path, f.repo.attachments, tree?.files.keys() ?? []);
+    const image = (what === "image" ? imageAttachment : what === "PDF" ? captureAttachment : mediaAttachment)(file, f.path, f.repo.attachments, tree?.files.keys() ?? []);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const saved = await gh.writeBytes(f.repo, fullPath(f.repo, image.path), bytes, `Add ${image.path} from ${APP_NAME}`);
     wroteCommit(f.repo, saved);
     treeChanged(f.repo, image.path, saved.sha);
     if (app.file !== f) return toast(`${upper(what)} saved to ${image.path}.`, "ok");
-    const { at: cursor, insert } = imageInsertion(f.text, f.imageUpload.at, image.link);
+    const gap = what === "PDF" && /[^\s([{*_~"'>|]/.test(f.text[f.imageUpload.at - 1] ?? "") ? " " : ""; // a link in the line's text, not glued to the word before it
+    // In a table's row, the | before the shown name would start a new cell.
+    const inTable = what === "PDF" && /^\s*\|/.test(f.text.slice(f.text.lastIndexOf("\n", f.imageUpload.at - 1) + 1));
+    const { at: cursor, insert } = imageInsertion(f.text, f.imageUpload.at, gap + (inTable ? image.link.replace(/\|[^\]]*/, "") : image.link));
     const currentNav = f.repo.vault && findNavBlock(f.text);
     if (currentNav && cursor >= currentNav.from && cursor <= currentNav.to) {
       // Keep the protected box on its original lines when insertion falls at its edge.
@@ -4893,10 +4896,10 @@ function propertiesBox(raw, env, skip = null, repo = null, open = undefined) {
 
 const blobUrls = new Map();
 function blobUrl(repo, sha, path = "") {
-  const key = `${repo.id}:${sha}`;
   // GitHub sends the bytes untyped; browsers guess PNG or JPEG, but draw an SVG (or show a PDF) only when it says it is one.
   // Audio and video need their type too, or some browsers won't play them.
   const type = /\.svg$/i.test(path) ? "image/svg+xml" : /\.pdf$/i.test(path) ? "application/pdf" : mediaType(path);
+  const key = `${repo.id}:${sha}:${type}`; // the same bytes can have two names
   const typed = (b) => (type ? new Blob([b], { type }) : b);
   if (!blobUrls.has(key)) {
     blobUrls.set(key, gh.readBlob(repo, sha).then((b) => URL.createObjectURL(typed(b)), (e) => { blobUrls.delete(key); throw e; }));
@@ -5973,6 +5976,9 @@ async function writeWithMerge(client, f, text, current) {
   }
 }
 
+/** What an upload says when the file still isn't on GitHub though nothing waits. */
+const CHANGED_MEANWHILE = "it was removed from this device, or changed by another tool just now. Press Reload to see.";
+
 /** Uploads the open file, changed here by another tool, byte for byte: its text can't give its bytes back. */
 async function uploadAsIs(f) {
   app.saving = true;
@@ -5981,11 +5987,13 @@ async function uploadAsIs(f) {
     const path = fullPath(f.repo, f.path);
     await mirror.upload(f.repo, path, `Edit ${f.path} from ${APP_NAME}`);
     const left = copyStatus(f.repo, f.path); // other files that waited can have gone up in the same go
-    if (!left) return toast(`Saved to ${savedOn(f.repo)}`, "ok");
+    const name = shownName(f.path); // another file can be open by now
+    if (!left) return toast(`${name} is saved to ${savedOn(f.repo)}`, "ok");
     const error = (await mirror.waitingList(f.repo).catch(() => [])).find((w) => w.path === path)?.error;
-    if (left === "conflict") toast("Not uploaded: the file changed on GitHub too. Compare shows both.", "info");
-    else if (left === "gone") toast("Not uploaded: the file was deleted or moved on GitHub.", "info");
-    else toast(error ? `Not uploaded: ${error}` : "Not uploaded yet. It waits on this device.", "info");
+    if (left === "conflict") toast(`${name} isn't uploaded: it changed on GitHub too. Press Compare to choose.`, "info");
+    else if (left === "gone") toast(`${name} isn't uploaded: it was deleted or moved on GitHub.`, "info");
+    else if (left === "changed") toast(`${name} isn't uploaded: ${CHANGED_MEANWHILE}`, "info");
+    else toast(`${name} isn't uploaded yet. ${error || "It waits on this device."}`, "info");
   } catch (e) {
     toast(`Not uploaded: ${e.message}`, "error");
   } finally {
@@ -5999,7 +6007,7 @@ async function save() {
   // A field being saved gives the note a new version: Save goes after it, on that one.
   while (f && taskTurn(f.repo, f.path)) await taskTurn(f.repo, f.path).last;
   if (app.file !== f) return;
-  if (!(f?.dirty || uploadable(f)) || app.saving || viewOnly(f.kind)) return;
+  if (!(f?.dirty || uploadable(f)) || app.saving) return;
   if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
   const held = isLocal(f.repo) ? "" : mirror.heldFor(f.repo, fullPath(f.repo, f.path));
   if (held) {
@@ -6008,7 +6016,7 @@ async function save() {
     await mirror.release(f.repo, fullPath(f.repo, f.path), openedSha(f));
     if (app.file !== f || app.saving) return;
   }
-  if (f.locked) return uploadable(f) ? uploadAsIs(f) : undefined;
+  if (f.locked || viewOnly(f.kind)) return uploadable(f) && canWrite(f.repo) ? uploadAsIs(f) : undefined;
   const before = f.text, originalSha = f.sha, client = gh;
   const current = () => app.file === f && gh === client && f.text === before && f.sha === originalSha;
   app.saving = true;
@@ -6132,23 +6140,25 @@ async function resolveConflict(f) {
     if (!current()) return;
     const host = h("div", { class: "merge-host" });
     let mv, choice;
-    const garbled = f.locked || isGarbled(latest.sha); // its text can't be saved, so there's nothing to combine
+    const whole = viewOnly(f.kind); // a picture or a PDF: one version or the other
+    const garbled = whole || f.locked || isGarbled(latest.sha); // its text can't be saved, so there's nothing to combine
     try {
       choice = await modal({
-        wide: true,
+        wide: !whole,
         title: `This file changed on ${savedOn(f.repo)} since you opened it`,
-        text: garbled ? `${f.locked && isGarbled(latest.sha) ? "These versions aren't" : f.locked ? "Your version isn't" : "The other version isn't"} saved as UTF-8, so they can't be combined here. Nothing is lost until you choose. To keep yours, ${f.locked ? "download" : "copy"} it first.`
+        text: whole ? "Nothing is lost until you choose. To keep yours, download it first, then add it again under another name."
+          : garbled ? `${f.locked && isGarbled(latest.sha) ? "These versions aren't" : f.locked ? "Your version isn't" : "The other version isn't"} saved as UTF-8, so they can't be combined here. Nothing is lost until you choose. To keep yours, ${f.locked ? "download" : "copy"} it first.`
           : "Nothing is lost until you choose. Edit your side, or Combine to keep edits from both versions.",
-        body: [h("div", { class: "merge-labels" }, h("span", {}, isLocal(f.repo) ? "On this device now" : "On GitHub now"), h("span", {}, "Yours")), host],
+        body: whole ? [] : [h("div", { class: "merge-labels" }, h("span", {}, isLocal(f.repo) ? "On this device now" : "On GitHub now"), h("span", {}, "Yours")), host],
         buttons: [
           { label: "Decide later", kind: "ghost", value: null }, { spacer: true },
-          ...f.locked ? [{ label: "Download yours", icon: "download", canLeave: true, onclick: async () => { await downloadFile(f); return false; } }]
+          ...f.locked || whole ? [{ label: "Download yours", icon: "download", canLeave: true, onclick: async () => { await downloadFile(f); return false; } }]
             : garbled ? [{ label: "Copy yours", canLeave: true, onclick: async () => { await copyOut(originalText); return false; } }] : [],
           { label: isLocal(f.repo) ? "Use the saved version" : "Use the GitHub version", value: "theirs" },
           ...garbled ? [] : [{ label: "Combine", onclick: () => ({ combine: mv.b.state.doc.toString() }) },
           { label: "Save my version", kind: "primary", icon: "upload", onclick: () => ({ mine: mv.b.state.doc.toString() }) }],
         ],
-        onOpen: () => { mv = createMergeView(host, latest.text, originalText, { vault: f.repo.vault && f.kind === "md", readOnly: garbled }); },
+        onOpen: () => { if (!whole) mv = createMergeView(host, latest.text, originalText, { vault: f.repo.vault && f.kind === "md", readOnly: garbled }); },
       });
     } finally { mv?.destroy(); }
     if (!choice || !current()) return;
@@ -6157,6 +6167,13 @@ async function resolveConflict(f) {
       if (!current()) return;
       choice = await combineConflict(base, choice.combine, latest.text, f);
       if (!choice || !current()) return;
+    }
+    if (whole) {
+      const kept = await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha, originalSha);
+      if (kept) treeChanged(f.repo, f.path, latest.sha);
+      toast(kept ? "Showing the version from GitHub" : "The file on this device was not replaced: GitHub's version didn't arrive, or another tool changed yours. It's marked as not on GitHub.", kept ? "ok" : "info");
+      if (app.file === f) route();
+      return;
     }
     const opened = openedSha(f);
     f.sha = latest.sha;
@@ -7301,16 +7318,16 @@ function renderLocalNote() {
   };
   if (kind === "conflict") {
     return fill(el, h("span", {}, icon("warning"), h("span", {}, h("b", {}, "Changed on GitHub too: "),
-      `this note was saved here while it changed on GitHub. Compare them and pick${app.file.locked ? " one" : ", or merge"}.`)),
+      `this ${viewOnly(app.file.kind) ? "file" : "note"} was saved here while it changed on GitHub. Compare them and pick${app.file.locked || viewOnly(app.file.kind) ? " one" : ", or merge"}.`)),
     h("button", { class: "btn small", onclick: () => resolveConflict(app.file) }, icon("columns"), "Compare"));
   }
   if (kind === "gone") {
     return fill(el, h("span", {}, icon("warning"), h("span", {}, h("b", {}, "Deleted on GitHub: "),
-      "this note was deleted or moved on GitHub while your save waited here.")),
+      `this ${viewOnly(app.file.kind) ? "file" : "note"} was deleted or moved on GitHub while your save waited here.`)),
     h("button", { class: "btn small", onclick: async () => {
       await mirror.recreate(r, fullPath(r, app.file.path));
-      toast(copyStatus(r, app.file.path) ? "Not saved yet: GitHub can't be reached, or it refused." : "Saved to GitHub as a new note.", copyStatus(r, app.file.path) ? "error" : "ok");
-    } }, icon("upload"), "Save it as a new note"));
+      toast(copyStatus(r, app.file.path) ? "Not saved yet: GitHub can't be reached, or it refused." : `Saved to GitHub as a new ${viewOnly(app.file?.kind) ? "file" : "note"}.`, copyStatus(r, app.file.path) ? "error" : "ok");
+    } }, icon("upload"), `Save it as a new ${viewOnly(app.file.kind) ? "file" : "note"}`));
   }
   if (kind.startsWith("trouble:")) {
     const first = [...mirror.changedPaths(r)].find((p) => ["conflict", "gone"].includes(mirror.status(r, p)));
@@ -8205,8 +8222,10 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
           h("span", {}, h("a", { href: hrefFor(r, rel) }, `${r.label}: ${shownName(rel)}`), ` · ${WAIT_TEXT[w.state]}${w.error ? ` (${w.error})` : ""}`),
           w.state === "waiting" || w.state === "changed" ? h("button", { class: "btn small", type: "button", onclick: async (e) => {
             e.currentTarget.disabled = true;
-            const { uploaded } = await mirror.upload(r, w.path, `Edit ${rel} from ${APP_NAME}`);
-            toast(uploaded ? `${shownName(rel)} is on GitHub now.` : `Not uploaded: GitHub can't be reached, or it refused (${WAIT_TEXT[mirror.status(r, w.path)] || "see the note"}).`, uploaded ? "ok" : "error");
+            await mirror.upload(r, w.path, `Edit ${rel} from ${APP_NAME}`);
+            // About this file only: others that waited go up in the same go, or it can be the one that couldn't.
+            const left = mirror.status(r, w.path), error = left && (await mirror.waitingList(r)).find((x) => x.path === w.path)?.error;
+            toast(!left ? `${shownName(rel)} is on GitHub now.` : `${shownName(rel)} isn't uploaded: ${error || (left === "waiting" ? "it waits on this device." : left === "changed" ? CHANGED_MEANWHILE : `${WAIT_TEXT[left]}.`)}`, left ? "error" : "ok");
             refreshSettings();
           } }, icon("upload"), "Upload") : null));
         waitingBox.hidden = false;
@@ -8531,7 +8550,7 @@ function start() {
   setupFormattingTools();
   $("#insert-btn").addEventListener("click", () => { if (app.file) openInsertMenu(app.file); });
   const imageInput = $("#image-input");
-  imageInput.accept = `${IMAGE_ACCEPT},${MEDIA_ACCEPT}`;
+  imageInput.accept = `${IMAGE_ACCEPT},${MEDIA_ACCEPT},${PDF_ACCEPT}`;
   $("#image-btn").addEventListener("click", () => imageInput.click());
   imageInput.addEventListener("change", () => {
     const file = imageInput.files[0];

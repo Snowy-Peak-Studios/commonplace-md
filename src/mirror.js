@@ -1227,7 +1227,9 @@ export class Mirror {
       p.saved = Date.now();
       delete p.sha; // the file as it is now, whoever wrote it
     }
-    return this.flush(r);
+    const going = st.flushing, done = await this.flush(r);
+    // An upload that was under way had its list already, without this file: it goes now.
+    return going && this.status(r, path) === "waiting" ? this.flush(r) : done;
   }
 
   /** A note deleted or moved on GitHub while its save waited: uploads it again, as a new note at the same path. */
