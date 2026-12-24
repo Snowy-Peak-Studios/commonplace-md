@@ -1,7 +1,7 @@
 // The app: routing, the sidebar, one view per kind of file, saving, drafts, dialogs and settings.
 
 import { DOMPurify, yamlLoad } from "../vendor/vendor.js";
-import { GitHub, newTokenUrl, blobSha, isGarbled, withMark, withSafeText } from "./github.js";
+import { GitHub, GitHubError, newTokenUrl, blobSha, isGarbled, withMark, withSafeText } from "./github.js";
 import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, hasWorkLoop, withoutWorkLoop, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
 import { Mirror, UnsentError, unreachable } from "./mirror.js";
 import { mergeLines, mergeNotes } from "./merge.js";
@@ -6377,6 +6377,7 @@ async function connect(token, out) {
     app.token = token;
     gh = client(token, tokenMap());
     store.set("token", token);
+    lookSoon();
     store.set("user", { login: u.login, avatar: u.avatar_url ? `${u.avatar_url}${u.avatar_url.includes("?") ? "&" : "?"}s=64` : "" });
     forgetTrees();
     keepAgain();
@@ -6401,6 +6402,7 @@ async function saveOwnerToken(owner, token, out, check = null) {
     const u = await new GitHub(token).user();
     if (check) await new GitHub(token).repo(check);
     store.set("tokens", { ...ownerTokens(), [key]: { token, login: u.login } });
+    lookSoon();
     gh = client(app.token, tokenMap());
     ownerTokenChanged(key);
     fill(out, h("li", { class: "ok" }, icon("success"), `The token for ${owner} works (made by ${u.login}).`));
@@ -6483,21 +6485,35 @@ let discovering = null;
  * Looks through the repos this token can save to for a marker file and adds the vaults it finds, so
  * a member needs no invite link for each one. Cheap: one listing of the repos, then one GraphQL request
  * per 40 repos that are new or changed since the last look; at most once an hour unless `now`.
- * Resolves to the repos it added.
+ * A token GitHub refuses (it expired, say) doesn't stop the others. Resolves to the repos it added and the tokens
+ * that failed: { added, failed: [{ owner: "" for the main token, error }] }.
  */
 function discoverVaults(now = false) {
-  if (!app.token) return Promise.resolve([]);
+  if (!app.token) return Promise.resolve({ added: [], failed: [] });
   return (discovering ||= (async () => {
     const state = store.get("discovery") || {};
-    if (!now && Date.now() - (state.at || 0) < DISCOVER_EVERY) return [];
+    if (!now && Date.now() - (state.at || 0) < DISCOVER_EVERY) return { added: [], failed: [] };
     const seen = { ...(state.seen || {}) };
-    const found = [];
+    const found = [], failed = [];
     // A token sees its own owner's repos: look with every token this device has.
-    for (const token of [app.token, ...Object.values(tokenMap())]) await lookWith(new GitHub(token), seen, state.removed || [], found);
-    store.set("discovery", { ...(store.get("discovery") || {}), at: Date.now(), seen });
-    return found.map(addRepo);
+    for (const [owner, token] of [["", app.token], ...Object.entries(tokenMap())]) {
+      try {
+        await lookWith(new GitHub(token), seen, state.removed || [], found);
+      } catch (error) {
+        if (!(error instanceof GitHubError)) throw error;
+        failed.push({ owner, error });
+        if (!error.status) break; // no connection: the other tokens would only wait too
+      }
+    }
+    // With no connection, or GitHub down, the next look comes as soon as it can; a refused token waits an hour like the rest.
+    const at = failed.some((x) => unreachable(x.error)) ? state.at : Date.now();
+    store.set("discovery", { ...(store.get("discovery") || {}), at, seen });
+    return { added: found.map(addRepo), failed };
   })().finally(() => { discovering = null; }));
 }
+
+/** A new token may open more vaults, so the next look doesn't wait for the hour to pass. */
+const lookSoon = () => store.set("discovery", { ...(store.get("discovery") || {}), at: 0 });
 
 /** One token's look: the repos it can save to that are new or changed since the last look, read for a marker file. */
 async function lookWith(client, seen, removed, found) {
@@ -6523,21 +6539,35 @@ async function lookWith(client, seen, removed, found) {
 }
 
 /**
- * Looks for new vaults (at once when `now`) and says which were added. Quiet when there's none. When
- * GitHub can't be reached it's quiet too, unless `loud`: then it says why and resolves to null.
+ * Looks for new vaults (at once when `now`) and says which were added. Quiet when there's none. When GitHub can't be
+ * reached or refuses a token it's quiet too, unless `loud`: then it says why, and which token. Resolves to the vaults
+ * added, or to null when a loud look added none and failed.
  */
 async function lookForVaults(now = false, loud = now) {
   try {
-    const added = await discoverVaults(now);
-    if (added.length) {
-      toast(`Found on GitHub: ${added.map((r) => r.label).join(", ")}. ${added.length === 1 ? "It's" : "They're"} in the list of repos now.`, "ok", 6000);
-    }
-    return added;
+    const { added, failed } = await discoverVaults(now);
+    const news = added.length ? `Found on GitHub: ${added.map((r) => r.label).join(", ")}. ${added.length === 1 ? "It's" : "They're"} in the list of repos now.` : "";
+    const problem = loud && failed.length ? lookProblem(failed) : "";
+    if (news || problem) toast([news, problem].filter(Boolean).join(" "), problem ? "error" : "ok", problem ? 9000 : 6000);
+    return loud && failed.length && !added.length ? null : added;
   } catch (e) {
     if (!loud) return [];
     toast(e.message, "error");
     return null;
   }
+}
+
+/** Why a look for vaults didn't read them all, in words. Only a token GitHub refused is one to change: not when it's busy or has a fault. */
+function lookProblem(failed) {
+  const down = failed.find((x) => !x.error.status);
+  if (down) return down.error.message;
+  const named = (list) => inWords(list.map((x) => (x.owner ? `the token for ${x.owner}` : "the main token")));
+  const refused = failed.filter(({ error: e }) => e.status === 401 || (e.status === 403 && !/rate limit/i.test(e.message)));
+  const parts = refused.length ? [`GitHub didn't accept ${named(refused)}. Change ${refused.length === 1 ? "it" : "them"} in Settings › GitHub.`] : [];
+  const reason = ({ error: e }) => (e.status >= 500 || !e.message ? `GitHub has a fault right now (${e.status}). Try again later.` : `GitHub says: ${e.message}`);
+  const others = failed.filter((x) => !refused.includes(x));
+  for (const why of new Set(others.map(reason))) parts.push(`With ${named(others.filter((x) => reason(x) === why))}: ${why}`);
+  return `Not every vault could be looked for. ${parts.join(" ")}`;
 }
 
 /**

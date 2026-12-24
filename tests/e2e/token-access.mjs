@@ -14,6 +14,7 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 await page.setBypassServiceWorker(true);
 const calls = [], errors = [];
+let look = null; // for the look for vaults: what each token's list of repos answers
 page.on('pageerror', e => errors.push(e.message));
 await page.setRequestInterception(true);
 page.on('request', async r => {
@@ -29,6 +30,21 @@ page.on('request', async r => {
       'access-control-allow-methods': 'GET, OPTIONS'
     }
   });
+  const answer = (status, body) => r.respond({ status, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(body) });
+  if (look && r.url().includes('/user/repos')) {
+    const reply = look[token.replace('Bearer fixture-', '')] ?? [];
+    if (reply === 'offline') return r.abort('internetdisconnected');
+    if (reply === 502) return r.respond({ status: 502, headers: { 'access-control-allow-origin': '*' }, contentType: 'text/html', body: '<h1>Bad gateway</h1>' });
+    if (reply === 'limit') return answer(403, { message: 'API rate limit exceeded for user ID 1.' });
+    return typeof reply === 'number' ? answer(reply, { message: 'No' })
+      : answer(200, reply.map(name => ({ name, owner: { login: 'delta' }, default_branch: 'main', pushed_at: '2026-01-01T00:00:00Z', permissions: { push: true } })));
+  }
+  if (look && r.url().endsWith('/graphql')) {
+    const { variables } = JSON.parse(r.postData());
+    if (Object.values(variables).includes('half')) return answer(401, { message: 'Bad credentials' });
+    return answer(200, { data: Object.fromEntries(Object.entries(variables).filter(([k]) => k[0] === 'n')
+      .map(([k, name]) => ['r' + k.slice(1), { object: { text: JSON.stringify({ label: 'Vault ' + name }) } }])) });
+  }
   if (r.method() !== 'GET') return r.abort();
   const bad = token === 'Bearer fixture-bad-one' || token === 'Bearer fixture-bad-two';
   const body = bad ? { message: 'Bad credentials' }
@@ -111,6 +127,77 @@ try {
   assert(!calls.some(c => c.url.includes('/repos/Alpha/notes') && c.token?.startsWith('Bearer fixture-main')));
   assert(calls.every(c => ['GET', 'OPTIONS'].includes(c.method)));
   assert.deepEqual(errors, []);
+
+  // Look for vaults goes on after a token GitHub refuses, and says which one it was.
+  const labels = () => page.evaluate(() => JSON.parse(localStorage.getItem('commonplace:repos')).map(r => r.label));
+  const lookFor = async (answers, { open = true, touch = false } = {}) => {
+    look = answers;
+    await page.evaluate(() => {
+      const set = (k, v) => localStorage.setItem('commonplace:' + k, JSON.stringify(v));
+      set('token', 'fixture-main'); set('repos', [{ id: 'a', label: 'Alpha', owner: 'Alpha', repo: 'notes', branch: 'main' }]);
+      set('tokens', { alpha: { token: 'fixture-one', login: 'one' }, delta: { token: 'fixture-two', login: 'two' } });
+      set('discovery', { at: Date.now() });
+    });
+    if (!open) await page.evaluate(() => localStorage.setItem('commonplace:discovery', '{}'));
+    await page.goto(BASE + '#/settings?tab=vaults');
+    await page.reload({ waitUntil: 'networkidle0' });
+    if (open) {
+      const button = await page.waitForSelector('::-p-text(Look for vaults)');
+      if (touch) await button.tap(); else { await button.focus(); await page.keyboard.press('Enter'); }
+    }
+    calls.length = 0;
+  };
+  const said = async re => { await page.waitForFunction(s => new RegExp(s).test(document.querySelector('#toast')?.textContent ?? ''), { timeout: 10000 }, re.source); return page.$eval('#toast', e => e.textContent); };
+  for (const [name, width, scheme] of layouts) {
+    await page.setViewport({ width, height: 900, isMobile: width === 375, hasTouch: width === 375 });
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+    await lookFor({ main: [], one: 401, two: ['wiki'] }, { touch: width === 375 });
+    const text = await said(/Found on GitHub: Vault wiki/);
+    assert.match(text, /GitHub didn't accept the token for alpha\. Change it in Settings › GitHub/);
+    assert(!text.includes('fixture-'));
+    assert.deepEqual(await labels(), ['Alpha', 'Vault wiki']);
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map(a => a.finished)));
+    await page.screenshot({ path: OUT + '/look-' + name + '.png' });
+    assert(await page.evaluate(() => { const b = document.querySelector('#toast').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }), 'the message fits');
+  }
+  await page.setViewport({ width: 1280, height: 900 });
+  await lookFor({ main: 401, one: ['plans'], two: ['wiki'] });
+  assert.match(await said(/Found on GitHub/), /Vault plans, Vault wiki.*didn't accept the main token/);
+  await lookFor({ main: 401, one: 401, two: 403 });
+  assert.match(await said(/Not every vault/), /GitHub didn't accept the main token, the token for alpha and the token for delta\. Change them/);
+  assert.deepEqual(await labels(), ['Alpha']);
+  await lookFor({ main: [], one: 502, two: ['wiki'] });
+  assert.match(await said(/Vault wiki/), /With the token for alpha: GitHub has a fault right now \(502\)\. Try again later/);
+  assert.deepEqual(await labels(), ['Alpha', 'Vault wiki'], 'a server error for one token stops no other');
+  const lookedAt = () => page.evaluate(() => JSON.parse(localStorage.getItem('commonplace:discovery')));
+  await lookFor({ main: [], one: 502, two: [] });
+  assert.doesNotMatch(await said(/GitHub has a fault/), /No new vaults/);
+  await lookFor({ main: [], one: 401, two: 502 });
+  assert.match(await said(/Not every vault/), /didn't accept the token for alpha\. Change it.*With the token for delta: GitHub has a fault/);
+  await lookFor({ main: [], one: 'limit', two: ['wiki'] });
+  const limited = await said(/Vault wiki/);
+  assert.match(limited, /With the token for alpha: GitHub says: API rate limit exceeded/); assert.doesNotMatch(limited, /Change it/);
+  // A token that fails half way: its repos aren't taken as looked at.
+  await lookFor({ main: [], one: ['half'], two: ['wiki'] });
+  assert.match(await said(/Vault wiki/), /didn't accept the token for alpha/);
+  assert.deepEqual(Object.keys((await lookedAt()).seen), ['delta/wiki']);
+  await lookFor({ main: 'offline', one: ['plans'], two: ['wiki'] });
+  assert.match(await said(/Can't reach GitHub/), /^Can't reach GitHub\. Check the connection\.$/);
+  // The look when the app opens finds what it can and doesn't complain.
+  await lookFor({ main: [], one: 401, two: ['wiki'] }, { open: false });
+  assert.doesNotMatch(await said(/Vault wiki/), /accept/);
+  look = null;
+  // A token pasted anew: the next look doesn't wait for the hour to pass.
+  await page.goto(BASE + '#/settings?tab=github');
+  await page.evaluate(() => localStorage.setItem('commonplace:discovery', JSON.stringify({ at: Date.now(), removed: ['x/y'] })));
+  await page.waitForSelector('[aria-label="Main token"]', { visible: true });
+  await page.type('[aria-label="Main token"]', '-new');
+  await click('Save token');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('commonplace:discovery')).at === 0);
+  assert.deepEqual((await lookedAt()).removed, ['x/y']);
+  await page.goto(BASE + '#/settings?tab=github');
+  console.log('PASS look for vaults goes on after a refused token, names it, and stays quiet when the app opens');
+
   // With only local vaults, checking access makes no GitHub requests.
   await page.evaluate(() => {
     localStorage.removeItem('commonplace:token');

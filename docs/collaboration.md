@@ -50,7 +50,7 @@ Notes are shared the GitHub way: whoever can open the repo on GitHub can open it
 
 3. **They make their own token** (the app shows them the steps for that repo) and paste it. The repo is added to their device.
 
-- **Without a link, for a whole team:** in **Settings**, open the repo and press **Share with everyone**. It saves a `.commonplace.json` with the repo's settings at the top of the repo, on its default branch (one commit). From then on, everyone who can save to the repo gets it in the app by themselves, with those settings: the app looks through the repos their token can save to when it opens (at most once an hour, one request to list the repos, then one more only for repos that are new or changed), or at once with **Look for vaults** in Settings. A repo someone removes from their list isn't added back. The file looks like this, every field but `label` optional:
+- **Without a link, for a whole team:** in **Settings**, open the repo and press **Share with everyone**. It saves a `.commonplace.json` with the repo's settings at the top of the repo, on its default branch (one commit). From then on, everyone who can save to the repo gets it in the app by themselves, with those settings: the app looks through the repos their token can save to when it opens (at most once an hour, one request to list the repos, then one more only for repos that are new or changed), or at once with **Look for vaults** in Settings. With several tokens it looks with each one: a token that expired doesn't stop the others, and **Look for vaults** says which one to change. A repo someone removes from their list isn't added back. The file looks like this, every field but `label` optional:
 
    ```json
    {
