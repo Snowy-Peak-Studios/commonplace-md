@@ -26,7 +26,7 @@ The notes are plain Markdown files, so the same folder opens in any Markdown edi
 - checkboxes, ticked in Read mode
 - lists whose subpoints fold away in Read mode, with the folded state saved per note on this device
 - headings fold the following section, and each fenced block folds by itself. The folded state stays on this device for each note; PDF export includes folded content.
-- `%% comments %%`, hidden in the preview
+- `%% comments %%`, hidden in the preview; in code and in Mermaid diagrams the signs and the text between them stay
 - note templates with `{{title}}` and `{{date}}`
 
 What it doesn't do:

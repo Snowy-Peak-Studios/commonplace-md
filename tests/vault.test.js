@@ -63,6 +63,61 @@ test("the navigation box is found from its first to its last line", () => {
   assert.equal(findNavBlock("# no nav\n"), null);
 });
 
+test("comments are hidden, but in code the signs and the text between them stay", () => {
+  const shown = (text, isBlock) => prepareForPreview(text, isBlock).source;
+  const stays = (text, isBlock) => assert.equal(shown(text, isBlock), text);
+  // Fenced: a Mermaid setting and its comments, tildes, a longer fence, one left open.
+  stays("```mermaid\n%%{init: {'theme': 'dark'}}%%\ngraph TD\n%% a note %%\nA --> B\n```");
+  stays("~~~\n%% a %%\n```\n%% b %%\n~~~");
+  stays("````\n```\n%% a %%\n```\n%% b %%\n````");
+  stays("```js\nlet a = 5 %% 3; // %%");
+  // In a list, a quote or a callout.
+  stays("- item\n\n  ```\n  %% a %%\n  ```");
+  stays("1. ```\n   %% a %%\n   ```");
+  stays("> [!note]\n> ```\n> %% a %%\n> ```");
+  // Indented, and between backticks (also two, and over a line break).
+  stays("Text\n***\n    %% after a rule %%");
+  stays("Text\n\n    %% a %%\n\n    %% b %%");
+  stays("Between `%% nav: ... %%` and ``%% a ` b %%``, or `%% over\nlines %%`.");
+  // Outside code they go, and every line stays in its place.
+  assert.equal(shown("a %% b %% c"), "a  c");
+  assert.equal(shown("a\n%% b\n\nc %%\nd"), "a\n\n\n\nd");
+  assert.equal(shown("```\n%% a %%\n```\n%% b %%\n`c` %% d %%"), "```\n%% a %%\n```\n\n`c` ");
+  assert.equal(shown("- item\n    %% under a list item %%"), "- item\n    ");
+  assert.equal(shown("> ```\n> code\n\n%% the quote ended %%"), "> ```\n> code\n\n");
+  assert.equal(shown("one \\` %% a %% `"), "one \\`  `");
+  assert.equal(shown("one ` tick\n\n%% a %%\n\nanother ` tick"), "one ` tick\n\n\n\nanother ` tick");
+  // Two stray backticks in different cells, headings, callout parts or beside a rule aren't code.
+  assert.equal(shown("| a | b |\n|---|---|\n| ` | tick %% x %% |\n| b | ` |"), "| a | b |\n|---|---|\n| ` | tick  |\n| b | ` |");
+  stays("| a |\n|---|\n| `%% x %%` |");
+  for (const next of ["```\nx\n```", "# Head", "- item", "> quote"]) stays("| a | b |\n|---|---|\n| c | d |\n" + next + "\n\nUse `x | %% k %%` here");
+  stays("| a | b |\n|---|---|\n| c | d |\n```\nx\n```\nUse `x | %% k %%` here");
+  stays("```description\n| a | b |\n|---|---|\n| c | d |\n```\nUse `x | %% k %%` here");
+  for (const rule of ["---", "===", "***", "_ _ _"]) assert.equal(shown("The ` key\n" + rule + "\n%% x %% and `"), "The ` key\n" + rule + "\n and `");
+  assert.equal(shown("# The ` key\n%% x %% and `"), "# The ` key\n and `");
+  assert.equal(shown("> [!note] The ` key\n> %% x %% and `"), "> [!note] The ` key\n>  and `");
+  // Very long input neither fails nor takes long.
+  assert.equal(shown("a " + "`".repeat(40000) + " %% x %%").length, 40003);
+  assert.ok(shown("%% x %%\na | b\n|-" + " ".repeat(50000) + "x").endsWith(" x"));
+  assert.ok(shown("%% x %%\n" + "- ".repeat(20000)).endsWith("- - "));
+  // A comment may hold code: it starts first, so all of it goes.
+  assert.equal(shown("%%\n```\nold\n```\n%%\nnew"), "\n\n\n\n\nnew");
+  // One pair of signs with no end is text.
+  stays("100%% sure");
+  // Sections and the app's own blocks aren't code: comments in them go, their code stays.
+  assert.equal(shown("```description\na %% b %%\n~~~\n%% c %%\n~~~\n```\n%% d %%"), "```description\na \n~~~\n%% c %%\n~~~\n```\n");
+  assert.equal(shown("```description\n~~~\n%% c %%\n```\n%% d %%"), "```description\n~~~\n%% c %%\n```\n");
+  assert.equal(shown("```new-tasks\n- a %% b %%\n```", (name) => name === "new-tasks"), "```new-tasks\n- a \n```");
+});
+
+test("a navigation box shown as an example in a code block stays as written", () => {
+  const example = "```\n%% nav: x %%\n> [!abstract]+ [[Home]]\n%% /nav %%\n```\n";
+  assert.equal(prepareForPreview(example).source, example);
+  const box = "%% nav: x %%\n> [!abstract]+ [[Home]]\n%% /nav %%", folded = "\n> [!nav]- [[Home]]\n";
+  assert.equal(prepareForPreview(example + box).source, example + folded);
+  assert.equal(prepareForPreview("%%\n```\n%%\n" + box).source, "\n\n\n" + folded, "a fence in a comment isn't one");
+});
+
 test("the preview keeps every line number and folds the nav box", () => {
   const { source, frontMatter } = prepareForPreview(NOTE);
   assert.equal(source.split("\n").length, NOTE.split("\n").length);

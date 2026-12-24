@@ -141,25 +141,189 @@ export function splitFrontMatter(text) {
   return m ? { raw: m[1], length: m[0].length } : null;
 }
 
+/** The width of the spaces and tabs a line starts with. */
+function indentOf(line) {
+  let width = 0;
+  for (const c of line) {
+    if (c === " ") width++;
+    else if (c === "\t") width += 4 - (width % 4);
+    else break;
+  }
+  return width;
+}
+
+/** The quote marks a line starts with (`> > `), at most `most` of them. */
+function quoteMarks(line, most = Infinity) {
+  let length = 0, depth = 0;
+  for (let mark; depth < most && (mark = /^ {0,3}>[ \t]?/.exec(line.slice(length))); depth++) length += mark[0].length;
+  return { length, depth };
+}
+
+const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/;
+const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+const HEADING = /^[ \t]*#{1,6}(?:[ \t]|$)/;
+const RULE = /^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+const UNDERLINE = /^[ \t]*(?:=+|-+)[ \t]*$/; // makes the line above a heading
+const CALLOUT_TITLE = /^[ \t]*\[![\w-]+\]/;
+const TABLE_RULE = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?$/; // the line under a table's head, trimmed
+const MAX_NESTING = 100; // as deep as markdown-it goes
+// Where a paragraph stops, so a code span does too: an empty line, a fence, a heading, a list item or a rule (or a quote).
+const PARAGRAPH_END = /\n(?=[ \t>]*(?:\n|$|`{3}|~{3}|#{1,6}[ \t]|[-*+][ \t]|\d{1,9}[.)][ \t]|(?:=+|-+)[ \t]*(?:\n|$)|(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})(?:\n|$)))/g;
+const QUOTE_START = /\n(?= {0,3}>)/;
+
+/**
+ * Empties the `%% comments %%` and keeps the line breaks. Code is left as written: fenced (a Mermaid diagram too,
+ * also in a quote or a list), indented, and between backticks. Note sections and the blocks `isBlock(language)`
+ * knows aren't code, so comments in them go. Whichever starts first wins: a comment may hold a fence.
+ */
+function hideComments(src, isBlock) {
+  if (!src.includes("%%")) return src;
+  let out = "", at = 0, quotes = 0, blank = true, indented = false;
+  let lists = []; // where the text of each open list item starts
+  let block = ""; // the fence of the section or block we are in
+  const lineEnd = (from) => { const end = src.indexOf("\n", from); return end < 0 ? src.length : end; };
+  let bare = true; // the line has no text left so far
+  const copyTo = (to) => { const text = src.slice(at, to); if (bare && text.trim()) bare = false; out += text; at = to; };
+
+  const closes = (fence, marker) => marker && fence && fence[1][0] === marker[0] && fence[1].length >= marker.length && !fence[2].trim();
+
+  // The end of the fenced code that starts on the line at `at`: past its closing fence, or where what it's in ends.
+  const codeEnd = (marker, inner) => {
+    let end = lineEnd(at);
+    while (end < src.length) {
+      const next = lineEnd(end + 1), line = src.slice(end + 1, next), { length, depth } = quoteMarks(line, quotes);
+      const rest = line.slice(length), fence = FENCE.exec(rest);
+      if (depth < quotes || (rest.trim() && indentOf(rest) < inner) || closes(fence, block)) return end;
+      end = next;
+      if (closes(fence, marker) && indentOf(rest) - inner < 4) return end;
+    }
+    return end;
+  };
+
+  let single = false, table = false, stop = 0; // a code span stays in this line, which ends at `stop`; in this table cell
+
+  // A line that starts outside code and comments. True when all of it was code or a fence.
+  const startLine = () => {
+    const end = lineEnd(at), line = src.slice(at, end), { length, depth } = quoteMarks(line);
+    let rest = line.slice(length);
+    const open = !blank && !indented && depth >= quotes; // a paragraph this line can go on with
+    if (depth !== quotes) { if (depth > quotes) blank = true; quotes = depth; lists = []; indented = single = table = false; }
+    if (!rest.trim()) { blank = true; single = table = false; return false; }
+    let indent = indentOf(rest);
+    const fence = FENCE.exec(rest);
+    if (closes(fence, block)) {
+      block = ""; lists = []; blank = true; indented = single = table = false;
+      copyTo(end);
+      return true;
+    }
+    const rule = RULE.test(rest), starts = fence || rule || LIST_ITEM.test(rest) || HEADING.test(rest);
+    if (starts) single = table = false;
+    if (blank || starts) while (lists.length && lists.at(-1) > indent) lists.pop();
+    let inner = lists.at(-1) ?? 0;
+    if (indent - inner >= 4 && (blank || indented)) { blank = false; indented = true; copyTo(end); return true; }
+    if (rule || (open && !blank && UNDERLINE.test(rest))) { blank = true; indented = single = table = false; return false; }
+    blank = indented = false;
+    // The list items this line starts ("- 1. text"), up to its text.
+    for (let item; lists.length < MAX_NESTING && indent - inner < 4 && (item = LIST_ITEM.exec(rest)); ) {
+      rest = " ".repeat(indentOf(item[0].replace(/\S/g, " "))) + rest.slice(item[0].length);
+      indent = indentOf(rest);
+      lists.push(inner = indent);
+    }
+    const [, marker, info] = FENCE.exec(rest) ?? [];
+    if (!marker || indent - inner >= 4 || (marker[0] === "`" && info.includes("`"))) {
+      blank = HEADING.test(rest); // no paragraph is open after a heading
+      if (!table && rest.includes("|")) {
+        const below = src.slice(end + 1, lineEnd(end + 1)), columns = below.slice(quoteMarks(below, quotes).length);
+        table = columns.includes("|") && TABLE_RULE.test(columns.trim());
+      }
+      single = blank || table || (quotes > 0 && CALLOUT_TITLE.test(rest));
+      stop = end;
+      return false;
+    }
+    const language = fenceLanguage(info);
+    if (!block && (isBlock(language) || (!quotes && !lists.length && Object.hasOwn(NOTE_SECTIONS, language)))) {
+      block = marker; lists = []; blank = true;
+      copyTo(end);
+    } else {
+      copyTo(codeEnd(marker, inner));
+      blank = true;
+    }
+    return true;
+  };
+
+  // The code span that opens with `ticks` at `at`: where it ends, or -1. The paragraph is read once for all of them.
+  let paragraph = "", from = 0, unmatched = new Set();
+  const spanEnd = (ticks) => {
+    if (at >= from + paragraph.length) {
+      const next = table ? /(?<!\\)\|/g : PARAGRAPH_END;
+      next.lastIndex = from = at;
+      const end = single && !table ? stop : next.exec(src)?.index ?? src.length;
+      paragraph = src.slice(at, single ? Math.min(end, stop) : end);
+      if (!quotes) paragraph = paragraph.split(QUOTE_START, 1)[0];
+      unmatched = new Set();
+    }
+    if (unmatched.has(ticks.length)) return -1;
+    const runs = /`+/g;
+    runs.lastIndex = at - from + ticks.length;
+    for (let run; (run = runs.exec(paragraph)); ) if (run[0].length === ticks.length) return from + runs.lastIndex;
+    unmatched.add(ticks.length);
+    return -1;
+  };
+
+  const special = /[\n\\]|`+|%%/g;
+  let fresh = true;
+  while (at < src.length) {
+    if (fresh) { fresh = false; if (startLine()) continue; }
+    special.lastIndex = at;
+    const found = special.exec(src);
+    copyTo(found?.index ?? src.length);
+    if (!found) break;
+    if (found[0] === "\n") {
+      if (bare) blank = true; // only a comment was there
+      copyTo(at + 1);
+      fresh = bare = true;
+    } else if (found[0] === "\\") {
+      copyTo(at + (src[at + 1] === "`" ? 2 : 1));
+    } else if (found[0][0] === "`") {
+      const end = spanEnd(found[0]);
+      copyTo(end < 0 ? at + found[0].length : end);
+    } else {
+      const end = src.indexOf("%%", at + 2);
+      if (end < 0) { copyTo(src.length); break; }
+      const hidden = blankOut(src.slice(at, end + 2));
+      if (hidden) single = table = false; // it went over a line break
+      out += hidden;
+      at = end + 2;
+    }
+  }
+  return out;
+}
+
 /**
  * Turns a note into what the Markdown renderer shows. Every line keeps its line number, so a
  * rendered checkbox can point back at its source line: the front matter and comments become
- * empty lines, and the navigation box becomes a collapsed `[!nav]` callout.
+ * empty lines, and the navigation box becomes a collapsed `[!nav]` callout. `isBlock(language)` tells which
+ * fences the app draws itself (src/blocks/): they aren't code, so comments in them are hidden too.
  */
-export function prepareForPreview(text) {
+export function prepareForPreview(text, isBlock = () => false) {
   let src = toLf(text);
   const fm = FRONT_MATTER.exec(src);
   if (fm) src = blankOut(fm[0]) + src.slice(fm[0].length);
-  const nav = findNavBlock(src);
-  if (nav) {
-    const lines = src.slice(nav.from, nav.to).split("\n");
-    lines[0] = "";
-    lines[lines.length - 1] = "";
-    const first = lines.findIndex((l) => /^> \[!/.test(l));
-    if (first >= 0) lines[first] = lines[first].replace(/^> \[![\w-]+\][+-]?/, "> [!nav]-");
-    src = src.slice(0, nav.from) + lines.join("\n") + src.slice(nav.to);
+  const lines = src.split("\n");
+  src = hideComments(src, isBlock);
+  if (NAV_START.test(lines.join("\n"))) {
+    // The box's first and last line are comments; ones that are still there are an example in code.
+    const kept = src.split("\n");
+    const from = lines.findIndex((l, i) => NAV_START.test(l) && kept[i] !== l);
+    const to = from < 0 ? -1 : lines.findIndex((l, i) => i > from && NAV_END.test(l) && kept[i] !== l);
+    if (to > 0) {
+      const box = lines.slice(from, to + 1);
+      box[0] = box[box.length - 1] = "";
+      const first = box.findIndex((l) => /^> \[!/.test(l));
+      if (first >= 0) box[first] = box[first].replace(/^> \[![\w-]+\][+-]?/, "> [!nav]-");
+      src = hideComments([...lines.slice(0, from), ...box, ...lines.slice(to + 1)].join("\n"), isBlock);
+    }
   }
-  src = src.replace(/%%[\s\S]*?%%/g, blankOut);
   return { source: src, frontMatter: fm ? fm[1] : null };
 }
 

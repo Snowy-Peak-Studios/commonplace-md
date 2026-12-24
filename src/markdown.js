@@ -274,7 +274,7 @@ export function createMarkdown() {
 
 /** Renders a whole note. Returns unsanitized HTML and the raw front matter. */
 export function renderNote(md, text, env) {
-  const { source, frontMatter } = prepareForPreview(text);
+  const { source, frontMatter } = prepareForPreview(text, (language) => BLOCK_FOR_FENCE.has(language));
   const history = [];
   const body = md.parse(source, env).filter((token) => {
     if (token.level !== 0 || token.type !== "fence" || fenceLanguage(token.info) !== "work-history") return true;

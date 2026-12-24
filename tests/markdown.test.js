@@ -63,6 +63,14 @@ test("the nav box shows folded and its links work", () => {
   assert.doesNotMatch(html, /%%|parent:/);
 });
 
+test("double percent signs stay in a Mermaid diagram and in code, and comments around them are hidden", () => {
+  const html = render("%% hidden %%\n\n```mermaid\n%%{init: {'theme': 'dark'}}%%\ngraph TD\n```\n\nUse `%% note %%` here.\n\n```\n%% kept %%\n```\n");
+  assert.match(html, /<div class="mermaid-diagram"[^>]*><pre><code>%%\{init: /);
+  assert.match(html, /<code>%% note %%<\/code>/);
+  assert.match(html, /%% kept %%/);
+  assert.doesNotMatch(html, /hidden/);
+});
+
 test("task checkboxes point at their source line", () => {
   const html = render("---\na: 1\n---\n# T\n\n- [ ] first\n- [x] second\n");
   assert.match(html, /<input type="checkbox" class="task" data-line="5"> first/);

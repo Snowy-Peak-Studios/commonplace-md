@@ -589,14 +589,15 @@ check(twoBoxes.length === 2 && twoBoxes[0].title === "Questions for you" && twoB
   && twoBoxes[1].title === "Mentions of you" && twoBoxes[1].rows.some((r) => r.startsWith("Guide")) && twoBoxes.every((b) => b.kinds === 0),
   "two needs-attention blocks, show: questions and show: mentions, make two separate boxes: " + JSON.stringify(twoBoxes));
 
-// 4. The Guide: folded nav box, no %% left, links with headings and aliases.
+// 4. The Guide: folded nav box, no %% left outside code, links with headings and aliases.
 await page.goto(at("Guide.md"), { waitUntil: "networkidle0" });
 await page.waitForSelector(".preview h1");
 const guide = await page.evaluate(() => {
   const links = [...document.querySelectorAll(".preview a.wikilink")];
   return {
     navOpen: document.querySelector('.callout[data-callout="nav"]')?.open,
-    hasComment: document.querySelector(".preview").innerText.includes("%%"),
+    hasComment: [document.createTreeWalker(document.querySelector(".preview"), NodeFilter.SHOW_TEXT)]
+      .some((texts) => { while (texts.nextNode()) if (texts.currentNode.data.includes("%%") && !texts.currentNode.parentElement.closest("code")) return true; return false; }),
     alias: links.find((a) => a.textContent === "the shared inbox")?.dataset.path,
     heading: links.find((a) => a.textContent.includes("how saving works"))?.getAttribute("href"),
     missing: document.querySelectorAll(".preview a.wikilink.missing").length,
@@ -604,7 +605,7 @@ const guide = await page.evaluate(() => {
   };
 });
 check(guide.navOpen === false, "nav box shows as a folded callout");
-check(!guide.hasComment, "no %% comments in the preview");
+check(!guide.hasComment, "no %% comments in the preview, outside code");
 check(guide.alias === "Notes/Inbox.md", "[[Notes/Inbox|the shared inbox]] leads to the Inbox with its own text");
 check(guide.heading?.includes("Home.md?h="), "[[Home#How saving works|...]] leads to the heading: " + guide.heading);
 check(guide.missing === 0, "no missing links on the Guide: " + guide.missing);
@@ -1116,6 +1117,8 @@ const showDiagram = (n) => page.evaluate((i) => document.querySelectorAll(".prev
 await page.goto(at("Guide.md"), { waitUntil: "networkidle0" });
 check(await diagramsDrawn(), `the Guide's ${diagramCount} mermaid blocks are drawn as diagrams: `
   + await page.$$eval(".preview .mermaid-diagram.drawn > svg", (s) => s.length));
+check(await page.$$eval(".preview code", (all) => ["%% nav: ... %%", "%% /nav %%"].every((text) => all.some((x) => x.textContent === text))),
+  "the Guide's double percent signs in code stay on the page");
 const dDesk = await diagramFacts();
 check(dDesk.pageFits && dDesk.boxesFit && dDesk.labels && !dDesk.scrolls, "desktop: the diagrams have labels and fit the page, shrunk if need be: " + JSON.stringify(dDesk));
 await showDiagram(0);
