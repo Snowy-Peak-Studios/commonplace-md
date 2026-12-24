@@ -10,36 +10,42 @@ const json=(body,status=200)=>({status,contentType:'application/json',headers:{'
 const task=label=>`---\nid: N-1\nstatus: Testing\nreviewer: Ana Lee\nassignee: Ana Lee\n---\n# ${label}\n`;
 const remoteNotes=branch=>({'Wiki/Inbox.md':'---\nowner: Ana Lee\n---\n# Inbox\n','Wiki/Tasks/Review.md':task('Remote '+branch),'Other/Inbox.md':'---\nowner: Ana Lee\n---\n# Inbox\n','Other/Tasks/Review.md':task('Remote folder'),'Inbox.md':'---\nowner: Ana Lee\n---\n# Inbox\n','Tasks/Review.md':task('Beta review')});
 let betaMode='ok',gammaMode='denied',delayAlpha=false,releaseAlpha,alphaGate;const requests=[],writes=[],errors=[];
+let unanswered=0,lastRequest=0;
 const page=await browser.newPage();await page.setBypassServiceWorker(true);
 page.on('pageerror',e=>errors.push(e.message));await page.setRequestInterception(true);
 page.on('request',async req=>{
+ let counted=false;
  try {
   const u=new URL(req.url());
-  if(u.pathname.endsWith('/src/local.js')&&u.origin===new URL(BASE).origin){const body=fs.readFileSync(new URL('../../src/local.js',import.meta.url),'utf8')+'\nfor (const method of ["readText","tree","writeText","create"]) { const original=LocalSource.prototype[method]; LocalSource.prototype[method]=function(r,...args){ (globalThis.__localReads ||= []).push([method,r.id,args[0]]); return original.call(this,r,...args); }; }';return req.respond({status:200,contentType:'text/javascript',body});}
+  if(u.pathname.endsWith('/src/local.js')&&u.origin===new URL(BASE).origin){const body=fs.readFileSync(new URL('../../src/local.js',import.meta.url),'utf8')+'\nfor (const method of ["readText","tree","writeText","create"]) { const original=LocalSource.prototype[method]; LocalSource.prototype[method]=function(r,...args){ (globalThis.__localReads ||= []).push([method,r.id,args[0]]); return original.call(this,r,...args); }; }';return await req.respond({status:200,contentType:'text/javascript',body});}
   if(u.origin!=='https://api.github.com')return req.continue();
-  if(req.method()==='OPTIONS')return req.respond({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PUT,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,Accept,X-GitHub-Api-Version,If-None-Match'}});
+  if(req.method()==='OPTIONS')return await req.respond({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PUT,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,Accept,X-GitHub-Api-Version,If-None-Match'}});
   const body=req.postData()?JSON.parse(req.postData()):{};const owner=u.pathname==='/graphql'?body.variables?.owner:u.pathname.split('/')[2];
-  requests.push({path:u.pathname,owner,auth:req.headers().authorization,body});
-  if(!['GET','OPTIONS'].includes(req.method())&&u.pathname!=='/graphql'){writes.push(u.pathname);return req.respond(json({message:'No writes allowed'},403));}
-  if(u.pathname==='/user')return req.respond(json({login:'ana-example',avatar_url:''}));
-  if(u.pathname==='/user/repos')return req.respond(json([]));
-  if(owner==='gamma-example'&&gammaMode==='denied')return req.respond(json({message:'Rejected'},401));
-  if(owner==='beta-example'&&betaMode==='revoked')return req.respond(json({message:'Revoked'},403));
+  requests.push({path:u.pathname,owner,auth:req.headers().authorization,body});unanswered++;counted=true;lastRequest=Date.now();
+  if(!['GET','OPTIONS'].includes(req.method())&&u.pathname!=='/graphql'){writes.push(u.pathname);return await req.respond(json({message:'No writes allowed'},403));}
+  if(u.pathname==='/user')return await req.respond(json({login:'ana-example',avatar_url:''}));
+  if(u.pathname==='/user/repos')return await req.respond(json([]));
+  if(owner==='gamma-example'&&gammaMode==='denied')return await req.respond(json({message:'Rejected'},401));
+  if(owner==='beta-example'&&betaMode==='revoked')return await req.respond(json({message:'Revoked'},403));
   if(owner==='beta-example'&&betaMode==='offline')return req.abort('internetdisconnected');
   if(owner==='alpha-example'&&delayAlpha){alphaGate ||= new Promise(r=>{releaseAlpha=r;});await alphaGate;delayAlpha=false;alphaGate=null;}
   const notes=owner==='shared-example'?{'Inbox.md':'# Shared\n```inbox-overview\nsources: []\n```'}:Object.fromEntries(Object.entries(remoteNotes(u.pathname.includes('draft')?'draft':'main')).filter(([p])=>owner!=='beta-example'||!p.startsWith('Wiki/')&&!p.startsWith('Other/')));
   if(u.pathname==='/graphql'){
-   if(body.query.includes('defaultBranchRef'))return req.respond(json({data:{repository:{defaultBranchRef:{name:'main'},object:{text:'{}',oid:sha('{}')}}}}));
+   if(body.query.includes('defaultBranchRef'))return await req.respond(json({data:{repository:{defaultBranchRef:{name:'main'},object:{text:'{}',oid:sha('{}')}}}}));
    const repository={};for(const match of body.query.matchAll(/(b\d+): object\(oid: "([a-f0-9]+)"\)/g)){const t=Object.values(notes).find(t=>sha(t)===match[2]);repository[match[1]]=t==null?null:{text:t,isBinary:false};}
-   return req.respond(json({data:{repository}}));
+   return await req.respond(json({data:{repository}}));
   }
-  if(/\/commits\//.test(u.pathname))return req.respond({status:200,contentType:'text/plain',body:u.pathname.endsWith('draft')?'draft':'main'});
-  if(/\/git\/trees\//.test(u.pathname))return req.respond(json({tree:Object.entries(notes).map(([path,text])=>({path,type:'blob',sha:sha(text),size:Buffer.byteLength(text)})),truncated:false}));
-  if(/\/contents\//.test(u.pathname)){const path=decodeURIComponent(u.pathname.split('/contents/')[1]);const t=owner==='shared-example'?notes[path]:remoteNotes(u.searchParams.get('ref'))[path];return req.respond(t==null?json({message:'Missing'},404):json({content:Buffer.from(t).toString('base64'),sha:sha(t)}));}
-  if(/^\/repos\/[^/]+\/[^/]+$/.test(u.pathname))return req.respond(json({permissions:{push:false}}));
-  return req.respond(json({message:'Unexpected fixture request'},404));
+  if(/\/commits\//.test(u.pathname))return await req.respond({status:200,contentType:'text/plain',body:u.pathname.endsWith('draft')?'draft':'main'});
+  if(/\/git\/trees\//.test(u.pathname))return await req.respond(json({tree:Object.entries(notes).map(([path,text])=>({path,type:'blob',sha:sha(text),size:Buffer.byteLength(text)})),truncated:false}));
+  if(/\/contents\//.test(u.pathname)){const path=decodeURIComponent(u.pathname.split('/contents/')[1]);const t=owner==='shared-example'?notes[path]:remoteNotes(u.searchParams.get('ref'))[path];return await req.respond(t==null?json({message:'Missing'},404):json({content:Buffer.from(t).toString('base64'),sha:sha(t)}));}
+  if(/^\/repos\/[^/]+\/[^/]+$/.test(u.pathname))return await req.respond(json({permissions:{push:false}}));
+  return await req.respond(json({message:'Unexpected fixture request'},404));
  }catch(e){errors.push(e.message);if(!req.isInterceptResolutionHandled())await req.abort();}
+ finally{if(counted){unanswered--;lastRequest=Date.now();}}
 });
+// Every request to GitHub is answered, and none came for half a second from now. The browser's own count sometimes
+// stays above zero, probably for a request dropped when leaving touch mode reloads the page.
+const quiet=async()=>{for(const start=Date.now(),end=start+30000;unanswered||Date.now()-Math.max(start,lastRequest)<500;){assert(Date.now()<end,'GitHub requests came to an end');await new Promise(r=>setTimeout(r,20));}};
 const go=async path=>{await page.goto(BASE+'#/'+path,{waitUntil:'networkidle0'});};
 const settled=async()=>{await page.waitForFunction(()=>document.querySelector('.inbox-overview')&&!document.querySelector('.overview-summary')?.textContent.includes('Reading selected sources')&&!document.querySelector('.inbox-overview button')?.disabled,{timeout:20000});};
 const refresh=async()=>{await page.click('.inbox-overview button');await settled();};
@@ -89,10 +95,10 @@ try{
  const hidden=()=>page.$$eval('.overview-kind',all=>all.map(e=>getComputedStyle(e.querySelector('ol')).display==='none'));
  const one=async(when,count=3)=>assert.deepEqual(await arrows(),Array(count).fill(1),when);
  await one('first');await refresh();await one('refresh');
- await page.waitForNetworkIdle({idleTime:500});await settled();await page.screenshot({path:OUT+'/desktop-light.png',fullPage:true});
+ await quiet();await settled();await page.screenshot({path:OUT+'/desktop-light.png',fullPage:true});
  await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await settled();await page.screenshot({path:OUT+'/desktop-dark.png',fullPage:true});
  for(const width of [375,320]){
-  await page.setViewport({width,height:844,isMobile:true,hasTouch:true});await page.waitForNetworkIdle({idleTime:500});await settled();
+  await page.setViewport({width,height:844,isMobile:true,hasTouch:true});await quiet();await settled();
   if(await page.evaluate(()=>document.body.classList.contains('side-open')))await page.click('#side-close');
   await page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);
   await one('phone');
@@ -101,14 +107,14 @@ try{
    await page.screenshot({path:OUT+(width===375?'/phone-':'/phone-320-')+theme+'.png',fullPage:true});
   }
  }
- await page.setViewport({width:1280,height:1000,isMobile:false,hasTouch:false});await page.waitForNetworkIdle({idleTime:500});await settled();
+ await page.setViewport({width:1280,height:1000,isMobile:false,hasTouch:false});await quiet();await settled();
  betaMode='offline';await refresh();assert((await page.$eval('.inbox-overview',e=>e.textContent)).includes('Stale'));assert.equal(await page.$$eval('.overview-kind[aria-label="For review"] li',x=>x.length),6);
  // Reuse an existing source copy even before that copy has been loaded in this session.
  await page.evaluate(async()=>{const {LocalSource,idb}=await import('./src/local.js');const {blobSha}=await import('./src/github.js');const repo=JSON.parse(localStorage.getItem('commonplace:repos')).find(r=>r.id==='beta');const notes={'Inbox.md':'---\nowner: Ana Lee\n---\n# Inbox\n','Tasks/Review.md':'---\nid: N-1\nstatus: Testing\nreviewer: Ana Lee\nassignee: Ana Lee\n---\n# Beta review\n'};await new LocalSource().create({...repo,id:'mirror:beta',local:'browser'},{seed:Object.entries(notes).map(([path,text])=>({path,bytes:new TextEncoder().encode(text)}))});const bases={};for(const [path,text]of Object.entries(notes))bases[path]=await blobSha(text);await idb('meta','readwrite',store=>store.put({bases,syncedAt:Date.now()-60000,pending:{}},'bases:mirror:beta'));});
  await page.reload({waitUntil:'networkidle0'});await settled();assert((await page.$eval('.inbox-overview',e=>e.textContent)).includes('Offline copy'));assert.equal(await page.$$eval('.overview-kind[aria-label="For review"] li',x=>x.length),6);console.log('PASS existing offline source copy and cached source settings after reload');
  betaMode='revoked';await refresh();assert.equal(await page.$$eval('.overview-kind[aria-label="For review"] li',x=>x.length),5);assert(!await page.$('.overview-kind a[href*="/beta/"]'));assert.equal(writes.length,0);
  console.log('PASS unavailable results labelled stale; rejected credentials purge prior rows');
- betaMode='ok';delayAlpha=true;await page.click('.inbox-overview button');await page.waitForFunction(()=>document.querySelector('.overview-summary')?.textContent.includes('Reading selected sources'));while(!releaseAlpha)await new Promise(r=>setTimeout(r,10));await changePrefs({enabled:false});releaseAlpha();await page.waitForNetworkIdle({idleTime:500});assert(!await page.$('.inbox-overview'));assert.match(await page.$eval('.inbox-overview-block',e=>e.textContent),/off/);assert.equal(await page.evaluate(()=>localStorage.getItem('commonplace:inboxOverviewSourceSettings')),null);
+ betaMode='ok';delayAlpha=true;await page.click('.inbox-overview button');await page.waitForFunction(()=>document.querySelector('.overview-summary')?.textContent.includes('Reading selected sources'));while(!releaseAlpha)await new Promise(r=>setTimeout(r,10));await changePrefs({enabled:false});releaseAlpha();await quiet();assert(!await page.$('.inbox-overview'));assert.match(await page.$eval('.inbox-overview-block',e=>e.textContent),/off/);assert.equal(await page.evaluate(()=>localStorage.getItem('commonplace:inboxOverviewSourceSettings')),null);
  console.log('PASS switching off during reads invalidates late results and clears the overview');
  requests.length=0;await changePrefs({enabled:true,repo:'local-one',path:'Shared-example.md'});await go('local-two/Inbox.md');requests.length=0;await go('local-one/Shared-example.md');await settled();
  // The selected host cannot aggregate itself; a second note with identical source options cannot run when not selected.

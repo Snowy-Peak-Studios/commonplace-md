@@ -1569,8 +1569,9 @@ function noteWidthHandle(f) {
 /**
  * Shows the current file in the current mode, making the editor the first time it's needed.
  * The editor takes the focus only when asked to, so opening a note doesn't pop up a phone's keyboard.
+ * `draw` draws the preview: redrawNote waits while someone is busy with a task's form.
  */
-function applyMode(focus = false) {
+function applyMode(focus = false, draw = renderPreview) {
   const f = app.file;
   if (!f?.dom) return;
   const editing = f.kind === "text" || (app.mode === "edit" && f.kind !== "base" && canEdit(f));
@@ -1590,7 +1591,7 @@ function applyMode(focus = false) {
     });
   }
   if (f.editor) setEditorText(f.editor, f.text);
-  if (f.kind === "md" && (!editing || isWide())) renderPreview();
+  if (f.kind === "md" && (!editing || isWide())) draw();
   if (f.kind === "csv" && !editing) renderTable();
   if (f.kind === "base") fill(f.dom.preview, h("h1", { class: "inline-title" }, baseName(f.path)), baseView(f.repo, f.path));
   if (editing && focus) f.editor.focus();
@@ -8213,9 +8214,10 @@ function start() {
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else { checkForNewer(); uploadWaiting(); } });
   setInterval(() => { checkForNewer(); if (!document.hidden) readFailedSetups(); uploadWaiting(); }, CHECK_EVERY);
   addEventListener("beforeunload", (e) => { if (app.file?.dirty || taskTurns.size || app.file?.imageUpload || hasCaptureDraft(app.file)) e.preventDefault(); });
-  matchMedia("(min-width: 1180px)").addEventListener("change", () => applyMode());
+  // Drawn at once, a button of the task's form would be gone between the press and its click.
+  matchMedia("(min-width: 1180px)").addEventListener("change", () => applyMode(false, redrawNote));
   // Diagrams are drawn in the scheme's colours, so a scheme change redraws them.
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if ($(".mermaid-diagram")) renderPreview(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if ($(".mermaid-diagram")) redrawNote(); });
   if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
     navigator.serviceWorker.register("sw.js").catch(() => { /* the app works without it */ });
   }

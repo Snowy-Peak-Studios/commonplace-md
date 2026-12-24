@@ -81,6 +81,19 @@ try{
  // A precaution: were the button drawn again while it is being focused, the key would go nowhere. So wait until it stays the same.
  await f.page.waitForFunction(()=>{const now=document.querySelector('.task-pause-action'),last=window.lastButton;if(now&&last?.button===now)return performance.now()-last.since>500;window.lastButton={button:now,since:performance.now()};return false;},{polling:50});
 
+ // The window crossing the width for a side-by-side editor draws the note again: not while its form is in use, or the press would do nothing.
+ const wide=on=>f.page.waitForFunction(on=>matchMedia('(min-width: 1180px)').matches===on,{},on).then(()=>f.page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,100)))));
+ const text=label=>f.page.waitForFunction(label=>document.querySelector('.task-pause-action')?.textContent===label,{timeout:5000},label);
+ await f.page.focus('.task-pause-action');await f.page.setViewport({width:1000,height:900});await wide(false);
+ await f.page.keyboard.press('Enter');await text('Resume');
+ const at=await f.page.$eval('.task-pause-action',b=>{b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2];});
+ await f.page.mouse.move(...at);await f.page.mouse.down();const pressed=await f.page.$('.task-pause-action');
+ await f.page.evaluate(()=>{window.crossed=false;matchMedia('(min-width: 1180px)').addEventListener('change',()=>{window.crossed=true;});});
+ await f.page.setViewport({width:1280,height:900});await wide(true);
+ assert.ok(await f.page.evaluate(()=>window.crossed));assert.ok(await pressed.evaluate(b=>b.isConnected),'a pressed button stays');
+ // The button can have moved from under the mouse with the new width: then it's pressed again.
+ await f.page.mouse.up();await pressed.evaluate(b=>{if(b.isConnected&&b.textContent==='Resume'&&!b.disabled)b.click();});await text('Pause');
+ console.log('PASS a key press right after the window changes its width counts, and a pressed button stays');
  for(const scheme of ['light','dark']){
   await f.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
   for(const [name,width,height]of[['desktop',1280,900],['phone',390,844]]){
