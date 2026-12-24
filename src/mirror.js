@@ -6,7 +6,7 @@
 // A save made while GitHub can't be reached waits in the copy and is uploaded, as its own commit, once it can.
 
 import { GitHubError, blobSha, decodeFile } from "./github.js";
-import { BrowserFiles, FolderFiles, folderOf, folderPermission, keepFolder, forgetFolder, idb } from "./local.js";
+import { BrowserFiles, FolderFiles, folderOf, folderPermission, keepFolder, forgetFolder, idb, idsWithFiles } from "./local.js";
 
 export const mirrorId = (r) => `mirror:${r.id}`;
 const prefixOf = (r) => (r.folder ? `${r.folder.replace(/\/+$/, "")}/` : "");
@@ -165,6 +165,7 @@ export class UnsentError extends Error {
 
 export class Mirror {
   constructor() {
+    this.deleted = new Map(); // repo id -> whether another tab did it: its notes were deleted, and nothing is kept again until the vault is opened anew
     this.repos = new Map(); // repo id -> state, below
     this.diskWait = DISK_WAIT;
     /** Called with a repo when what waits or what changed here moves on (the app redraws its marks). */
@@ -212,6 +213,7 @@ export class Mirror {
 
   /** Where the copy is; null when there's none this time (storage blocked, or a folder waiting for an OK). */
   async files(r) {
+    if (this.deleted.has(r.id)) return null;
     const st = this.state(r);
     if (st.files !== undefined) return st.files;
     let files = null;
@@ -296,7 +298,7 @@ export class Mirror {
     for (const [path, sha] of unread) if (!st.local.has(path)) st.local.set(path, sha);
     st.handled.push(...st.arrived.splice(0));
     const kept = keptShas(st.shaCache, keys);
-    if (hashed || kept.size !== st.shaCache.size) {
+    if (this.live(r, st) && (hashed || kept.size !== st.shaCache.size)) {
       st.shaCache = kept;
       await this.saveShas(r, Object.fromEntries(kept)).catch(() => {});
     }
@@ -1348,6 +1350,45 @@ export class Mirror {
     await new BrowserFiles(mirrorId(r)).clear().catch(() => {});
     await this.forget(r);
     this.reset(r);
+  }
+
+  /** Nothing is kept of this vault from here on, also by a load or a download that is still running. */
+  stop(id, otherTab = false) {
+    this.deleted.set(id, otherTab);
+    this.repos.delete(id);
+  }
+
+  /** The vault is opened again, so it's kept again. What another tab deleted waits for `again`: the vault or a token added anew. */
+  wanted(id, again = false) {
+    if (this.deleted.has(id) && (again || !this.deleted.get(id))) {
+      this.deleted.delete(id);
+      this.repos.delete(id);
+    }
+  }
+
+  /**
+   * Deletes the browser's copy for good, with every record of it: a load still running doesn't bring it back.
+   * `tell` lets the other tabs know, right before; the short wait is for them, as well as it can be (a frozen tab can
+   * still write later, and Settings then lists what it wrote). Throws when the browser refuses, and then the copy is as it was.
+   */
+  async remove(r, agreed = [], tell = () => {}) {
+    await this.mayLeave(r, agreed);
+    const { turns } = this.state(r);
+    this.stop(r.id);
+    tell();
+    await Promise.all([this.inTime(Promise.allSettled([...turns.values()]), null), new Promise((done) => { setTimeout(done, 150); })]);
+    try {
+      await this.browserFiles(r).wipe(["bases", "arriving", "shas"].map((key) => `${key}:${mirrorId(r)}`));
+    } catch (e) {
+      this.wanted(r.id, true);
+      throw e;
+    }
+  }
+
+  /** The repo ids that have a copy in this browser and aren't in `repos`: vaults removed from the list. */
+  async leftovers(repos) {
+    const listed = new Set(repos.map(mirrorId));
+    return (await idsWithFiles(mirrorId({ id: "" }))).filter((id) => !listed.has(id)).map((id) => id.slice(mirrorId({ id: "" }).length));
   }
 
   /** Asks again for the folder (from a tap). Resolves to whether it's allowed. */

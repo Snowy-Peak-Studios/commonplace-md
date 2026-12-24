@@ -172,8 +172,9 @@ try {
   await settings(b);
   await (await (await card(b, "Wiki")).$(".btn.danger")).click();
   await (await button(b, "Save repos")).click();
+  await b.waitForFunction(() => /Repos saved/.test(document.querySelector("#toast").textContent)); // it looks for kept notes first
+  await a.bringToFront(); // a tab behind another draws nothing, so waiting there never ends
   await shows(a, ["Renamed", "Cooking"]);
-  await a.bringToFront();
   await rename(a, "Renamed", "Notes");
   assert.deepEqual(await stored(a), ["Notes", "Cooking"]);
   assert.deepEqual(await a.evaluate(() => JSON.parse(localStorage.getItem("commonplace:discovery")).removed), ["someone/wiki"]);

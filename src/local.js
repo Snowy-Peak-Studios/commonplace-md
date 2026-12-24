@@ -111,6 +111,12 @@ async function filesAndMeta(mode, make) {
   }
 }
 
+/** The ids that start with `prefix` and have files in this browser. */
+export async function idsWithFiles(prefix) {
+  const keys = await idb("files", "readonly", (st) => st.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`)));
+  return [...new Set(keys.map((k) => k.slice(0, k.indexOf(":", prefix.length))))];
+}
+
 /**
  * A vault kept in the browser: one IndexedDB record per file, { bytes, mtime }, and an index of them in `meta`
  * (`index:<id>`: path -> { size, mtime }), changed in the same transaction as each file, so listing the vault reads
@@ -176,6 +182,10 @@ export class BrowserFiles {
   }
   clear() {
     return filesAndMeta("readwrite", (files, meta) => [files.delete(vaultRange(this.id)), meta.delete(this.indexKey)]);
+  }
+  /** Deletes the files and these records of `meta` too: all of them or, when the browser refuses, none. */
+  wipe(records) {
+    return filesAndMeta("readwrite", (files, meta) => [files.delete(vaultRange(this.id)), ...[this.indexKey, ...records].map((k) => meta.delete(k))]);
   }
 }
 

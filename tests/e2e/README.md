@@ -129,6 +129,8 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node calendar.mjs <screenshots-folder>` and `node device-copy.mjs <screenshots-folder>` use fictional vaults with every GitHub request answered in the script. The first checks the calendar block; the second closes the app part of the way through a download and checks what the next start shows, and that dropping or moving a copy asks first while a save waits. No real repository is changed.
 
+`node remove-vault.mjs <screenshots-folder>` checks that removing a vault, or disconnecting, offers to delete its notes from this browser, names a save that isn't on GitHub first, and lists the notes that were kept. Its vaults are fictional too.
+
 ## Ready tasks
 
 `node ready-tasks.mjs <screenshots-folder>` checks the ready-tasks block on a fictional vault: what can start and what waits, tasks that block each other, notes that can't be read, and GitHub out of reach. Every request is answered in the script.

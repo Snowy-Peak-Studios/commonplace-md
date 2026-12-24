@@ -2094,3 +2094,19 @@ test("a note changed by another tool doesn't mark the version it had as not UTF-
   assert.equal(isGarbled(sha), false);
   assert.equal(isGarbled(await blobSha(latin)), true);
 });
+
+test("a vault whose notes were deleted keeps nothing until it's opened again", async () => {
+  const m = new Mirror(), r = { id: "notes", owner: "o", repo: "notes", branch: "main", folder: "" }, copy = memoryFiles();
+  const ready = () => { m.state(r).files = copy; };
+  ready();
+  assert.equal(await m.files(r), copy);
+  m.stop(r.id);
+  assert.equal(await m.files(r), null, "also for a load that is still running");
+  m.wanted(r.id); ready();
+  assert.equal(await m.files(r), copy);
+  m.stop(r.id, true); // another tab deleted it: opening it here isn't enough
+  m.wanted(r.id);
+  assert.equal(await m.files(r), null);
+  m.wanted(r.id, true); ready();
+  assert.equal(await m.files(r), copy);
+});

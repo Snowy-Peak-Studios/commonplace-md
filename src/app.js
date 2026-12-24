@@ -402,10 +402,22 @@ const staleTrees = new Set();
 function takeRepos(list, had = app.repos) {
   const next = list.map((r) => had.find((x) => x.id === r.id && sameRepo(x, r)) ?? r);
   const changed = app.repos.filter((r) => !next.includes(r)).map((r) => r.id);
+  const added = next.filter((r) => mirror.deleted.has(r.id) && !app.repos.some((x) => x.id === r.id)).map((r) => r.id);
   for (const id of changed) staleTrees.add(id);
   forgetTrees(changed);
   app.repos = next;
   pruneTaskFields(next);
+  keepAgain(added);
+}
+
+/** These vaults are kept on this device again after their notes were deleted: added or connected anew, or not deleted after all. */
+function keepAgain(ids = [...mirror.deleted.keys()]) {
+  for (const id of ids) {
+    mirror.wanted(id, true);
+    staleTrees.add(id);
+  }
+  forgetTrees(ids); // a list read without the copy doesn't know what the copy has
+  if (readingVault() && ids.includes(app.repo.id)) loadTree(app.repo, true).catch(() => {});
 }
 
 /** Reads what other tabs did to the list of vaults meanwhile. */
@@ -473,6 +485,7 @@ const SEARCHABLE_TEXT = /\.(md|markdown|txt|csv|tsv|base|json|ya?ml|canvas)$/i;
 
 async function loadTree(repo, force = false, { readOnly = false, current = () => true } = {}) {
   if (!readOnly && !force && app.trees.has(repo.id)) return app.trees.get(repo.id);
+  if (!readOnly) mirror.wanted(repo.id);
   // The branch's latest commit first, so the tree is that commit's and newer ones can be told apart later.
   let head = null;
   try { head = await gh.headSha(repo); } catch { /* the tree still loads by the branch's name */ }
@@ -3891,6 +3904,8 @@ window.addEventListener("storage", (event) => {
       toast(`${open.label} was removed in another tab. ${app.file.dirty || hasCaptureDraft(app.file) ? "Copy the text you haven't saved before you leave this note." : app.repos.length ? "Pick another vault to go on." : ""}`, "error", 12000);
     }
   }
+  if (event.key === "commonplace:copyDeleted" && event.newValue) { mirror.stop(JSON.parse(event.newValue), true); app.openFolders.clear(); }
+  if (event.key === "commonplace:copyKept" && event.newValue) keepAgain(JSON.parse(event.newValue));
   if (event.key === "commonplace:fonts") applyFonts();
   if (event.key === "commonplace:noteWidth" || event.key === "commonplace:noteWidthCustom") applyNoteWidth();
   if (event.key === "commonplace:codeColours") applyCodeColours();
@@ -3898,6 +3913,7 @@ window.addEventListener("storage", (event) => {
   if (event.key === "commonplace:user" || event.key === "commonplace:art" || event.key?.startsWith("commonplace:art:")) applyArt();
   if (event.key === "commonplace:alignViews") alignLater();
   if (["commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) { app.token = store.get("token", ""); gh = client(app.token, tokenMap()); }
+  if (event.key === "commonplace:token" && app.token) keepAgain(); // connected again
   if (["commonplace:inboxOverview", "commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) {
     if (!overviewPrefs().enabled) store.remove("inboxOverviewSourceSettings");
     if (app.file) app.file.overview = null;
@@ -4986,7 +5002,7 @@ function baseCache(name, repo) {
 function keepBaseCache(name, repo, keep) {
   const cache = baseCache(name, repo);
   for (const k of Object.keys(cache)) if (!keep(k)) delete cache[k];
-  store.set(`${name}:${repo.id}`, cache);
+  if (!mirror.deleted.has(repo.id)) store.set(`${name}:${repo.id}`, cache);
 }
 
 /** The texts of many notes: up to 100 per GraphQL request, and the REST API for whatever that didn't bring. */
@@ -6362,6 +6378,7 @@ async function connect(token, out) {
     store.set("token", token);
     store.set("user", { login: u.login, avatar: u.avatar_url ? `${u.avatar_url}${u.avatar_url.includes("?") ? "&" : "?"}s=64` : "" });
     forgetTrees();
+    keepAgain();
     if (!readingVault()) app.repo = null;
     renderWho();
     return true;
@@ -6994,7 +7011,7 @@ async function askToLeave(r, title, leave) {
           : `If you go on, ${one ? "that save is" : "those saves are"} deleted and can't be brought back.`),
         body: [
           h("ul", {}, paths.slice(0, SHOWN).map((p) => h("li", {}, shownName(inRepo(r, p)))), n > SHOWN ? h("li", {}, `and ${n - SHOWN} more`) : null),
-          h("p", {}, `To upload ${one ? "it" : "them"} first, press Cancel and open the vault${mirror.info(r).needsAllow ? ", press Allow the folder" : ""}. Settings › This device then lists what waits.`),
+          h("p", {}, `To upload ${one ? "it" : "them"} first, press Cancel and ${app.repos.some((x) => x.id === r.id) ? "open the vault" : "add the vault again"}${mirror.info(r).needsAllow ? ", press Allow the folder" : ""}. Settings › This device then lists what waits.`),
         ],
         buttons: [{ label: "Cancel", value: false }, { label: e.folder ? "Go on without uploading" : `Go on and lose ${one ? "it" : "them"}`, kind: "danger", value: true }],
       });
@@ -7003,6 +7020,69 @@ async function askToLeave(r, title, leave) {
     }
   }
 }
+
+/** Those of these repos whose notes this browser keeps. A copy in a folder isn't one: its files stay on the disk. */
+async function keptHere(repos) {
+  const kept = await Promise.all(repos.map(async (r) => !isLocal(r) && !!(await mirror.size(r))?.files));
+  return repos.filter((r, i) => kept[i]);
+}
+
+/** The vaults removed from the list whose notes are still in this browser. Only their id is known. */
+const leftHere = async () => keptHere((await mirror.leftovers(app.repos).catch(() => [])).map((id) => ({ id, label: id })));
+
+/** Deletes what the app keeps in this browser from these repos' notes, beside the notes: note names, tasks, folded parts. Not the drafts. */
+function forgetValues(repos) {
+  const ids = new Set(repos.map((r) => r.id));
+  for (const key of baseCaches.keys()) if (ids.has(key.split(":")[1])) baseCaches.delete(key);
+  try {
+    for (const k of Object.keys(localStorage)) { // each vault's are under `<name>:<repo id>`, some with more after it
+      const [name, id] = k.startsWith(store.prefix) ? k.slice(store.prefix.length).split(":") : [];
+      if (ids.has(id) && name !== "draft" && name !== "art") localStorage.removeItem(k); // art's id is a GitHub login
+    }
+  } catch { /* storage blocked: nothing is kept there */ }
+  store.set("recent", store.get("recent", []).filter((x) => !ids.has(x.repo)));
+  app.openFolders.clear(); // folder names, of all vaults together
+  store.remove("openFolders");
+}
+
+/** Shows what the app is doing, with nothing else to press, until `work` is done. Its result is `work`'s. */
+async function whileBusy(title, text, work) {
+  let box;
+  modal({ title, text, cls: "busy", buttons: [], onOpen: ({ dlg }) => {
+    box = dlg;
+    dlg.addEventListener("cancel", (e) => e.preventDefault());
+    dlg.addEventListener("keydown", (e) => { if (e.key === "Escape") e.preventDefault(); }); // Chrome closes it on a second Esc all the same
+  } });
+  try { return await work(); } finally { box.close(); }
+}
+
+/**
+ * Deletes the notes of these repos from this browser, and what the app worked out from them. Unsaved drafts stay.
+ * The questions about saves that aren't on GitHub come before the first deletion. Resolves to whether it's done.
+ */
+function deleteCopies(repos) {
+  const title = (r) => `Delete ${r.label}'s notes from this browser?`, lost = new Map();
+  return whileBusy("Deleting the notes…", "This can take a moment.", async () => {
+    for (const r of repos) {
+      if (!(await leaveCopy(r, title(r), async (agreed) => { await mirror.mayLeave(r, agreed); lost.set(r, agreed); }))) return false;
+    }
+    const pass = (key, value) => { store.set(key, value); store.remove(key); }, told = []; // the other tabs see it pass
+    for (const r of repos) {
+      const tell = () => { told.push(r.id); pass("copyDeleted", r.id); };
+      if (!(await leaveCopy(r, title(r), (agreed) => mirror.remove(r, [...lost.get(r), ...agreed], tell)))) {
+        pass("copyKept", told); // these vaults stay in the list, so every tab keeps them again
+        keepAgain(told);
+        return false;
+      }
+      app.trees.delete(r.id);
+    }
+    forgetValues(repos);
+    return true;
+  });
+}
+
+/** Labels in a sentence: "A", "A and B", "A, B and C". */
+const inWords = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 
 /** A repo's full path as the vault shows it: without the repo's own folder. */
 function inRepo(r, path) {
@@ -7475,8 +7555,21 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       : "The main token opens repos without a saved owner token."),
     h("div", { class: "card-actions" },
       h("button", { class: "btn", onclick: checkAccess }, icon("success"), "Check access"),
-      h("button", { class: "btn danger", onclick: async () => {
-        if (!(await confirmDialog("Disconnect this device?", "Its tokens are removed from this browser. Unsaved drafts stay.", "Disconnect", true))) return;
+      h("button", { class: "btn danger", onclick: async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true; // while it looks at what is kept
+        const kept = [...await keptHere(app.repos), ...await leftHere()];
+        button.disabled = false;
+        const answer = await modal({
+          title: "Disconnect this device?",
+          text: "Its tokens are removed from this browser. Unsaved drafts stay." + (kept.length
+            ? ` The notes of ${inWords(kept.map((r) => r.label))} are kept in this browser too. On a computer others use, delete them. What is on GitHub stays there.` : ""),
+          buttons: [{ label: "Cancel", value: false },
+            { label: kept.length ? "Disconnect, keep notes" : "Disconnect", kind: kept.length ? "" : "danger", value: "keep" },
+            ...(kept.length ? [{ label: "Disconnect and delete notes", kind: "danger", value: "delete" }] : [])],
+        });
+        if (!answer || (answer === "delete" && !(await deleteCopies(kept)))) return;
+        if (answer === "delete") forgetValues(app.repos.filter((r) => !isLocal(r)));
         app.token = "";
         store.remove("token");
         store.remove("tokens");
@@ -7599,7 +7692,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
   forms.append(...app.repos.map((r) => repoCard(r)));
   const drawn = structuredClone(app.repos); // as the form shows them: another tab may change the list while it's open
   if (adding || !app.repos.length) forms.append(newCard());
-  const saveRepos = () => {
+  const saveRepos = async () => {
     const ids = new Set();
     const repos = [...forms.querySelectorAll("details.repo-card")].map((card) => {
       const v = (n) => card.querySelector(`[name=${n}]`).value.trim();
@@ -7623,6 +7716,17 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       ids.add(id);
       return { id, ...r, label: r.label || `${r.owner}/${r.repo}` };
     }).filter((r) => r && (isLocal(r) || (r.owner && r.repo)));
+    const gone = drawn.filter((r) => !isLocal(r) && !repos.some((x) => x.id === r.id)), left = await keptHere(gone);
+    if (left.length) {
+      const names = inWords(left.map((r) => r.label)), one = left.length === 1;
+      const answer = await modal({
+        title: `Remove ${names}?`,
+        text: `${one ? "Its notes are" : "Their notes are"} kept in this browser too. Delete them here as well? What is on GitHub stays there, and unsaved drafts stay here.`,
+        buttons: [{ label: "Cancel", value: false }, { label: "Remove, keep notes", value: "keep" }, { label: "Remove and delete notes", kind: "danger", value: "delete" }],
+      });
+      if (!answer || (answer === "delete" && !(await deleteCopies(left)))) return;
+      if (answer === "delete") forgetValues(gone);
+    }
     keepRepos(repos, drawn);
     // A repo removed by hand (in any tab) isn't added back by the look for vaults on GitHub; one added again is.
     const kept = new Set(app.repos.map(repoKey));
@@ -7657,7 +7761,11 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         button.disabled = false;
         if (added) toast("No new vaults found on GitHub.");
       } }, icon("search"), "Look for vaults"),
-      h("button", { class: "btn primary", onclick: saveRepos }, "Save repos")));
+      h("button", { class: "btn primary", onclick: async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try { await saveRepos(); } finally { button.disabled = false; }
+      } }, "Save repos")));
 
   // ---- this device ----
   const draftKeys = () => Object.keys(localStorage).filter((k) => k.startsWith(store.prefix + "draft:"));
@@ -7665,6 +7773,9 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
   try { drafts = draftKeys().reduce((n, k) => n + readDrafts(store.get(k.slice(store.prefix.length))).length, 0); } catch { /* storage blocked */ }
   const copies = h("ul", { class: "checks copies" });
   const copyRepos = app.repos.filter((r) => !isLocal(r));
+  const copiesBox = h("div", { class: "field", hidden: !copyRepos.length }, h("span", {}, "Copies of the vaults"),
+    h("small", { class: "hint" }, "Each vault on GitHub is kept on this device too, so it opens with no connection. GitHub keeps the main copy, so dropping one here loses nothing that is on GitHub; the app asks first when a save still waits to upload."),
+    copies);
   for (const r of copyRepos) {
     const li = h("li", {}, icon("device"), h("span", {}, h("b", {}, r.label), " …"));
     copies.append(li);
@@ -7679,6 +7790,22 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       } }, icon("trash"), "Drop the copy") : null);
     });
   }
+  // Vaults removed from the list whose notes are still here: nothing else shows them.
+  leftHere().then(async (left) => {
+    for (const r of left) {
+      const size = await mirror.size(r);
+      if (!size?.files) continue;
+      copies.append(h("li", {}, icon("device"), h("span", {}, h("b", {}, r.label), ` · removed from the list, still in this browser, ${size.files} ${size.files === 1 ? "file" : "files"}, ${formatSize(size.bytes)}`),
+        h("button", { class: "btn small", type: "button", onclick: async () => {
+          syncRepos();
+          if (app.repos.some((x) => x.id === r.id)) return refreshSettings(); // added again in another tab
+          if (!(await deleteCopies([r]))) return;
+          toast(`${r.label}'s notes are deleted from this browser. Unsaved drafts stay.`, "ok");
+          refreshSettings();
+        } }, icon("trash"), "Delete the notes")));
+      copiesBox.hidden = false;
+    }
+  }).catch(() => {});
   const waitingBox = h("div", { class: "field", hidden: true }, h("span", {}, "Waiting to upload"),
     h("small", { class: "hint" }, "Saved on this device and not on GitHub yet. Saves made with no connection go by themselves when it's back; files changed by other tools go only when you press Upload. Until then they're only here: clearing the browser's data loses the list (a copy in a folder keeps the files)."));
   const waitingList = h("ul", { class: "checks copies" });
@@ -7704,9 +7831,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     h("h2", {}, icon("history"), "This device"),
     overviewSettings(),
     waitingBox,
-    copyRepos.length ? h("div", { class: "field" }, h("span", {}, "Copies of the vaults"),
-      h("small", { class: "hint" }, "Each vault on GitHub is kept on this device too, so it opens with no connection. GitHub keeps the main copy, so dropping one here loses nothing that is on GitHub; the app asks first when a save still waits to upload."),
-      copies) : null,
+    copiesBox,
     h("div", { class: "field" },
       h("span", {}, "App version"),
       h("div", { class: "seg version-pick", role: "group", "aria-label": "App version" },
