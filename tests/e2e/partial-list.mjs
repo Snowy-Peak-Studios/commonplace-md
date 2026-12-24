@@ -68,7 +68,8 @@ try {
     const kept = async () => Object.fromEntries((await page.evaluate(async (place) => {
       const { BrowserFiles, FolderFiles, folderOf } = await import("./src/local.js");
       const files = place === "folder" ? new FolderFiles(await folderOf("mirror:notes")) : new BrowserFiles("mirror:notes");
-      return Promise.all((await files.list()).map(async ({ path }) => [path, [...await files.read(path)]]));
+      const all = (await files.list()).filter(({ path }) => !path.endsWith(".crswap")); // Chrome's own, there only while it writes
+      return Promise.all(all.map(async ({ path }) => [path, [...await files.read(path)]]));
     }, place)).map(([path, bytes]) => [path, Buffer.from(bytes)]));
     const until = async (ok, what) => {
       for (const end = Date.now() + 10000; Date.now() < end; await new Promise((r) => setTimeout(r, 60))) if (await ok()) return;
