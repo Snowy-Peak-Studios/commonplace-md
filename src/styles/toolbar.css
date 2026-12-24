@@ -102,7 +102,7 @@
 .version-tag { flex: none; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--muted); background: var(--bg-soft); }
 .version-tag.dev { color: var(--warn); background: var(--warn-soft); }
 .seg button:hover { color: var(--text); }
-.seg button.on { background: var(--bg-raise); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); }
+.seg button.on { background: var(--bg-chosen); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1); }
 
 .save { min-width: 86px; }
 .save:disabled { background: none; border-color: transparent; color: var(--muted); }

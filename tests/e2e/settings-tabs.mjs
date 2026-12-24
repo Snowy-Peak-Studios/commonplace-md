@@ -100,6 +100,71 @@ try {
   }
   pass("on a phone the tab row scrolls sideways, a tap switches, and the page doesn't");
 
+  // The chosen button of a row stands out from the row: in Settings, in New note, and Read/Edit above a note.
+  await page.evaluate(async () => {
+    const { LocalSource } = await import("./src/local.js");
+    const repo = { id: "chosen-test", label: "Chosen test", local: "browser", owner: "", repo: "", branch: "", folder: "", home: "Home.md", vault: false };
+    await new LocalSource().create(repo, { seed: [{ path: "Home.md", bytes: new TextEncoder().encode("# Home\n\nText.\n") }] });
+    localStorage.setItem("commonplace:repos", JSON.stringify([repo]));
+  });
+  // Each row in view: how many are chosen, and the contrast of the chosen one with its row and with its own text.
+  const rows = (selector) => page.$$eval(selector, (all) => all.filter((x) => x.offsetParent).map((row) => {
+    const light = (color) => {
+      const [r, g, b] = color.match(/[\d.]+/g).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => { const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+    const on = [...row.querySelectorAll("button.on")], look = on[0] && getComputedStyle(on[0]);
+    return {
+      name: row.ariaLabel || row.className, on: on.length,
+      row: look && contrast(look.backgroundColor, getComputedStyle(row).backgroundColor),
+      words: look && contrast(look.color, look.backgroundColor),
+    };
+  }));
+  for (const scheme of ["light", "dark"]) for (const [size, width, height] of [["desktop", 1280, 800], ["phone", 375, 760]]) {
+    const where = `${size}-${scheme}`, phone = size === "phone";
+    const visible = async (selector) => {
+      const all = await rows(selector);
+      assert(all.length, `${where}: ${selector} is there`);
+      for (const x of all) {
+        assert.equal(x.on, 1, `${where}, ${x.name}: one is chosen`);
+        assert(x.row >= (scheme === "dark" ? 2 : 1.1), `${where}, ${x.name}: the chosen one stands out from its row (${x.row.toFixed(2)})`);
+        assert(x.words >= 4.5, `${where}, ${x.name}: its text is readable (${x.words.toFixed(2)})`);
+      }
+    };
+    const choose = async (button) => { if (phone) await button.tap(); else { await button.focus(); await page.keyboard.press("Enter"); } };
+    await page.setViewport({ width, height, isMobile: phone, hasTouch: phone });
+    await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+    await page.goto(BASE + "#/settings?tab=look", { waitUntil: "networkidle0" });
+    await page.reload({ waitUntil: "networkidle0" });
+    await page.waitForSelector("#settings-panel-look .seg button.on");
+    await visible("#settings-panel-look .seg");
+    const other = await page.$("#settings-panel-look .note-width-pick button:not(.on)");
+    const label = await other.evaluate((b) => b.textContent.trim());
+    await choose(other);
+    await page.waitForFunction((label) => document.querySelector("#settings-panel-look .note-width-pick button.on")?.textContent.trim() === label, {}, label);
+    await visible("#settings-panel-look .seg");
+    await page.screenshot({ path: `${OUT}/chosen-settings-${where}.png` });
+
+    await page.goto(BASE + "#/chosen-test/Home.md", { waitUntil: "networkidle0" });
+    await page.waitForSelector("#mode button.on");
+    await visible("#mode");
+    await choose((await page.$$("#mode button"))[1]);
+    await page.waitForFunction(() => document.querySelectorAll("#mode button")[1].classList.contains("on"));
+    await visible("#mode");
+    await page.screenshot({ path: `${OUT}/chosen-mode-${where}.png` });
+    await page.$eval("#new-btn", (b) => b.click()); // in the More menu
+    await page.waitForSelector("dialog.modal[open] .choice");
+    await visible("dialog.modal[open] .choice");
+    await choose((await page.$$("dialog.modal[open] .choice button"))[1]);
+    await page.waitForFunction(() => document.querySelectorAll("dialog.modal[open] .choice button")[1].classList.contains("on"));
+    await visible("dialog.modal[open] .choice");
+    await page.screenshot({ path: `${OUT}/chosen-new-${where}.png` });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector("dialog.modal[open]"));
+  }
+  pass("the chosen button stands out in Settings, Read/Edit and New note, light and dark, desktop and phone");
+
   assert.deepEqual(errors, [], "no page errors");
   assert.deepEqual(remote, [], "no GitHub requests");
   pass("no page errors and no GitHub requests");

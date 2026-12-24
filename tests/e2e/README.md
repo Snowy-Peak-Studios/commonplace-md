@@ -171,6 +171,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node new-note.mjs <screenshots-folder>` uses fictional vaults in the browser and refuses external requests. A new note, task or subtask must open with the cursor under its title, so typing works at once and stays apart from a note template's own text. It must not take the focus when another note opens, when the person types in another box meanwhile, or after **Stay** on a changed note. Making the note of an open "No such file" page must show it. Keyboard and touch, desktop and phone, light and dark. `BASE` defaults to port 8842.
 
+## Settings in tabs
+
+`node settings-tabs.mjs <screenshots-folder>` uses fictional vaults in the browser and allows no GitHub requests. One panel of Settings shows at a time; tabs switch by click, keyboard and tap, an address names a tab, and a change that redraws the page stays on its tab. The chosen button of a row must stand out from the row and be readable: in Settings, Read/Edit above a note, and New note. Keyboard and touch, desktop and phone, light and dark. `BASE` defaults to port 8765.
+
 ## Links to headings
 
 `node heading-links.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. A note's own list of contents (`[Goals](#goals)`) must scroll to each heading and keep the note open: also a heading with punctuation or an emoji, a repeated one, one in a folded section or a task's section, a second press, and with unsaved text. It must stay there, also beside the editor, with either way to line the two up and with a slowed browser. A heading that isn't there says so. A link to another page's heading opens it there. Keyboard and touch, desktop and phone, light and dark. `BASE` defaults to port 8843.

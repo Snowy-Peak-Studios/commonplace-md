@@ -29,6 +29,7 @@
   --bg-soft: #eef2fb;
   --bg-hover: rgba(16, 22, 58, 0.05);
   --bg-raise: #ffffff;
+  --bg-chosen: #ffffff; /* the chosen button of a row (.seg, .choice), on --bg-soft */
   --text: #10163a;
   --text-2: #3a4470;
   --muted: #5e6894;
@@ -84,6 +85,7 @@
     --bg-soft: #20253d;
     --bg-hover: rgba(238, 242, 251, 0.06);
     --bg-raise: #20253d;
+    --bg-chosen: #565f8a;
     --text: #eef2fb;
     --text-2: #b8c2e0;
     --muted: #959cb8;
