@@ -468,14 +468,44 @@ function pick(candidates, fromPath) {
   return [...candidates].sort((a, b) => a.split("/").length - b.split("/").length || a.length - b.length)[0];
 }
 
+/** Control and invisible characters: a name with one looks like another name. */
+export const HIDDEN_CHARS = /[\p{Cc}\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u;
 const FORBIDDEN_TITLE = /[*"\\/<>:|?#^[\]]/;
 
-/** Why a title can't be a note's file name, or null when it can. */
-export function titleProblem(title) {
-  if (!title.trim()) return "The title is empty.";
-  if (FORBIDDEN_TITLE.test(title)) return 'A title can\'t contain * " \\ / < > : | ? # ^ [ ]';
-  if (title.startsWith(".")) return "A title can't start with a dot.";
+/** Why a title can't be a note's file name (or a folder's name), or null when it can. */
+export function titleProblem(title, what = "title") {
+  if (!title.trim()) return `The ${what} is empty.`;
+  if (FORBIDDEN_TITLE.test(title)) return `A ${what} can't contain * " \\ / < > : | ? # ^ [ ]`;
+  if (title.startsWith(".")) return `A ${what} can't start with a dot.`;
   return null;
+}
+
+/** Every folder that has a file in it, at any depth, by name; the top level isn't one. */
+export function foldersOf(paths) {
+  const dirs = new Set();
+  for (const path of paths) for (let at = path.indexOf("/"); at > 0; at = path.indexOf("/", at + 1)) dirs.add(path.slice(0, at));
+  return [...dirs].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+}
+
+/**
+ * Why a new folder can't be called `name` inside `parent` ("" is the top level), or null when it can. A folder or a file
+ * there with the name in other capitals counts too: Windows and macOS would make them one. `shared` is a vault on
+ * GitHub: a `_local_only` folder made there would be sent there, though its notes are meant to stay on one device.
+ */
+export function folderProblem(name, parent, paths, { shared = false } = {}) {
+  const problem = titleProblem(name, "folder name");
+  if (problem) return problem;
+  if (HIDDEN_CHARS.test(name)) return "A folder name can't contain a tab or an invisible character.";
+  if (name.endsWith(".")) return "A folder name can't end with a dot."; // Windows drops it
+  // Windows keeps the device names for itself; a vault in a folder leaves node_modules out of its list.
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name) || /^node_modules$/i.test(name)) return `A folder can't be called ${name}.`;
+  const path = (parent ? parent + "/" : "") + name, same = (s) => s.normalize("NFC").toLowerCase(), lower = same(path);
+  if (shared && localOnlyRoot(path + "/")) return "Not here: a _local_only folder is for notes that stay on one device, and this vault is on GitHub.";
+  const all = [...paths];
+  const there = foldersOf(all).find((d) => same(d) === lower);
+  if (there) return `The folder ${there} already exists.`;
+  const file = all.find((p) => same(p) === lower);
+  return file ? `A file called ${file} already exists.` : null;
 }
 
 /** How a new Markdown note starts when its repo has no note template. */

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  LinkIndex, parseWikilink, findNavBlock, prepareForPreview, findWikilinks, imageAttachment, imageInsertion, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate, titleProblem, splitFrontMatter,
+  LinkIndex, parseWikilink, findNavBlock, prepareForPreview, findWikilinks, imageAttachment, imageInsertion, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate, titleProblem, foldersOf, folderProblem, splitFrontMatter,
   inboxCandidates, isInboxPath, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
   TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
@@ -1854,4 +1854,30 @@ test("a reviewer or rating written another way is found", async () => {
   }
   assert.match(withReviewer(setup, '---\nreviewer: ""\n"requested_by": Ann\n---\n'), /^reviewer: Ann$/m);
   for (const line of ["rating: 3", '"rating": 3', "rating : 3"]) assert.equal(withRating(`---\na: 1\n${line}\nb: 2\n---\nbody`, null), "---\na: 1\nb: 2\n---\nbody");
+});
+
+test("a new folder's name: what it can't be, and what is there already", () => {
+  const paths = ["Home.md", "Ideas/One.md", "Ideas/Old/Deep/Two.md", "LICENSE"];
+  assert.deepEqual(foldersOf(paths), ["Ideas", "Ideas/Old", "Ideas/Old/Deep"]);
+  assert.deepEqual(foldersOf(["10/a.md", "9/a.md"]), ["9", "10"]);
+  assert.equal(folderProblem("Plans", "", paths), null);
+  assert.equal(folderProblem("Old", "", paths), null); // another one, elsewhere
+  assert.equal(folderProblem("Plans", "Ideas/Old", new Map(paths.map((p) => [p, ""])).keys()), null);
+  assert.match(folderProblem("ideas", "", paths), /The folder Ideas already exists/);
+  assert.match(folderProblem("old", "Ideas", paths), /Ideas\/Old already exists/);
+  assert.match(folderProblem("license", "", paths), /A file called LICENSE already exists/);
+  assert.match(folderProblem("a/b", "", paths), /A folder name can't contain/);
+  assert.match(folderProblem(".git", "", paths), /can't start with a dot/);
+  assert.match(folderProblem("Plans.", "", paths), /can't end with a dot/);
+  assert.match(folderProblem(" ", "", paths), /The folder name is empty/);
+  assert.match(titleProblem("a/b"), /^A title can't contain/);
+  for (const name of ["CON", "nul", "aux.txt", "Com1", "node_modules"]) assert.match(folderProblem(name, "", paths), /can't be called/);
+  for (const name of ["Console", "Auxiliary", "com10", "null"]) assert.equal(folderProblem(name, "", paths), null);
+  assert.match(folderProblem("Id\u200beas", "", paths), /invisible character/);
+  assert.match(folderProblem("Cafe\u0301", "", ["Caf\u00e9/a.md"]), /already exists/);
+  // Notes in _local_only stay on one device, so not in a vault on GitHub, at any depth.
+  for (const [name, parent] of [["_local_only", ""], ["_Local_Only", "Ideas"], ["Old", "Ideas/_local_only"]]) {
+    assert.match(folderProblem(name, parent, paths, { shared: true }), /stay on one device/);
+    assert.equal(folderProblem(name, parent, paths), null);
+  }
 });

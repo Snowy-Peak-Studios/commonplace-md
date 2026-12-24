@@ -65,7 +65,7 @@ Notes are shared the GitHub way: whoever can open the repo on GitHub can open it
    }
    ```
 
-- **Read only:** when GitHub says a person can't push to a repo, the app hides Edit, Save and New note there and shows *Read only*.
+- **Read only:** when GitHub says a person can't push to a repo, the app hides Edit, Save, New note and New folder there and shows *Read only*.
 - **Organizations:** the token's **Resource owner** must be the organization, and the organization may need to approve the token before it works (see [Make a token](getting-started.md#3-make-a-token)).
 
 ## Inboxes

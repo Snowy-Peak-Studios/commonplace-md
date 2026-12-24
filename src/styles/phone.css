@@ -33,6 +33,7 @@
   body.side-open #scrim { display: block; position: fixed; inset: 0; z-index: 45; background: var(--scrim); }
   body.side-closed #side { display: flex; }
   #side-resize { display: none; }
+  .side-files .icon-btn { width: 40px; height: 36px; } /* big enough to tap */
   .phone-only { display: inline-flex !important; }
   .bar { padding: 0 6px; padding-top: env(safe-area-inset-top); gap: 4px; }
   .bar .label { display: none; }

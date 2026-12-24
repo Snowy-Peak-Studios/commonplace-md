@@ -42,7 +42,7 @@ import {
   Folder, FileText, Sheet, Image, X, Trash2, TriangleAlert, Info, Lightbulb, CircleCheck, ClipboardList,
   Quote, Lock, ExternalLink, ArrowLeft, Clock, House, LoaderCircle, Bug, CircleHelp, CircleX, Flame,
   ListChecks, NotebookPen, KeyRound, Rows3, Columns3, FilePlus, History, File, Eye, CloudUpload, ArrowUp,
-  Download, FileCode, HardDrive, Link, Star, Tag,
+  Download, FileCode, FolderPlus, HardDrive, Link, Star, Tag,
 } from "lucide";
 export const iconNodes = {
   panel: PanelLeft, inbox: Inbox, read: BookOpen, edit: Pencil, check: Check, more: Ellipsis, plus: Plus,
@@ -51,6 +51,6 @@ export const iconNodes = {
   success: CircleCheck, abstract: ClipboardList, quote: Quote, lock: Lock, external: ExternalLink, back: ArrowLeft,
   recent: Clock, home: House, spinner: LoaderCircle, bug: Bug, question: CircleHelp, failure: CircleX,
   danger: Flame, todo: ListChecks, note: NotebookPen, key: KeyRound, rows: Rows3, columns: Columns3,
-  newNote: FilePlus, history: History, blank: File, eye: Eye, upload: CloudUpload, up: ArrowUp,
+  newNote: FilePlus, newFolder: FolderPlus, history: History, blank: File, eye: Eye, upload: CloudUpload, up: ArrowUp,
   download: Download, code: FileCode, device: HardDrive, link: Link, star: Star, tag: Tag,
 };

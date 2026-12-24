@@ -8,7 +8,7 @@ import { mergeLines, mergeNotes } from "./merge.js";
 import {
   LinkIndex, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
   mediaType, mediaAttachment, MEDIA_ACCEPT, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate,
-  splitFrontMatter, titleProblem, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
+  splitFrontMatter, titleProblem, foldersOf, folderProblem, HIDDEN_CHARS, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
   withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
@@ -922,6 +922,7 @@ function renderHeader() {
   $("#new-btn").hidden = !writable;
   $("#export-note-btn").hidden = f?.kind !== "md";
   $("#side-new").hidden = !writable;
+  $("#side-new-folder").hidden = !writable;
   if (f) {
     const dir = dirName(f.path);
     fill(title, dir ? h("span", { class: "crumbs" }, dir.split("/").join(" / ") + " /") : null,
@@ -1226,7 +1227,7 @@ function showProblem(title, message, error, action = null) {
 
 /** Whether a note can be made at this address: a .md file with a name New note would take, in a folder that's there or could be. */
 function canBeNote(tree, path) {
-  if (!/\.md$/i.test(path) || /[\p{Cc}\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u.test(path)) return false;
+  if (!/\.md$/i.test(path) || HIDDEN_CHARS.test(path)) return false;
   const good = (part) => part === part.trim() && !titleProblem(part), dir = dirName(path);
   return good(shownName(path)) && (!dir || [...tree.files.keys()].some((p) => p.startsWith(dir + "/")) || dir.split("/").every(good));
 }
@@ -6235,7 +6236,6 @@ async function newNote() {
       folders.map((d) => h("option", { value: d, selected: d === dirName(app.file?.path || "") }, d || "Top level")));
     body.push(h("div", { class: "field" }, h("span", {}, "Kind"), choice), h("label", { class: "field" }, h("span", {}, "Folder"), folder));
   }
-  let createBtn;
   const plan = () => {
     const title = name.value.trim();
     if (!title) return {};
@@ -6243,23 +6243,71 @@ async function newNote() {
     if (problem) return { error: problem };
     const path = notesDir ? `${notesDir}/${title}.md` : (folder.value ? folder.value + "/" : "") + title + (kind === "csv" ? ".csv" : ".md");
     if (tree.index.has(path)) return { error: `${path} already exists.` };
-    if (repo.vault && kindOf(path) === "md") {
-      // With vault rules a bare [[Title]] link must lead to one page, so the name must be new.
-      const existing = tree.index.resolve(title);
-      if (existing) return { error: `A page called “${title}” already exists: ${existing}` };
-    }
-    return { path, title, kind: kindOf(path) };
+    const taken = nameTaken(repo, tree, path, title);
+    return taken ? { error: taken } : { path, title, kind: kindOf(path) };
   };
+  const { update, done } = createDialog(repo, tree, { title: "New note", body, plan, hint, names: [name], idle: notesDir ? `New notes go in ${notesDir}/.` : "" });
+  await done;
+}
+
+/** With vault rules a bare [[Title]] link must lead to one page, so a new note's name must be new: why it isn't, or "". */
+function nameTaken(repo, tree, path, title) {
+  const existing = repo.vault && kindOf(path) === "md" && tree.index.resolve(title);
+  return existing ? `A page called “${title}” already exists: ${existing}` : "";
+}
+
+/** A new folder, from the file list. Git keeps no empty folders, so it's saved with its first note, in one commit. */
+async function newFolder() {
+  const repo = app.repo;
+  if (!repo) return;
+  if (!canWrite(repo)) return toast("You can read this repo but not add folders to it.");
+  const tree = await loadTree(repo);
+  const name = h("input", { class: "input", autocomplete: "off", placeholder: "Name" });
+  const inside = h("select", { class: "input", onchange: () => dialog.update() },
+    h("option", { value: "" }, "Top level"), foldersOf(tree.files.keys()).map((d) => h("option", { value: d }, d)));
+  const first = h("input", { class: "input", autocomplete: "off", placeholder: "What's it about?" });
+  const hint = h("small", {});
+  const plan = () => {
+    const folder = name.value.trim(), title = first.value.trim();
+    if (!folder) return {};
+    const problem = folderProblem(folder, inside.value, tree.files.keys(), { shared: !isLocal(repo) }) || (title ? titleProblem(title) : "");
+    if (problem) return { error: problem };
+    if (!title) return {};
+    const path = `${inside.value ? inside.value + "/" : ""}${folder}/${title}.md`;
+    const taken = nameTaken(repo, tree, path, title);
+    return taken ? { error: taken } : { path, title, kind: "md" };
+  };
+  const dialog = createDialog(repo, tree, {
+    title: "New folder", plan, hint, names: [name, first], idle: "A folder is saved with its first note: an empty one can't be kept.",
+    body: [h("label", { class: "field" }, h("span", {}, "Folder name"), name), h("label", { class: "field" }, h("span", {}, "Inside"), inside),
+      h("label", { class: "field" }, h("span", {}, "Its first note"), first, hint)],
+  });
+  await dialog.done;
+}
+
+/**
+ * The dialog that makes a note, and with it any new folder in its path: `plan()` says what the fields make, `{ path, title, kind }`,
+ * or why they can't, `{ error }`. Enter in one of `names` makes it, or goes on to the next empty one. It opens once it's made.
+ */
+function createDialog(repo, tree, { title, body, plan, hint, names, idle }) {
+  let createBtn;
   function update() {
     const p = plan();
-    hint.textContent = p.error || (p.path ? `It will be ${p.path}` : notesDir ? `New notes go in ${notesDir}/.` : "");
+    hint.textContent = p.error || (p.path ? `It will be ${p.path}` : idle);
     hint.classList.toggle("bad", !!p.error);
     if (createBtn) createBtn.disabled = !p.path;
   }
-  name.addEventListener("input", update);
-  name.addEventListener("keydown", (e) => { if (e.key === "Enter" && !createBtn.disabled) { e.preventDefault(); createBtn.click(); } });
-  const created = await modal({
-    title: "New note",
+  for (const name of names) {
+    name.addEventListener("input", update);
+    name.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      if (!createBtn.disabled) createBtn.click();
+      else names.find((x) => !x.value.trim())?.focus();
+    });
+  }
+  const done = modal({
+    title,
     body,
     buttons: [
       { label: "Cancel", value: null },
@@ -6280,11 +6328,13 @@ async function newNote() {
         }
       } },
     ],
-    onOpen: ({ buttons }) => { createBtn = buttons[1]; update(); name.focus(); },
+    onOpen: ({ buttons }) => { createBtn = buttons[1]; update(); names[0].focus(); },
+  }).then((created) => {
+    if (!created) return;
+    openNew(repo, created);
+    toast(`Created ${shownName(created)}`, "ok");
   });
-  if (!created) return;
-  openNew(repo, created);
-  toast(`Created ${shownName(created)}`, "ok");
+  return { update, done };
 }
 
 // ================================================================
@@ -7991,6 +8041,7 @@ function start() {
   });
   addEventListener("afterprint", clearPrintView);
   $("#side-new").addEventListener("click", () => { closeSideOnPhone(); newNote(); });
+  $("#side-new-folder").addEventListener("click", () => { closeSideOnPhone(); newFolder(); });
   $("#side-find").addEventListener("click", () => { closeSideOnPhone(); location.hash = findHref(app.repo?.id); });
   $("#side-backlog").addEventListener("click", () => { closeSideOnPhone(); location.hash = backlogHref(app.repo?.id); });
   $("#reload-btn").addEventListener("click", reloadFromGitHub);

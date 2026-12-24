@@ -98,6 +98,11 @@ body.no-token #side, body.no-token .bar { display: none; }
   padding: 14px 10px 5px;
 }
 #shortcuts:empty + .side-label { padding-top: 6px; }
+/* The Files label has New folder at its right end, over the folders' counts. */
+.side-files { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding-right: 0; }
+.side-files .icon-btn { width: 32px; height: 28px; color: var(--muted); }
+.side-files .icon-btn:hover { color: var(--text); }
+.side-files .icon { width: 16px; height: 16px; }
 body.filtering #shortcuts, body.filtering #shortcuts + .side-label { display: none; }
 details.fine > summary { cursor: pointer; color: var(--text-2); margin-bottom: 10px; }
 

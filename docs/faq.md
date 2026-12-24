@@ -36,6 +36,10 @@ A new local vault can start from the example vault or a starter vault ([Example 
 
 Press **New note** at the top of the file list, or in the **More** menu. With a *New notes folder* in Settings it asks only for a title ([Settings reference](settings.md)).
 
+### How do I make a folder?
+
+Press **New folder**, beside **Files** in the file list. It asks for the folder's name, where it goes and its first note, since an empty folder can't be kept on GitHub.
+
 ### How do I edit and save?
 
 Switch to **Edit**, change the note, then press **Save** (on a phone, the round button with a cloud and an arrow). On GitHub each save is a commit; in a local vault it's saved on the device. A change you haven't saved stays in the browser as a draft until you save or discard it.
