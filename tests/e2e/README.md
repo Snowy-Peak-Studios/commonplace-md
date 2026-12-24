@@ -123,7 +123,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Board lanes and work limits
 
-`node board-lanes.mjs <screenshots-folder>` uses fictional GitHub notes with every request intercepted and saves answered locally. It checks all four lane modes, empty targets, multi-area cards without double-counting WIP totals, atomic status/lane moves, permitted overflow, mobile selectors, stale fields, save conflicts and read-only views. Review desktop/phone light/dark screenshots.
+`node board-lanes.mjs <screenshots-folder>` uses fictional GitHub notes with every request intercepted and saves answered locally. It checks all four lane modes, empty targets, multi-area cards without double-counting WIP totals, atomic status/lane moves, permitted overflow, mobile selectors, stale fields, save conflicts and read-only views. Review desktop/phone light/dark screenshots. Lanes must share one row of column names (kept at the top of the page) and one sideways scroll, with short empty lanes; a redraw keeps the scroll, and a printed copy names each column.
 
 ## Read-only issue foundation
 

@@ -38,7 +38,7 @@
   #print-note .mermaid-diagram svg { min-width: 0 !important; height: auto; }
   /* A player prints as its name only */
   #print-note .player audio, #print-note .player video, #print-note .player-tools > :not(.player-name) { display: none !important; }
-  #print-note h1, #print-note h2, #print-note h3, #print-note summary { break-after: avoid; }
+  #print-note h1, #print-note h2, #print-note h3, #print-note .board-paper-name, #print-note summary { break-after: avoid; }
   #print-note a { color: #222; text-decoration: underline; }
   #print-note .callout, #print-note .embed-page { border-color: #aaa; background: #fafafa; }
   #print-note .mermaid-diagram .node rect, #print-note .mermaid-diagram .node polygon, #print-note .mermaid-diagram .cluster rect { fill: #f5f5f5 !important; stroke: #444 !important; }
@@ -47,6 +47,15 @@
   #print-note .mermaid-diagram marker path { fill: #333 !important; stroke: #333 !important; }
   #print-note .board-columns { display: block; }
   #print-note .board-column { margin-bottom: 10pt; break-inside: avoid; }
+  /* Lanes: the names and limits once, then each lane's columns under each other, with their own names; empty ones are left out. */
+  #print-note .board-head { position: static; break-inside: avoid; }
+  #print-note .board-lanes { container-type: normal; }
+  #print-note .board-lane > h3 { max-width: 100%; }
+  #print-note .board-head > .board-row { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
+  #print-note .board-row, #print-note .board-lane { width: auto; min-width: 0; }
+  #print-note .board-lane > .board-row { display: block; }
+  #print-note .board-lane .board-empty { display: none; }
+  #print-note .board-paper-name { display: flex; }
 }
 
 /* The direct PDF renderer captures this light copy at a fixed paper width, independent of the screen. */
@@ -94,7 +103,7 @@
   .pdf-copy .mermaid-diagram svg { min-width: 0 !important; height: auto; }
   /* A player prints as its name only */
   .pdf-copy .player audio, .pdf-copy .player video, .pdf-copy .player-tools > :not(.player-name) { display: none !important; }
-  .pdf-copy h1, .pdf-copy h2, .pdf-copy h3, .pdf-copy summary { break-after: avoid; }
+  .pdf-copy h1, .pdf-copy h2, .pdf-copy h3, .pdf-copy .board-paper-name, .pdf-copy summary { break-after: avoid; }
   .pdf-copy a { color: #222; text-decoration: underline; }
   .pdf-copy .callout, .pdf-copy .embed-page { border-color: #aaa; background: #fafafa; }
   .pdf-copy .mermaid-diagram .node rect, .pdf-copy .mermaid-diagram .node polygon, .pdf-copy .mermaid-diagram .cluster rect { fill: #f5f5f5 !important; stroke: #444 !important; }
@@ -103,3 +112,12 @@
   .pdf-copy .mermaid-diagram marker path { fill: #333 !important; stroke: #333 !important; }
   .pdf-copy .board-columns { display: block; }
   .pdf-copy .board-column { margin-bottom: 10pt; break-inside: avoid; }
+  /* Lanes: the names and limits once, then each lane's columns under each other, with their own names; empty ones are left out. */
+  .pdf-copy .board-head { position: static; break-inside: avoid; }
+  .pdf-copy .board-lanes { container-type: normal; }
+  .pdf-copy .board-lane > h3 { max-width: 100%; }
+  .pdf-copy .board-head > .board-row { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
+  .pdf-copy .board-row, .pdf-copy .board-lane { width: auto; min-width: 0; }
+  .pdf-copy .board-lane > .board-row { display: block; }
+  .pdf-copy .board-lane .board-empty { display: none; }
+  .pdf-copy .board-paper-name { display: flex; }

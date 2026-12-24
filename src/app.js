@@ -2107,12 +2107,9 @@ function renderPreview() {
     });
   }
   // Boards keep where they were scrolled to.
-  const previousBoards = [...f.dom.preview.querySelectorAll(".board-columns")].map((board) => board.scrollLeft);
-  if (previousBoards.some(Boolean)) {
-    requestAnimationFrame(() => body.querySelectorAll(".board-columns").forEach((board, i) => {
-      board.scrollLeft = previousBoards[i] ?? 0;
-    }));
-  }
+  const boards = () => [...f.dom.preview.querySelectorAll(".task-board")].map((board) => [board.dataset.board, board.querySelector(".board-columns")]);
+  f.boardsAt ??= new Map(); // by the block's place in the note; one still loading or folded away keeps the place it had
+  for (const [at, scroller] of boards()) if (scroller.getClientRects().length) f.boardsAt.set(at, scroller.scrollLeft);
   // A task opens with its title, then its fields, the AI estimate and its Properties, closed until opened.
   // An inbox's Properties (owner, github, what was seen) start closed too, so its tasks come first.
   const title = isTask ? taskTitle(body) : null;
@@ -2123,6 +2120,7 @@ function renderPreview() {
   const pauseInfo = isTask && !form ? drawPart(() => taskPauseControls(f, setup, props ?? {})) : null;
   const properties = frontMatter ? drawPart(() => propertiesBox(frontMatter, env, inForm, f.repo, propsOpen), (e) => drawFailed("note's Properties box", e)) : "";
   fill(f.dom.preview, title, formFailed ?? form, isTask && !form ? drawPart(() => parentTaskLink(f, setup, props)) : null, pauseInfo, aiEstimate, properties, body);
+  for (const [at, scroller] of boards()) if (f.boardsAt.get(at)) scroller.scrollLeft = f.boardsAt.get(at);
   commentFocus?.focus();
   fitWide(f);
   alignLater();
@@ -5251,7 +5249,7 @@ function taskBoard(f, columns, setup, options, index, identity) {
       f.myBoards.set(index, { name, login });
     } else f.myBoards.delete(index);
     redrawNote();
-    f.dom.preview.querySelectorAll(".task-board")[index]?.querySelector(".board-mine input")?.focus({ preventScroll: true });
+    f.dom.preview.querySelector(`.task-board[data-board="${index}"] .board-mine input`)?.focus({ preventScroll: true });
   });
   const key = fieldProp(setup, "status"), notes = taskNotes(f.repo, setup).notes ?? [];
   const resolve = (target, from) => app.trees.get(f.repo.id).index.resolve(target, from);
@@ -5273,14 +5271,20 @@ function taskBoard(f, columns, setup, options, index, identity) {
   };
   const limitFor = status => Object.hasOwn(options.limits ?? {}, status.toLowerCase()) ? options.limits[status.toLowerCase()] : undefined;
   const over = status => limitFor(status) !== undefined && columns.find(c=>c.status===status).cards.length > limitFor(status);
+  // A column's name with its number of cards, and its limit.
+  const nameOf = (status, count, props) => h("div", { ...props, role: "heading", "aria-level": "3" }, status, h("span", { class: "board-muted" }, String(count))); // no h3: it would get an arrow to fold it
+  const heading = (status, count) => {
+    const limit = limitFor(status), total = columns.find(c=>c.status===status).cards.length;
+    return [mode ? nameOf(status, count, { class: "board-name" }) : h("h3", {}, status, h("span", { class: "board-muted" }, String(count))),
+      limit !== undefined ? h("p", { class: over(status) ? "bad board-wip" : "board-muted board-wip", role: over(status) ? "status" : null }, `${total} / ${limit} across all lanes${over(status) ? " · Over limit" : ""}`) : null];
+  };
   const rows = [];
   for (const lane of lanes) {
-    const scroller = h("div", { class: "board-columns", tabindex: "0", "aria-label": mode ? lane.label + " status columns" : "Status columns" });
+    const scroller = h("div", mode ? { class: "board-row" } : { class: "board-columns", tabindex: "0", "aria-label": "Status columns" });
     for (const { status, cards } of lane.columns) {
-      const limit = limitFor(status), total = columns.find(c=>c.status===status).cards.length;
-      const column = h("section", { class: "board-column" + (over(status) ? " board-over-limit" : ""), "aria-label": mode ? lane.label + " · " + status : status, "data-status": status },
-        h("h3", {}, status, h("span", { class: "board-muted" }, String(cards.length))),
-        limit !== undefined ? h("p", { class: over(status) ? "bad board-wip" : "board-muted board-wip", role: over(status) ? "status" : null }, `${total} / ${limit} across all lanes${over(status) ? " · Over limit" : ""}`) : null);
+      // In a lane the names are above all lanes; the column's own is for paper, where nothing stands above it.
+      const column = h("section", { class: "board-column" + (!mode && over(status) ? " board-over-limit" : "") + (cards.length ? "" : " board-empty"), "aria-label": mode ? lane.label + " · " + status : status, "data-status": status },
+        mode ? nameOf(status, cards.length, { class: "board-name board-paper-name" }) : heading(status, cards.length));
       if (writable) {
         column.addEventListener("dragover", event => {
           if (!dragged || dragged.card.status === status && dragged.lane.key === lane.key) return;
@@ -5315,9 +5319,19 @@ function taskBoard(f, columns, setup, options, index, identity) {
       }
       scroller.append(column);
     }
-    rows.push(mode ? h("section", { class: "board-lane", "aria-label": lane.label, "data-lane": lane.key }, h("h3", {}, lane.label), scroller) : scroller);
+    const inLane = lane.columns.reduce((n, c) => n + c.cards.length, 0);
+    rows.push(mode ? h("section", { class: "board-lane", "aria-label": lane.label, "data-lane": lane.key }, h("h3", { "data-count": String(inLane) }, lane.label), scroller) : scroller);
   }
-  return h("section", { class: "task-board", "aria-label": "Task board" },
+  if (mode) {
+    // One row of names for all the lanes. It stays at the top of the page, so it's outside the lanes' own sideways scroll and follows it.
+    const head = h("div", { class: "board-head" }, h("div", { class: "board-row" },
+      columns.map(({ status, cards }) => h("div", { class: "board-head-cell" + (over(status) ? " board-over-limit" : "") }, heading(status, cards.length)))));
+    const scroller = h("div", { class: "board-columns board-lanes", tabindex: "0", role: "group", "aria-label": "Lanes, in status columns" }, rows.splice(0));
+    scroller.addEventListener("scroll", () => { head.scrollLeft = scroller.scrollLeft; }, { passive: true });
+    for (const el of [head, scroller]) el.style.setProperty("--board-n", columns.length);
+    rows.push(head, scroller);
+  }
+  return h("section", { class: "task-board", "aria-label": "Task board", "data-board": index },
     !options.columns.length && h("p", { class: "board-muted" }, "Columns use the statuses from Task fields."),
     options.limits && h("p", { class: "board-muted" }, "Limits count visible tasks once across all lanes. Over-limit moves are allowed."),
     mine && h("label", { class: "board-mine" }, mine, "Assigned to me"), rows);

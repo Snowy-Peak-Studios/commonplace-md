@@ -63,9 +63,32 @@
   .board-card select { min-height: 2.75rem; font-size: 1rem; }
 }
 
-/* Swimlanes keep each row horizontally scrollable, including on phones. */
-.board-lane { margin-block: 1rem; min-width: 0; }
-.board-lane > h3 { font-size: 1rem; margin: 0 0 .5rem; }
-.board-lane .board-column { min-height: 6rem; }
+/* Swimlanes: one row of column names, kept at the top of the page, and under it all the lanes in one sideways scroll.
+   Both hold rows of the same width, so a name stands above its columns. */
+.board-head { position: sticky; top: 0; z-index: 2; overflow: hidden; background: var(--bg); border-bottom: 1px solid var(--line); }
+.preview[data-slide] .board-head { top: calc(-1 * var(--slide, 0px)); } /* beside the editor the note is moved by this much, after sticky has placed it */
+.board-row {
+  display: grid;
+  grid-template-columns: repeat(var(--board-n), minmax(0, 1fr));
+  gap: .75rem;
+  min-width: calc(var(--board-n) * 13rem + (var(--board-n) - 1) * .75rem);
+}
+.board-lanes { display: block; container-type: inline-size; } /* a lane's name is as wide as what is in sight of it */
+.board-lane { min-width: calc(var(--board-n) * 13rem + (var(--board-n) - 1) * .75rem); margin-block: .75rem; }
+.board-head-cell { min-width: 0; padding: .45rem .65rem; border: 1px solid transparent; border-radius: .5rem; }
+.board-name { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .95rem; font-weight: 600; overflow-wrap: anywhere; }
+.board-name > span { flex: none; }
+.note-body .board-head-cell > .board-wip { margin: .15rem 0 0; }
+.note-body .board-lane > h3 { position: sticky; left: 0; width: fit-content; max-width: 100cqi; overflow-wrap: anywhere; font-size: 1rem; margin: 0 0 .35rem; }
+.board-lane > h3::after { content: attr(data-count); margin-left: .5rem; color: var(--text-2); font-size: .8rem; font-weight: 400; } /* not in its text, which its fold is saved by */
+.board-lane .board-column { min-height: 2rem; padding: .2rem .65rem .65rem; }
+.board-lane :is(a, select, button) { scroll-margin-top: 7rem; } /* not under the names when Tab gets there */
+.board-lane .board-empty { padding: 0; border-style: dashed; }
+.board-paper-name { display: none; }
 .board-over-limit { border-color: var(--danger); border-width: 2px; }
+.board-head-cell.board-over-limit { border-width: 1px; box-shadow: inset 0 0 0 1px var(--danger); } /* its name stays in line with the others */
 .board-wip { margin: 0 0 .4rem; font-size: .8rem; }
+@media (max-width: 700px) {
+  .board-row, .board-lane { min-width: 0; width: calc(var(--board-n) * 100% + (var(--board-n) - 1) * .75rem); }
+  .board-lane > .board-row { width: 100%; }
+}

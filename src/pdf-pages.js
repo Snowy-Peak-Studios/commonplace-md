@@ -4,10 +4,10 @@
 const EDGE = 0.5;   // how far a box may touch a page cut (CSS px) before it counts as cut
 const PAD = 2;      // room left above a box moved to the top of a page
 const GAP = "pdf-page-gap", HEAD = "pdf-head-copy", PADDED = "data-pdf-padding", SIZED = "data-pdf-size";
-const ATOMIC = "tr, img, svg, hr, canvas, .mermaid-diagram, .callout, .board-column";
+const ATOMIC = "tr, img, svg, hr, canvas, .mermaid-diagram, .callout, .board-column, .board-head";
 const NO_DESCEND = "svg, img, canvas, video, iframe";
 // A table's header row is kept with the rows under it, as a heading is.
-const HEADINGS = "h1, h2, h3, h4, h5, h6, summary, thead > tr:not(.pdf-page-gap)";
+const HEADINGS = "h1, h2, h3, h4, h5, h6, .board-paper-name, summary, thead > tr:not(.pdf-page-gap)";
 const FLOW = new Set(["block", "list-item", "flow-root", "table-cell", "table-caption", "inline-block"]);
 
 /** Paper height over width inside the margins (mm), A4 portrait by default. */
