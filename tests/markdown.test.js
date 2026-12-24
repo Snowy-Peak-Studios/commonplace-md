@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createMarkdown, renderNote, topTasksOptions, attentionOptions, appBlockOptions, boardOptions } from "../src/markdown.js";
+import { createMarkdown, renderNote, topTasksOptions, attentionOptions, appBlockOptions, boardOptions, drawPixelArt } from "../src/markdown.js";
 import { LinkIndex } from "../src/vault.js";
 
 const md = createMarkdown();
@@ -37,6 +37,43 @@ test("image embeds, .base views and page embeds", () => {
   assert.match(html, /<span class="embed-page" data-path="Task Board.md" data-heading="Goals"><span class="embed-head"><a class="wikilink"/);
   // Inside an embedded page, embeds stay links, so pages can't embed each other forever.
   assert.match(renderNote(md, "![[Task Board]]", { ...env, depth: 1 }).html, /<span class="embed-note"><a class="wikilink"/);
+});
+
+test("|pixel marks a picture as pixel art, with or without a width; other pictures keep their text", () => {
+  const embed = (alias) => render(`![[pic.png${alias}]]`).match(/<span class="embed-img"[^>]*>/)[0];
+  assert.match(embed("|pixel"), /data-width="" data-pixel="1" data-alt="pic.png"/);
+  for (const alias of ["|pixel|128", "|128|pixel", "|PIXEL | 128x64", "|A cabin|pixel|128"]) assert.match(embed(alias), /data-width="128" data-pixel="1" data-alt="pic.png"/, alias);
+  assert.match(embed("|300"), /data-width="300" data-alt/);
+  assert.match(embed("|A cabin|300"), /data-width="" data-alt/);
+  assert.match(embed("|pixels"), /data-width="" data-alt/);
+  assert.match(render("| a |\n| --- |\n| ![[pic.png\\|128\\|pixel]] |"), /data-width="128" data-pixel="1"/);
+  assert.match(render("![cabin|pixel](cabin.png)"), /<img src="cabin.png" alt="cabin" data-pixel="1" data-width="">/);
+  assert.match(render('![A "red" cabin|pixel|64](cabin.png "Title")'), /<img src="cabin.png" alt="A &quot;red&quot; cabin" title="Title" data-pixel="1" data-width="64">/);
+  assert.match(render("![pixel](cabin.png)"), /<img src="cabin.png" alt="pixel">/);
+  assert.match(render("![a|300](cabin.png)"), /<img src="cabin.png" alt="a\|300">/);
+});
+
+test("pixel art is as wide as a whole multiple of its file that fits its place, and smooth when it must be smaller", () => {
+  // A picture `own` wide in a place `room` wide (0: folded away), and what drawPixelArt makes of it.
+  const draw = (own, asked, room, review = false) => {
+    const classes = new Set(), img = {
+      naturalWidth: own, dataset: { width: asked }, style: { width: "" }, closest: () => review,
+      get offsetWidth() { return Math.min(room, parseFloat(this.style.width) || own); },
+      classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
+    };
+    drawPixelArt(img);
+    return [img.style.width, classes.has("pixel-art")];
+  };
+  assert.deepEqual(draw(16, "128", 600), ["128px", true]);
+  assert.deepEqual(draw(16, "130", 600), ["128px", true]);
+  assert.deepEqual(draw(16, "5000", 600), ["592px", true]);
+  assert.deepEqual(draw(16, "", 600), ["16px", true]);
+  assert.deepEqual(draw(16, "128", 0), ["128px", true], "folded away");
+  assert.deepEqual(draw(64, "32", 600), ["32px", false]);
+  assert.deepEqual(draw(1400, "", 600), ["", false]);
+  assert.deepEqual(draw(16, "128", 11), ["128px", false]);
+  assert.deepEqual(draw(0, "100", 600), ["", false], "not a picture with a size");
+  assert.deepEqual(draw(16, "128", 600, true), ["", false], "a review's picture");
 });
 
 test("audio and video embeds become player placeholders, with a name from the alias", () => {

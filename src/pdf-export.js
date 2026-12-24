@@ -1,5 +1,6 @@
 // Locally bundled HTML-to-PDF rendering; no note text or images are uploaded.
 import { preparePrintView, clearPrintView } from "./print.js";
+import { drawPixelArt } from "./markdown.js";
 import { fitPages, unfitPages, splitWrappedInlines, innerRatio, pageHeight, pdfScale, copyWidth } from "./pdf-pages.js";
 
 const MARGIN = 16;
@@ -78,6 +79,19 @@ function markLongWords(root) {
   }
 }
 
+/** The renderer smooths every picture it enlarges, so pixel art in the copy is enlarged here, sharp, to the size it's drawn at. */
+async function enlargePixelArt(root, scale) {
+  await Promise.all([...root.querySelectorAll("img.pixel-art")].map(async (img) => {
+    const box = img.getBoundingClientRect(), canvas = document.createElement("canvas");
+    canvas.width = Math.round(box.width * scale); canvas.height = Math.round(box.height * scale);
+    if (canvas.width < img.naturalWidth || canvas.height < img.naturalHeight) return; // made smaller to fit a page: it stays smooth
+    try {
+      const g = canvas.getContext("2d"); g.imageSmoothingEnabled = false; g.drawImage(img, 0, 0, canvas.width, canvas.height);
+      img.src = canvas.toDataURL(); await img.decode();
+    } catch { /* A picture from another site can't be read back: it stays smooth. */ }
+  }));
+}
+
 export async function exportPdf({ preview, title, isCurrent, drawDiagram }) {
   if (document.getElementById("print-note")) throw Error("Another export is running. Wait for it to finish.");
   let wrapper, overlay, restoreRules;
@@ -93,6 +107,7 @@ export async function exportPdf({ preview, title, isCurrent, drawDiagram }) {
     Object.assign(wrapper.style, { position: "fixed", left: "-100000px", top: "0", width: copyWidth(MARGIN) + "px", pointerEvents: "none" });
     document.body.append(wrapper); wrapper.append(root);
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    root.querySelectorAll("img[data-pixel]").forEach(drawPixelArt); // now that the copy has the paper's width
     // A code chip or highlight that wraps would be painted as one box over both lines' text: one box per line instead.
     splitWrappedInlines(root);
     const width = wrapper.getBoundingClientRect().width, tooLong = () => Error("This note is too long for direct PDF export. Export smaller sections instead.");
@@ -106,6 +121,7 @@ export async function exportPdf({ preview, title, isCurrent, drawDiagram }) {
       if (scale < 1) throw tooLong();
       unfitPages(root); fitPages(wrapper, pageHeight(width, scale, innerRatio(MARGIN)));
     }
+    await enlargePixelArt(root, scale);
     const html2pdf = (await import("../vendor/pdf-export.js")).default;
     if (!isCurrent()) throw Error("The page changed. Export the current page again.");
     const worker = html2pdf().set({ margin: MARGIN, enableLinks: true,

@@ -1,4 +1,6 @@
 // A print-only copy keeps expanded sections and print controls out of the live note.
+import { drawPixelArt, pixelArt } from "./markdown.js";
+
 let active = null;
 
 export function clearPrintView() {
@@ -28,7 +30,7 @@ export function createPrintView(preview, title) {
   const root = preview.cloneNode(true);
   root.id = "print-note";
   root.style.display = "none";
-  root.querySelectorAll("img").forEach(image => { image.loading = "eager"; });
+  root.querySelectorAll("img").forEach(image => { image.loading = "eager"; if (image.dataset.pixel) pixelArt(image); }); // one far down the note may not have loaded yet
   root.querySelectorAll("details").forEach(el => { el.open = true; });
   root.querySelectorAll(".folded").forEach(el => el.classList.remove("folded"));
   root.querySelectorAll(".heading-fold-hidden").forEach(el => el.classList.remove("heading-fold-hidden"));
@@ -80,6 +82,7 @@ export async function preparePrintView({ preview, title, isCurrent, drawDiagram 
       try {
         // A broken image prints as it shows on the page (its alt text), not as a failed export.
         await Promise.race([image.decode().catch(() => {}), new Promise((_, reject) => { timer = setTimeout(() => reject(Error("An image is still loading. Try exporting again.")), 10000); })]);
+        if (image.dataset.pixel) drawPixelArt(image);
       } finally { clearTimeout(timer); }
     }));
     if (!isCurrent()) throw Error("The page changed. Export the current page again.");

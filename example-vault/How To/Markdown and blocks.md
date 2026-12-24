@@ -69,6 +69,12 @@ You'll see:
 
 Use `[[Home#Where things are]]` to open a heading. Add `!` before the link to show that section in your note, as in `![[Home#Where things are]]`. The [Guide](../Guide.md) has live examples of page and image embeds, foldable callouts and the navigation box.
 
+### Pictures
+
+`![[cabin.png]]` shows the picture `cabin.png` of your vault, and `![[cabin.png|300]]` sets its width in pixels.
+
+A small pixel-art picture turns blurry when it's shown bigger. Add `|pixel` to keep it sharp: `![[cabin.png|pixel|128]]` or `![A cabin|pixel|128](cabin.png)`. Its width becomes the nearest whole multiple of its file's width that fits, so its pixels stay even. Where it has to be smaller than its file, it's drawn as other pictures are.
+
 ### Code and properties
 
 Put code between three backticks. A language name such as `js` lets the reader highlight the code.

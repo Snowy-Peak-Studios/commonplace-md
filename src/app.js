@@ -23,7 +23,7 @@ import {
   keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
   backlogTasks, backlogParams, backlogHref, taskIds, taskIdsByPath, taskIdMatch
 } from "./vault.js";
-import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions } from "./markdown.js";
+import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions, pixelArt } from "./markdown.js";
 import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, scrollFor, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
@@ -4916,18 +4916,21 @@ function fillImages(root, repo, fromPath) {
     const img = h("img", { alt: el.dataset.alt, loading: "lazy" });
     if (el.dataset.width) img.style.width = `${el.dataset.width}px`;
     el.append(img);
+    if (el.dataset.pixel) { img.dataset.pixel = "1"; img.dataset.width = el.dataset.width; pixelArt(img); } // on the picture, so that an export's copy has them too
     show(img, el.dataset.path, el);
   }
   // Plain Markdown images with a relative path: ![](Attachments/x.png)
   for (const img of root.querySelectorAll("img[src]")) {
     const src = img.getAttribute("src");
-    if (/^(https?:|data:|blob:)/i.test(src)) continue;
+    if (+img.dataset.width) img.style.width = `${+img.dataset.width}px`;
+    if (/^(https?:|data:|blob:)/i.test(src)) { if (img.dataset.pixel) pixelArt(img); continue; }
     let rel;
     try { rel = decodeURIComponent(src); } catch { rel = src; }
     const path = imageAt(tree, rel, fromPath);
     // ![](Attachments/lesson.mp3): a player, as for ![[lesson.mp3]].
     if (isMediaPath(rel)) { img.replaceWith(mediaPlayer(repo, path, mediaKind(rel), img.alt || rel)); continue; }
     img.removeAttribute("src");
+    if (img.dataset.pixel) pixelArt(img);
     show(img, path, img.parentElement);
   }
 }

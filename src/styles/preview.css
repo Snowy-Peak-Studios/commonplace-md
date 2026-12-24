@@ -371,6 +371,7 @@ details.callout[open] > summary::after { transform: rotate(45deg); }
 /* embeds */
 .embed-img { display: block; margin: 1em 0; }
 .embed-img img { border-radius: 8px; box-shadow: var(--shadow); max-width: 100%; }
+img.pixel-art { image-rendering: pixelated; border-radius: 0; box-shadow: none; } /* `|pixel`: sharp, with its corners */
 /* a task's Review section shows its screenshots small; each opens in full size */
 .preview [data-section="review"] .embed-img { margin: 0.4em 0; }
 .preview [data-section="review"] .review-picture { display: inline-block; max-width: 100%; border-radius: 8px; }

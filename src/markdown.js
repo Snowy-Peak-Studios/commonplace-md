@@ -148,6 +148,43 @@ function sourceLineRule(state) {
   }
 }
 
+/**
+ * What follows a picture's name or description after a `|`: a width (`|300` or `|300x200`), and `pixel` for pixel art,
+ * which is drawn sharp. Beside `pixel` a width can stand on either side of it: `|pixel|128`, `|128|pixel`.
+ */
+export function pictureText(text) {
+  const parts = String(text).split("|").map((part) => part.replace(/\\$/, "").trim()); // `\|` inside a table
+  const size = (part) => /^(\d+)(?:x\d+)?$/.exec(part)?.[1];
+  const options = parts.slice(1), rest = options.filter((part) => !/^pixel$/i.test(part)), pixel = rest.length < options.length;
+  if (!pixel) return { alt: parts[0], width: (options.length === 1 && size(options[0])) || "", pixel };
+  return { alt: [parts[0], ...rest.filter((part) => !size(part))].filter(Boolean).join(" | "), width: rest.map(size).find(Boolean) || "", pixel };
+}
+
+/**
+ * Draws a loaded picture as pixel art: sharp, and as wide as the whole multiple of its file's width nearest to the
+ * width asked for (`data-width`) that fits its place. One that must be smaller than its file stays smooth: leaving
+ * pixels out would spoil it. So does a review's small picture.
+ */
+export function drawPixelArt(img) {
+  const own = img.naturalWidth, asked = +img.dataset.width || own;
+  if (!own || img.closest('[data-section="review"]')) return;
+  let times = asked < own ? 0 : Math.round(asked / own);
+  while (times) {
+    img.style.width = `${own * times}px`;
+    const shown = img.offsetWidth; // less when its place is narrower; 0 while it's folded away, where max-width still holds it in
+    if (!shown || shown >= own * times) break;
+    times = Math.min(times - 1, Math.floor(shown / own));
+  }
+  img.classList.toggle("pixel-art", times > 0);
+  if (!times) img.style.width = img.dataset.width ? `${asked}px` : "";
+}
+
+/** Draws a picture as pixel art as soon as it has loaded. */
+export function pixelArt(img) {
+  if (img.complete && img.naturalWidth) drawPixelArt(img);
+  else img.addEventListener("load", () => drawPixelArt(img), { once: true });
+}
+
 export function createMarkdown() {
   const md = new MarkdownIt({ html: true, linkify: true, breaks: true });
   // `.md` is a web domain (Moldova's), so a note's file name like `art.md#heading` would become a link to
@@ -175,6 +212,14 @@ export function createMarkdown() {
     return self.renderToken(tokens, idx, options);
   };
 
+  // ![cabin|pixel](cabin.png): the word is an option, not a part of the picture's description.
+  md.renderer.rules.image = (tokens, idx, options, env, self) => {
+    const token = tokens[idx], text = self.renderInlineAsText(token.children, options, env), { alt, width, pixel } = pictureText(text);
+    token.attrSet("alt", pixel ? alt : text);
+    if (pixel) { token.attrSet("data-pixel", "1"); token.attrSet("data-width", width); }
+    return self.renderToken(tokens, idx, options);
+  };
+
   const linkHtml = ({ target, heading, alias }, env) => {
     const path = target ? env.resolve(target) : env.fromPath;
     const text = alias || (target ? (heading ? `${target} › ${heading}` : target) : heading || "");
@@ -190,8 +235,8 @@ export function createMarkdown() {
     if (isImagePath(link.target)) {
       const path = env.resolve(link.target);
       if (!path) return `<span class="embed-note missing">Missing image: ${esc(link.target)}</span>`;
-      const width = /^(\d+)(?:x\d+)?$/.exec(link.alias || "")?.[1] || "";
-      return `<span class="embed-img" data-path="${esc(path)}" data-width="${width}" data-alt="${esc(link.target)}"></span>`;
+      const { width, pixel } = pictureText(`|${link.alias || ""}`);
+      return `<span class="embed-img" data-path="${esc(path)}" data-width="${width}"${pixel ? ' data-pixel="1"' : ""} data-alt="${esc(link.target)}"></span>`;
     }
     if (mediaKind(link.target)) {
       // Audio or video: the app puts a small player there (`fillMedia`), with the file fetched like an image.
