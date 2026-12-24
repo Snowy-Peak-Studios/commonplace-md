@@ -652,16 +652,21 @@ export function assetOptions(src) {
   return out;
 }
 
-/** The labels a ```review block's two lists start under (any case, a colon after): what changed, and what to test. */
-const REVIEW_LABELS = { changed: "changed", "what changed": "changed", test: "test", "to test": "test", "what to test": "test" };
+/** The labels a ```review block's lists start under (any case, a colon after). */
+const REVIEW_LABELS = { where: "where", "where to find it": "where", screenshot: "screenshot", screenshots: "screenshot",
+  tried: "tried", "what was tried": "tried", changed: "changed", "what changed": "changed", test: "test", "to test": "test", "what to test": "test" };
 
 /**
- * A task's review summary, from the first ```review block in its text: { changed, test }, each a list of short lines,
- * written for whoever reviews the task. The block says `changed:` and `test:` (or `what changed:`, `to test:`),
- * each followed by `- ` items; a line indented under an item goes on with it, and text after a label is an item too.
+ * A task's review summary, from the first ```review block in its text: { where, screenshot, tried, changed, test },
+ * each a list of short lines, written for whoever reviews the task. The block says `changed:` and `test:` (or
+ * `what changed:`, `to test:`), and may say `where:` (where to find the work), `screenshot:` and `tried:` (what was tried
+ * and didn't work), in any order, each followed by `- ` items; a line indented under an item goes on with it, and text
+ * after a label is an item too.
  * Null when the task has no such block, so an older task says its summary is missing instead of making one up.
  *
  *     ```review
+ *     where: Inbox.md, the For review rows
+ *     screenshot: ![[For review rows.png]]
  *     changed:
  *     - The inbox's For review rows show what changed and what to test.
  *     test:
@@ -673,9 +678,9 @@ export function taskReview(text) {
   return block ? reviewLists(block.body) : null;
 }
 
-/** The two lists of a ```review block's contents (`taskReview`): { changed, test }. */
+/** The lists of a ```review block's contents (`taskReview`): { where, screenshot, tried, changed, test }. */
 export function reviewLists(src) {
-  const out = { changed: [], test: [] };
+  const out = { where: [], screenshot: [], tried: [], changed: [], test: [] };
   let list = null, open = false;
   for (const raw of toLf(src).split("\n")) {
     const label = /^ {0,3}([A-Za-z ]+?)[ \t]*:[ \t]*(.*)$/.exec(raw);
@@ -693,6 +698,24 @@ export function reviewLists(src) {
     else { list.push(raw.trim()); open = true; }
   }
   return out;
+}
+
+const PICTURE_LINK = /!?(?:\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]|\[[^\[\]]*\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))(?:\s[^)]*)?\))/g;
+
+/**
+ * The vault's pictures a `screenshot:` item names, as embeds or links in either form: `![[a.png]]`, `[[a.png]]`,
+ * `![](a.png)` or `[a](a.png)`, each { path, start, end } with its place in the item. Other links, a picture on the web
+ * and words such as *not applicable* are none.
+ */
+export function reviewPictures(item) {
+  return [...item.matchAll(PICTURE_LINK)].map((m) => {
+    let path = (m[1] ?? m[2] ?? m[3]).trim();
+    if (m[1] === undefined) {
+      if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(path)) return null;
+      try { path = decodeURIComponent(path); } catch { /* as it's written */ }
+    }
+    return isImagePath(path) ? { path, start: m.index, end: m.index + m[0].length } : null;
+  }).filter(Boolean);
 }
 
 /**

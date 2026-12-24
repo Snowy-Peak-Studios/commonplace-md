@@ -24,10 +24,12 @@ Start after T-1 and T-3: a task ID written here shows as a link to that task.
 ```
 
 ```review
+where: [[Inbox]] and [[Task Board]] in this vault
+screenshot: ![[commonplace.svg]]
 changed:
 - The example vault has an Inbox, a Task Board and a few tasks to try.
 test:
-- Open the Inbox: this task is under For review, with these two lists.
+- Open the Inbox: this task is under For review, with these lists and the picture in small.
 - Open the Task Board and move a task to another column.
 ```
 

@@ -532,16 +532,25 @@ No block properties or defaults. Place it directly in the note.
 
 ## review
 
-A named **Review** section for whoever reviews a finished task: what the work changed and what to check. The inbox's *For review* rows (in `needs-attention` and `inbox-overview`) show the first three lines of each list, with a link to the task for the rest. A task in review without this block says its summary is missing; nothing is made up from its history.
+A named **Review** section for whoever reviews a finished task: what the work changed and what to check. It can also say where to find the work and show a screenshot. The inbox's *For review* rows (in `needs-attention` and `inbox-overview`) show the first three lines of each list and the pictures in small, with a link to the task for the rest; the overview shows a picture only from a vault that is open already. A task in review without this block says its summary is missing; nothing is made up from its history.
 
 ```review
+where: Settings › Look
+screenshot: ![[Theme setting.png]]
 changed:
 - The settings page saves the theme.
 test:
 - Change the theme, reload: it stays.
 ```
 
-Two lists, each under its label: `changed:` (or `what changed:`) and `test:` (or `to test:`, `what to test:`), with `- ` items. A line indented under an item goes on with it. Items are plain text, not checkboxes. Only the first top-level block counts. Write it when you hand a task to review; update it on each later round.
+Each list stands under its label, in any order, with `- ` items, or one line after the label:
+
+- `where:` (or `where to find it:`): the page, setting or note to open. Optional.
+- `screenshot:`: an embed of or a link to a picture in the vault (`![[a.png]]`), or `not applicable`. Shown small; a click opens it in full size. Optional.
+- `changed:` (or `what changed:`) and `test:` (or `to test:`, `what to test:`).
+- `tried:` (or `what was tried:`): what was tried and didn't work, shown last, on the task only. Optional.
+
+A line indented under an item goes on with it. Items are plain text, not checkboxes. Only the first top-level block counts. Write it when you hand a task to review; update it on each later round.
 
 ## comments
 

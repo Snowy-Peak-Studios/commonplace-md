@@ -297,8 +297,25 @@ test("a task's ```review block renders as its Review section, both lists, empty 
   assert.match(html, /<strong>What changed<\/strong>[\s\S]*<li>The <strong>inbox<\/strong> shows it\.<\/li>/);
   assert.match(html, /<strong>What to test<\/strong>[\s\S]*<li>Open <a class="wikilink"/);
   assert.doesNotMatch(html, /type="checkbox"/, "checks are plain items, not boxes to tick");
+  assert.doesNotMatch(html, /Where to find it|Screenshot|tried/, "parts the block doesn't have aren't mentioned");
   const empty = render("```review\nchanged:\n- Only this\n```");
   assert.match(empty, /What to test<\/strong><\/p>\n<p><em>Not written yet\.<\/em>/);
+});
+
+test("a review's Where to find it and Screenshot come first; a link to a picture shows it, not applicable stays words", () => {
+  const html = render("```review\nchanged:\n- A\ntest:\n- B\ntried:\n- C\nscreenshot: [[shot.png]]\nwhere:\n- One\n- Two\n```");
+  const order = ["Where to find it", "Screenshot", "What changed", "What to test", "What was tried and didn't work"].map((t) => html.replaceAll("&#39;", "'").replaceAll("’", "'").indexOf(`<strong>${t}`));
+  assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), String(order));
+  assert.match(html, /<strong>Screenshot<\/strong><\/p>\n<p><span class="embed-(img|note missing)"/, "a link shows the picture");
+  for (const item of ["![[shot.png]]", "[[shot.png]]", "In dark: [[shot.png]]"])
+    assert.match(render("```review\nscreenshot: " + item + "\n```"), /<p>(In dark: )?<span class="embed-(img|note missing)"[^\[]*<\/p>/, item);
+  assert.match(render("```review\nscreenshot: not applicable\n```"), /<strong>Screenshot<\/strong><\/p>\n<p>not applicable<\/p>/);
+  const two = render("```review\nscreenshot: [the task](https://example.com/p.png) ![[a.png]] [[b.png]]\n```");
+  assert.equal(two.match(/class="embed-(img|note missing)"/g).length, 2, "every picture of a line");
+  assert.doesNotMatch(two, /<img/, "a link to the web stays a link");
+  assert.match(two, /<a href="https:\/\/example\.com\/p\.png"/);
+  assert.match(render("```review\nwhere:\nscreenshot:\nchanged:\ntest:\n```"), /<h2>Review<\/h2>\s*<p><em>Not written yet: what changed and what to test\.<\/em><\/p>/);
+  assert.match(render("```review\nwhere: Open [[Home]]\n```"), /<strong>Where to find it<\/strong><\/p>\n<p>Open <a class="wikilink"/);
 });
 
 test("a ```rating block is an app block the app fills with the note's stars; a note without one has none", () => {

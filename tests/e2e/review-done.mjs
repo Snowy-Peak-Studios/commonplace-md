@@ -152,4 +152,73 @@ try {
     assert.deepEqual(errors, []); assert.deepEqual(offsite, []); await context.close();
     if (change === "status") console.log(`PASS a vault on this device (${kind}): Mark as Done saves only the status, and refuses a task changed since`);
   }
+  // Where to find it and the screenshots: small in the inbox and on the task, and each opens in full size.
+  {
+    const context = await browser.createBrowserContext(), page = await context.newPage(), errors = [];
+    await page.setBypassServiceWorker(true);
+    page.on("pageerror", e => errors.push(e.message));
+    const picture = colour => `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="${colour}"/><circle cx="300" cy="300" r="200" fill="white"/></svg>`;
+    const review = lines => before.replace(/```review[\s\S]*?```/, "```review\n" + lines.join("\n") + "\n```");
+    const files = {
+      "Inbox.md": "# Inbox\n\n```needs-attention\nshow: reviews\nowner: Ann Example\nlogin: ann-example\n```\n",
+      "Tasks/Review.md": review(["changed:", "- Clearer example.", "test:", "- Read the example.", "where: The [[Plain]] task, the Look tab", "screenshot:", "- ![[X-1 page.svg|300]] [the phone](Shots/X-1%20phone.svg)", "- ![[X-1 page.svg]]", "- ![[X-1 phone.svg]]"]),
+      "Tasks/Plain.md": review(["where:", "- The first page", "- [The review](Review.md), and [the site](https://example.com/)", "screenshot: not applicable", "changed:", "- A rule.", "test:", "- Nothing to see."]).replace("X-1", "X-2"),
+      "Tasks/Gone.md": review(["screenshot: ![[Not there.svg]]", "changed:", "- A thing.", "test:", "- Look."]).replace("X-1", "X-3"),
+      "Tasks/Shots/X-1 page.svg": picture("teal"), "Tasks/Shots/X-1 phone.svg": picture("purple"),
+    };
+    await page.goto(BASE, { waitUntil: "networkidle0" });
+    await page.evaluate(async files => {
+      const { LocalSource } = await import("./src/local.js");
+      const repo = { id: "shots", label: "Pictures", local: "browser", owner: "", repo: "", branch: "", folder: "", home: "Inbox.md", inbox: "Inbox.md", inboxes: "", notes: "Tasks", vault: false };
+      await new LocalSource().create(repo, { seed: Object.entries(files).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })) });
+      localStorage.setItem("commonplace:repos", JSON.stringify([repo]));
+      history.replaceState(null, "", "#/shots/Inbox.md");
+    }, files);
+    const row = id => `li.attention-review:has(.suggest-name[href$="${id}.md"])`;
+    const drawn = sel => page.waitForFunction(sel => { const all = [...document.querySelectorAll(sel)]; return all.length && all.every(i => i.complete && i.naturalWidth); }, { timeout: 10000 }, sel);
+    for (const scheme of ["light", "dark"]) for (const [name, width] of [["desktop", 1280], ["phone", 390]]) {
+      await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+      await page.setViewport({ width, height: 900, isMobile: width < 600, hasTouch: width < 600 });
+      const shut = async () => { if (width < 600) { await page.evaluate(() => document.body.classList.remove("side-open")); await page.waitForFunction(() => document.querySelector("#side").getBoundingClientRect().right <= 1); } };
+      const press = async sel => { const link = await page.waitForSelector(sel); await link.evaluate(e => e.scrollIntoView({ block: "center" })); if (width < 600) await link.tap(); else { await page.evaluate(sel => document.querySelector(sel).focus(), sel); await page.keyboard.press("Enter"); } };
+      await page.evaluate(() => { location.hash = "#/shots/Inbox.md"; }); await page.reload({ waitUntil: "networkidle0" }); await shut();
+      await page.waitForSelector(row("Review")); await page.$eval(row("Review"), li => li.scrollIntoView({ block: "center" }));
+      await drawn(row("Review") + " .review-picture img");
+      const seen = await page.$eval(row("Review"), li => ({ text: li.innerText, oneRow: li.querySelector('.review-pictures').clientHeight <= 130, link: li.querySelector('.review-part a')?.getAttribute('href'), pictures: [...li.querySelectorAll(".review-picture")].map(a => [a.getAttribute("aria-label"), Math.round(a.getBoundingClientRect().height)]), wide: li.scrollWidth > li.clientWidth }));
+      assert.match(seen.text, /Where to find it: The Plain task, the Look tab[\s\S]*and 1 more on the task[\s\S]*What changed[\s\S]*What to test/);
+      assert.doesNotMatch(seen.text, /!\[\[|Shots/, "no picture's code among the lists");
+      assert.deepEqual(seen.pictures, [["Screenshot X-1 page.svg: open in full size", width < 600 ? 72 : 96], ["Screenshot X-1 phone.svg: open in full size", width < 600 ? 72 : 96], ["Screenshot X-1 page.svg: open in full size", width < 600 ? 72 : 96]]);
+      assert.deepEqual([seen.wide, seen.oneRow, seen.link], [false, true, "#/shots/Tasks/Plain.md"]);
+      assert.match(await page.$eval(row("Plain"), li => li.innerText), /Where to find it\s+The first page\s+The review, and the site/);
+      assert.deepEqual(await page.$$eval(row("Plain") + " .review-part a", as => as.map(a => [a.getAttribute("href"), a.target])), [["#/shots/Tasks/Review.md", ""], ["https://example.com/", "_blank"]]);
+      assert.equal(await page.$(row("Plain") + " .review-pictures"), null, "no empty place for a picture");
+      assert.equal(await page.$eval(row("Gone") + " .review-pictures", e => e.textContent), "Missing image: Not there.svg");
+      await page.$eval(row("Review"), li => li.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: `${OUT}/where-inbox-${name}-${scheme}.png` });
+      await press(row("Review") + " .review-picture");
+      await page.waitForFunction(() => location.hash === "#/shots/Tasks/Shots/X-1%20page.svg"); await drawn(".image-view");
+      await page.goBack(); await page.waitForSelector(row("Review"));
+
+      await page.evaluate(() => { location.hash = "#/shots/Tasks/Review.md"; }); await shut();
+      const shot = '.preview [data-section="review"] .review-picture';
+      await page.waitForSelector(shot); await page.$eval(shot, e => e.scrollIntoView({ block: "center" })); await drawn(shot + " img");
+      const task = await page.$$eval(shot, as => as.map(a => { const r = a.getBoundingClientRect(); return { small: r.height <= 262 && r.right <= innerWidth && Math.abs(r.width / r.height - 16 / 9) < 0.05, img: a.firstElementChild.tagName }; }));
+      assert.deepEqual(task, Array(4).fill({ small: true, img: "IMG" }));
+      await page.screenshot({ path: `${OUT}/where-task-${name}-${scheme}.png` });
+      await press(shot); await page.waitForFunction(() => location.hash === "#/shots/Tasks/Shots/X-1%20page.svg");
+      await page.evaluate(() => { location.hash = "#/shots/Tasks/Plain.md"; });
+      await page.waitForFunction(() => /Screenshot\s+not applicable/.test(document.querySelector('.preview [data-section="review"]')?.innerText ?? ""));
+      await page.evaluate(() => { location.hash = "#/shots/Tasks/Gone.md"; });
+      await page.waitForFunction(() => /Missing image: Not there\.svg/.test(document.querySelector('.preview [data-section="review"]')?.innerText ?? ""));
+    }
+    // A review kept in this browser by an older version, without the new parts, is read again.
+    await page.evaluate(() => { const key = "commonplace:taskReview:shots", kept = JSON.parse(localStorage.getItem(key)); for (const k of Object.keys(kept)) if (kept[k]) kept[k] = { changed: kept[k].changed, test: kept[k].test }; localStorage.setItem(key, JSON.stringify(kept)); location.hash = "#/shots/Inbox.md"; });
+    await page.reload({ waitUntil: "networkidle0" }); await page.waitForSelector(row("Review") + " .review-pictures");
+    // A picture too far down isn't read yet, and leaves no empty image: an export waits for those.
+    await page.setViewport({ width: 1280, height: 300 }); await page.reload({ waitUntil: "networkidle0" });
+    await page.waitForSelector(row("Review") + " .review-picture");
+    assert.equal(await page.$(".review-picture img"), null, "not read yet");
+    assert.deepEqual(errors, []); await context.close();
+    console.log("PASS where to find it and the screenshots show in the inbox and on the task, small, and open in full size by keyboard and touch; desktop/phone light/dark");
+  }
 } finally { await browser.close(); }

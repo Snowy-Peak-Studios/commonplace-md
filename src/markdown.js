@@ -9,7 +9,7 @@ export { TOP_TASKS_COUNT, TOP_TASKS_SPRINTS, TOP_TASKS_FIELDS, topTasksOptions }
 export { ATTENTION_SHOWS, attentionOptions } from "./blocks/needs-attention.js";
 export { boardOptions } from "./blocks/board.js";
 export { APP_BLOCKS, appBlockOptions } from "./blocks/task-boxes.js";
-import { parseWikilink, isImagePath, mediaKind, prepareForPreview, MENTION, TASK_REF, NOTE_SECTIONS, fenceLanguage, commentHeader, reviewLists } from "./vault.js";
+import { parseWikilink, isImagePath, mediaKind, prepareForPreview, MENTION, TASK_REF, NOTE_SECTIONS, fenceLanguage, commentHeader, reviewLists, reviewPictures } from "./vault.js";
 
 
 /** Callout kinds and the icon each shows. */
@@ -287,11 +287,19 @@ export function renderNote(md, text, env) {
 
 
 /**
- * A task's ```review block as Markdown for its Review section: *What changed* and *What to test*, each a list; an
- * empty one says so rather than leave a gap. The items stay plain list items, never checkboxes.
+ * A task's ```review block as Markdown for its Review section: *Where to find it* and *Screenshot* when the block has
+ * them, then *What changed* and *What to test*, each a list; an empty one of these two says so rather than leave a gap.
+ * What was tried comes last. A link to a picture shows the picture. The items stay plain list items, never checkboxes.
  */
 function reviewMarkdown(src) {
-  const { changed, test } = reviewLists(src);
+  const { where, screenshot, tried, changed, test } = reviewLists(src);
   const list = (items) => items.length ? items.map((t) => `- ${t}`).join("\n") : "*Not written yet.*";
-  return `**What changed**\n\n${list(changed)}\n\n**What to test**\n\n${list(test)}\n`;
+  const some = (title, items, body) => (items.length ? `**${title}**\n\n${body}\n\n` : "");
+  if (![where, screenshot, tried, changed, test].some((items) => items.length)) return "*Not written yet: what changed and what to test.*\n";
+  // Each link to one of the vault's pictures becomes an embed, from the last, so the places before it stay right.
+  const pictures = screenshot.map((t) => reviewPictures(t).reverse()
+    .reduce((text, { start }) => (text[start] === "!" ? text : `${text.slice(0, start)}!${text.slice(start)}`), t)).join("\n\n");
+  return some("Where to find it", where, where.length === 1 ? where[0] : list(where)) + some("Screenshot", screenshot, pictures)
+    + `**What changed**\n\n${list(changed)}\n\n**What to test**\n\n${list(test)}\n\n`
+    + some("What was tried and didn't work", tried, list(tried));
 }

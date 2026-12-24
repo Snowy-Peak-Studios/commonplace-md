@@ -28,7 +28,7 @@ The loop reuses the other skills: `sort-inbox`, `start-task` and `wrap-up-task`.
 5. **Build** it: `start-task`, steps 6 and 7, then the work. Save what you do and find in its `work-history` as you go (`AGENTS.md`, The vault is your memory).
 6. **Check** it: the project's tests and checks (`wrap-up-task`, step 2). All must pass.
 7. **A second opinion.** If your agent can start a helper (a subagent), ask one with fresh eyes to check the change against the task's criteria and the rules, and fix what it finds. Whoever built the task never reviews it: the helper's check is a second opinion, and the review is your person's.
-8. **Hand it to review**: `wrap-up-task`, steps 3 to 5: status Testing, a `review` block (what changed, what to test), your person as the reviewer; commit and push.
+8. **Hand it to review**: `wrap-up-task`, steps 3 to 5: status Testing, the task's one `review` block filled in (where to find it, a screenshot, what changed, what to test), your person as the reviewer; commit and push.
 9. **Log one line** at the end of the task's `work-history`: the date, `<your name> (<agent>), work loop`, and how it ended (in review, a question asked, handed off). If your person keeps a page for agent runs, add the same line there.
 10. **Next pass**: back to 1.
 

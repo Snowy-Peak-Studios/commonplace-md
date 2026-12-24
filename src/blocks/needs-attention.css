@@ -11,6 +11,11 @@
 .attention-list .review-part strong { color: var(--text); font-size: 13px; font-weight: 600; }
 .preview .attention-list .review-part ul { list-style: disc; display: block; margin: 2px 0 0; padding: 0 0 0 20px; }
 .preview .attention-list .review-part li { display: list-item; min-height: 0; padding: 1px 0; border-top: 0; }
+.attention-list .review-pictures { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0; }
+.attention-list .review-picture { display: inline-flex; align-items: center; min-width: 44px; height: 96px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--bg-soft); }
+.attention-list .review-picture:hover { border-color: var(--accent); }
+.attention-list .review-picture img { max-height: 100%; max-width: 220px; border-radius: 0; object-fit: cover; object-position: top left; }
+@media (max-width: 700px) { .attention-list .review-picture { height: 72px; max-width: calc((100% - 16px) / 3); } }
 .attention-list .review-more { align-self: flex-start; font-size: 13px; }
 
 .preview .attention-list li.attention-section { border-top: 0; min-height: 24px; padding-top: 6px; }

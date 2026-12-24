@@ -76,16 +76,20 @@ Reviews come first. A named reviewer takes precedence over an assignee; with no 
 
 Each writable review row has **Mark as Done**. Confirm once to save the project's finished status in one commit; the assignee and other fields stay as saved, and the row leaves the list. Click the task name to open it for a closer look or rework. A changed task or conflicting save is refused; reload before trying again. Read-only vaults have no completion button.
 
-Each review row shows the task's **review** summary: what changed and what to test, the first three lines of each, with a link to the task for the rest. Whoever hands a task to review writes it in a `review` block on the task:
+Each review row shows the task's **review** summary: where to find the work, its screenshot in small (a click opens it in full size), what changed and what to test, the first three lines of each, with a link to the task for the rest. Whoever hands a task to review writes it in a `review` block on the task:
 
 ~~~markdown
 ```review
+where: Settings › Look
+screenshot: ![[Theme setting.png]]
 changed:
 - The settings page saves the theme.
 test:
 - Change the theme, reload: it stays.
 ```
 ~~~
+
+`where:` is one line or a list. `screenshot:` is an embed of or a link to a picture in the vault, or `not applicable` when there is nothing to see. Both can be left out.
 
 A task without one says its summary is missing; nothing is made up from its history.
 

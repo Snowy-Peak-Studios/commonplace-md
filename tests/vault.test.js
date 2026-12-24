@@ -1609,18 +1609,44 @@ test("occupied assets: tasks in progress or claimed occupy their assets; overlap
 test("review summary: a task's ```review block gives what changed and what to test; none is null", async () => {
   const { taskReview } = await import("../src/vault.js");
   assert.equal(taskReview("# Old task\n```work-history\n- Done.\n```\n"), null, "an older task has no summary");
-  assert.deepEqual(taskReview("```review\n```"), { changed: [], test: [] }, "an empty block is empty, not made up");
+  const none = { where: [], screenshot: [], tried: [], changed: [], test: [] };
+  assert.deepEqual(taskReview("```review\n```"), none, "an empty block is empty, not made up");
   const text = [
     "# T", "```review", "Changed:", "- The inbox shows a summary.", "  It wraps long text.", "* A [[Home]] link stays as written.",
     "", "What to test: open the Inbox", "- [ ] Check phone width", "Fixed: a plain line", "```",
     "```review", "changed:", "- Second block", "```",
   ].join("\n");
   assert.deepEqual(taskReview(text), {
+    ...none,
     changed: ["The inbox shows a summary. It wraps long text.", "A [[Home]] link stays as written."],
     test: ["open the Inbox", "Check phone width", "Fixed: a plain line"],
   }, "labels in any case, continuation lines, checkboxes dropped, the first block counts");
-  assert.deepEqual(taskReview("```review\n- Before any label\nto test:\n- One\n```"), { changed: [], test: ["One"] }, "lines before a label are left out");
+  assert.deepEqual(taskReview("```review\n- Before any label\nto test:\n- One\n```"), { ...none, test: ["One"] }, "lines before a label are left out");
   assert.equal(taskReview("````markdown\n```review\nchanged:\n- Example\n```\n````"), null, "an example inside another fence doesn't count");
+});
+
+test("review summary: where to find it, the screenshot and what was tried, before or after the other lists, never among the test items", async () => {
+  const { taskReview } = await import("../src/vault.js");
+  const parts = {
+    where: ["where: Settings, the Look tab", "Settings, the Look tab"], screenshot: ["Screenshot:\n- ![[a.png]]\n- ![[b.png]]", "![[a.png]]", "![[b.png]]"],
+    tried: ["tried:\n- A second button: too crowded.", "A second button: too crowded."], changed: ["changed:\n- One", "One"], test: ["test:\n- Two", "Two"],
+  };
+  const names = Object.keys(parts), want = Object.fromEntries(names.map((n) => [n, parts[n].slice(1)]));
+  for (const order of [names, [...names].reverse(), ["test", "where", "changed", "screenshot", "tried"]])
+    assert.deepEqual(taskReview("```review\n" + order.map((n) => parts[n][0]).join("\n") + "\n```"), want, order.join());
+  assert.deepEqual(taskReview("```review\nwhere:\nscreenshot: not applicable\n```").screenshot, ["not applicable"]);
+});
+
+test("a review's screenshot is a picture in the vault, as an embed or a link; words and the web are not", async () => {
+  const { reviewPictures } = await import("../src/vault.js");
+  for (const [item, want] of [
+    ["![[Shots/C 1.png]]", "Shots/C 1.png"], ["[[C 1.png|the page]]", "C 1.png"], ["The page: ![[a.webp|300]] in dark", "a.webp"],
+    ["![the page](Shots/C%201.png)", "Shots/C 1.png"], ["[the page](<Shots/C 1.png>)", "Shots/C 1.png"], ['![x](a.png "A title")', "a.png"],
+    ["not applicable", null], ["[[Home]]", null], ["![x](https://example.com/a.png)", null], ["![x](//example.com/a.png)", null], ["![x](data:image/png;base64,AA)", null], ["", null],
+    ["![x](a%20(1).png)", "a (1).png"], ["[[Home]]: ![[a.png]]", "a.png"], ["[x](https://example.com/p.png) [[a.png]]", "a.png"],
+  ]) assert.deepEqual(reviewPictures(item).map((p) => p.path), want ? [want] : [], item);
+  const line = "Light ![[a.png]] and dark [b](b.png)";
+  assert.deepEqual(reviewPictures(line).map((p) => line.slice(p.start, p.end)), ["![[a.png]]", "[b](b.png)"]);
 });
 
 test("local-only links: links from outside a _local_only folder into one are found, in every form; within one they're fine", async () => {
@@ -1770,7 +1796,7 @@ test("shared fence scanning keeps full-note positions and examples opaque", asyn
   ]);
   assert.deepEqual(blockContents(source, "assets"), ["real"]);
   assert.deepEqual(blockContents(source, "review"), []);
-  assert.deepEqual(taskReview(source), { changed: ["Saved"], test: [] });
+  assert.deepEqual(taskReview(source).changed, ["Saved"]);
   assert.equal(hasBlock(lines.slice(0, 11).join("\n"), "assets"), false);
   assert.deepEqual(fencedBlocks("```bad`info\n~~~assets\nreal\n~~~").map(b => b.language), ["assets"]);
   assert.deepEqual(blockContents("~~~assets extra\nignored\n~~~", "assets"), []);

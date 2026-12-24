@@ -60,7 +60,7 @@ That one gives a note 0 to 5 stars. Put it in a template and every note made fro
 | --- | --- |
 | Your inbox and ideas | ` ```needs-attention ` (reviews, questions, mentions, assignments), ` ```top-tasks ` (tasks to start, with Claim), ` ```new-tasks ` (ideas for your agent to sort), ` ```inbox-overview ` (a private overview of several inboxes) |
 | A task | ` ```subtasks `, ` ```relations `, ` ```task-history `, ` ```assets ` (the files it will change) |
-| A task's text | ` ```description `, ` ```acceptance-criteria `, ` ```review ` (what changed and what to test), ` ```comments `; work notes go in ` ```task-history ` (` ```work-history ` remains supported for older notes) |
+| A task's text | ` ```description `, ` ```acceptance-criteria `, ` ```review ` (where to find the work, a screenshot, what changed and what to test), ` ```comments `; work notes go in ` ```task-history ` (` ```work-history ` remains supported for older notes) |
 | The whole project | ` ```board ` (task cards by status), ` ```delivery-plan ` (tasks on a timeline of sprints, one row per epic), ` ```ready-tasks ` (what can start now, and what waits), ` ```date-reminders ` (open tasks due today or overdue), ` ```calendar ` (notes and tasks on their dates, by day, week or month), ` ```sprint ` (a sprint's progress), ` ```occupied ` (files tasks in progress plan to change), ` ```ai-work-time ` (AI time by area and type), ` ```local-only-links ` (links from shared notes into a `_local_only` folder, which stays on one device) |
 | Any page | ` ```rating ` (stars), ` ```base ` (a table of notes), ` ```toc ` (this page's headings), ` ```subpages ` (the pages under this one), ` ```mermaid ` (a diagram) |
 

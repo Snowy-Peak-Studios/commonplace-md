@@ -15,7 +15,7 @@ parent: "[[How To]]"
 | --- | --- |
 | What a task is, and when it's done | The task's Description and Acceptance Criteria |
 | What was done, checked and found | The task's Work History |
-| What changed and what to test | The task's Review block, which your inbox shows under *For review* |
+| Where to find the work, what changed and what to test | The task's Review block, which your inbox shows under *For review* |
 | A question, and your answer | The task, with a line in your inbox ([Use your inbox](Use%20your%20inbox.md)) |
 | A decision and why | The task, and the page about that topic |
 | How something works | A page of its own, like these how-to pages |

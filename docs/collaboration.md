@@ -127,7 +127,7 @@ An inbox is a note for things to sort later: new tasks, notes, questions.
 
 ### Close a reviewed task from the inbox
 
-Add `reviews` to a needs-attention block's `show` list and set `review-statuses: Testing` (or your review states). On writable rows, **Mark as Done** asks for confirmation, then saves only the configured finished status in one commit. The task name opens the full task. The app rereads the task and refuses a changed revision, reviewer or review state; conflicts leave the row visible for reload. Read-only rows keep their task link without a completion button.
+Add `reviews` to a needs-attention block's `show` list and set `review-statuses: Testing` (or your review states). Each row shows the task's `review` block: where to find the work (`where:`), its screenshot (`screenshot:`) in small, what changed (`changed:`) and what to test (`test:`); see [review](blocks.md#review). On writable rows, **Mark as Done** asks for confirmation, then saves only the configured finished status in one commit. The task name opens the full task. The app rereads the task and refuses a changed revision, reviewer or review state; conflicts leave the row visible for reload. Read-only rows keep their task link without a completion button.
 
 ## Optional team chat messages
 

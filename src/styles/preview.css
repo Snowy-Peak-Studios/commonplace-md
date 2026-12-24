@@ -371,6 +371,10 @@ details.callout[open] > summary::after { transform: rotate(45deg); }
 /* embeds */
 .embed-img { display: block; margin: 1em 0; }
 .embed-img img { border-radius: 8px; box-shadow: var(--shadow); max-width: 100%; }
+/* a task's Review section shows its screenshots small; each opens in full size */
+.preview [data-section="review"] .embed-img { margin: 0.4em 0; }
+.preview [data-section="review"] .review-picture { display: inline-block; max-width: 100%; border-radius: 8px; }
+.preview [data-section="review"] .review-picture img { display: block; max-height: 260px; width: auto !important; } /* also one with a width of its own, or it would be squashed */
 .embed-note {
   display: flex;
   align-items: center;

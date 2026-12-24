@@ -111,7 +111,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Complete an inbox review
 
-`node review-done.mjs <screenshot directory>` intercepts every GitHub request with fictional fixtures and needs no token. It checks confirmation/cancel, keyboard completion, exact one-save status changes, preserved task fields, custom status properties, stale revisions/reviewers/states, write conflicts and read-only rows. It then opens a folder vault and a browser vault kept on this device, where the button must save too, and still refuse a task that changed. Desktop/phone light/dark screenshots are saved. `BASE` defaults to port 8781.
+`node review-done.mjs <screenshot directory>` intercepts every GitHub request with fictional fixtures and needs no token. It checks confirmation/cancel, keyboard completion, exact one-save status changes, preserved task fields, custom status properties, stale revisions/reviewers/states, write conflicts and read-only rows. It then opens a folder vault and a browser vault kept on this device, where the button must save too, and still refuse a task that changed. Desktop/phone light/dark screenshots are saved. `BASE` defaults to port 8781. A last part checks that where to find the work and its screenshots show small in the inbox and on the task, open in full size by keyboard and touch, and leave no gap when there is no picture.
 
 ## Task field history
 

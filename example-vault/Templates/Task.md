@@ -24,6 +24,13 @@ priority: Medium
 - [ ] ...
 ```
 
+```review
+where:
+screenshot:
+changed:
+test:
+```
+
 ```comments
 ```
 

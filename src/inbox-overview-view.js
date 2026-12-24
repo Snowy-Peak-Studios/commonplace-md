@@ -73,7 +73,7 @@ export function mountOverview(el, optionsText, api) {
           h("span", { class: "chip overview-origin" }, label.name)),
         label.detail ? h("small", { class: "muted overview-row-source" }, label.detail) : null,
         row.status ? h("span", { class: "chip" }, row.status) : null,
-        row.kind === "reviews" && api.reviewSummary ? api.reviewSummary(row.review, api.href(entry.repo, row.path))
+        row.kind === "reviews" && api.reviewSummary ? api.reviewSummary(row.review, entry.repo, row.path)
           : row.detail ? h("span", { class: "attention-text" }, row.detail) : null));
       }
       sections.push(h("section", { class: "overview-kind", "aria-label": LABELS[kind] }, h("h3", {}, LABELS[kind]), rows));

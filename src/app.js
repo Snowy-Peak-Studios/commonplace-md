@@ -18,7 +18,7 @@ import {
   relationFields, taskRelations, blockedTasks, hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY,
   localOnlyLinks, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, addComment, commentReply,
   blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, mentionTaskIds, pickSprint, NOTE_SECTIONS, fenceLanguage,
-  withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview,
+  withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview, reviewPictures,
   sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen,
   keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
   backlogTasks, backlogParams, backlogHref, taskIds, taskIdsByPath, taskIdMatch
@@ -4005,10 +4005,11 @@ async function finishReview(repo, task, identity, statuses, button) {
   }
 }
 
-/** Each task's review summary (`taskReview`), from its whole text: cached by blob sha, like `taskAssets`. */
+/** Each task's review summary (`taskReview`), from its whole text: cached by blob sha, like `taskAssets`. One kept before `where:` was read is read again. */
 async function readTaskReviews(repo, tree, paths) {
   const cache = baseCache("taskReview", repo);
-  const missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
+  const kept = (p) => { const review = cache[tree.files.get(p)]; return review === null || !!review?.where; };
+  const missing = paths.filter((p) => !kept(p));
   if (missing.length) {
     for (const [p, text] of await readNotes(repo, tree, missing)) cache[tree.files.get(p)] = taskReview(text);
     const live = new Set(tree.files.values());
@@ -4021,12 +4022,13 @@ async function readTaskReviews(repo, tree, paths) {
 const REVIEW_SHOWN = 3;
 
 /**
- * A For review row's summary: what changed and what to test, from the task's ```review block (`taskReview`),
- * the first few lines of each, and a link to the task for the rest. A task without the block says its summary is
+ * A For review row's summary: where to find the work, its screenshots (small), what changed and what to test, from the
+ * task's ```review block (`taskReview`), the first few of each, and a link to the task for the rest. A task without the block says its summary is
  * missing (older tasks have none), never a made-up one. Also used by the inbox overview.
  */
-function reviewSummary(review, href) {
-  if (!review || (!review.changed.length && !review.test.length)) {
+function reviewSummary(review, repo, path) {
+  const href = hrefFor(repo, path);
+  if (!review || !["where", "screenshot", "changed", "test"].some((part) => review[part].length)) {
     return h("span", { class: "attention-text review-missing" },
       review ? "Its review summary is empty: " : "No review summary on this task: ", h("a", { href }, "open the task"), " and read its work history.");
   }
@@ -4035,8 +4037,42 @@ function reviewSummary(review, href) {
       ? h("ul", {}, items.slice(0, REVIEW_SHOWN).map((t) => h("li", {}, t)),
         items.length > REVIEW_SHOWN ? h("li", { class: "muted" }, `and ${items.length - REVIEW_SHOWN} more on the task`) : null)
       : h("span", { class: "muted" }, " Not written yet."));
+  const where = review.where.map((t) => reviewWhere(t, repo, path));
   return h("div", { class: "attention-text review-summary" },
+    where.length === 1 ? h("div", { class: "review-part" }, h("strong", {}, "Where to find it: "), where[0]) : where.length ? part("Where to find it", where) : null,
+    reviewShots(review, repo, path),
     part("What changed", review.changed), part("What to test", review.test), h("a", { href, class: "review-more" }, "Full details on the task"));
+}
+
+/** A For review row's screenshots, small, each a link to the picture in full size. Read only once they come near the screen: an inbox can have many. */
+function reviewShots(review, repo, path) {
+  const tree = app.trees.get(repo.id);
+  const all = review.screenshot.flatMap(reviewPictures);
+  if (!tree || !all.length) return null; // another vault's row, in the inbox overview: its task shows them
+  const shots = all.slice(0, REVIEW_SHOWN).map(({ path: target }) => {
+    const image = imageAt(tree, target, path);
+    if (!image || !tree.files.has(image)) return h("span", { class: "muted" }, `Missing image: ${target}`);
+    const link = fullSizeLink(repo, image);
+    // Its <img> comes with the picture: an export waits for every image that has none yet.
+    const near = new IntersectionObserver((seen) => {
+      if (!seen.some((s) => s.isIntersecting)) return;
+      near.disconnect();
+      blobUrl(repo, tree.files.get(image), image).then((url) => link.append(h("img", { alt: "", src: url })),
+        () => { link.textContent = `Couldn't load ${baseName(image)}`; link.removeAttribute("aria-label"); });
+    }, { rootMargin: "300px" });
+    near.observe(link);
+    return link;
+  });
+  return h("div", { class: "review-pictures" }, shots, all.length > REVIEW_SHOWN ? h("span", { class: "muted" }, `and ${all.length - REVIEW_SHOWN} more on the task`) : null);
+}
+
+/** A `where:` line with its links to press; only their names when the vault isn't open, as in the inbox overview. */
+function reviewWhere(text, repo, path) {
+  if (!app.trees.has(repo.id)) return text.replace(/!?\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1");
+  const line = h("span");
+  line.innerHTML = sanitize(md.renderInline(text.replace(/!\[/g, "["), linkEnv(repo, path))); // a link, never a picture or a page
+  decorate(line, repo, path);
+  return line;
 }
 
 const ATTENTION_TITLES = { both: ["Needs your attention", "info"], questions: ["Questions for you", "question"], mentions: ["Mentions of you", "info"], assignments: ["Assigned to you", "check"], reviews: ["For review", "check"] };
@@ -4123,7 +4159,7 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
         canWrite(repo) && usable(repo) ? h("button", { class: "btn small review-done", type: "button",
           onclick: (event) => finishReview(repo, { ...t, sha: expectedSha }, { name: owner, login }, reviewStatuses, event.currentTarget) }, "Mark as Done") : null,
         tasks.find((q) => q.path === t.path)?.question ? h("span", { class: "attention-text" }, tasks.find((q) => q.path === t.path).question) : null,
-        reviewSummary(t.review, hrefFor(repo, t.path)));
+        reviewSummary(t.review, repo, t.path));
     };
     const rows = [
       reviews.length && show.length > 1 ? h("li", { class: "attention-section" }, h("strong", {}, "For review")) : null,
@@ -4814,12 +4850,22 @@ function blobUrl(repo, sha, path = "") {
   return blobUrls.get(key);
 }
 
-/** Images live in a private repo, so each is fetched with the token and shown from a blob. */
+/** The path of a picture named in a note: beside the note first, then as a link finds it. */
+function imageAt(tree, rel, fromPath) {
+  const dir = fromPath.slice(0, fromPath.lastIndexOf("/") + 1);
+  return tree.index.has(dir + rel) ? tree.index.resolve(dir + rel) : tree.index.resolve(rel, fromPath);
+}
+
+/** A small picture as a link to its own page, where it's in full size. */
+const fullSizeLink = (repo, path, img = null) => h("a", { class: "review-picture", href: hrefFor(repo, path), title: "Open in full size", "aria-label": `Screenshot ${baseName(path)}: open in full size` }, img);
+
+/** Images live in a private repo, so each is fetched with the token and shown from a blob. A review's screenshots are small links. */
 function fillImages(root, repo, fromPath) {
   const tree = app.trees.get(repo.id);
   const show = (img, path, holder) => {
     const sha = path && tree.files.get(path);
     if (!sha) { holder.textContent = `Missing image: ${img.alt}`; holder.classList.add("missing"); return; }
+    if (img.closest('[data-section="review"]')) { const link = fullSizeLink(repo, path); img.replaceWith(link); link.append(img); }
     blobUrl(repo, sha, path).then((url) => { img.src = url; }, () => { holder.textContent = `Couldn't load ${img.alt}`; });
   };
   for (const el of root.querySelectorAll(".embed-img")) {
@@ -4834,8 +4880,7 @@ function fillImages(root, repo, fromPath) {
     if (/^(https?:|data:|blob:)/i.test(src)) continue;
     let rel;
     try { rel = decodeURIComponent(src); } catch { rel = src; }
-    const dir = fromPath.slice(0, fromPath.lastIndexOf("/") + 1);
-    const path = tree.index.has(dir + rel) ? tree.index.resolve(dir + rel) : tree.index.resolve(rel, fromPath);
+    const path = imageAt(tree, rel, fromPath);
     // ![](Attachments/lesson.mp3): a player, as for ![[lesson.mp3]].
     if (isMediaPath(rel)) { img.replaceWith(mediaPlayer(repo, path, mediaKind(rel), img.alt || rel)); continue; }
     img.removeAttribute("src");

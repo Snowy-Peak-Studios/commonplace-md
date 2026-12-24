@@ -75,7 +75,7 @@ Your person may switch agents, or start a new session, at any time. What isn't s
 | --- | --- |
 | What a task is and when it's done | The task: `description`, `acceptance-criteria` |
 | What you did, checked and found, step by step | The task's `work-history` |
-| What changed and what to test, for review | The task's `review` block |
+| Where to find the work, a screenshot, what changed and what to test, for review | The task's `review` block (`where:`, `screenshot:`, `changed:`, `test:`) |
 | A question, and its answer | The task, with a line in your person's inbox (see Questions) |
 | A decision and its reason | The task's notes, and the page about that topic |
 | How something works, for good | The page about that topic (a how-to, a guide), not only the task |
@@ -160,7 +160,7 @@ Tasks that belong here can still be committed with their source cleanup in one s
 
 ### Done
 
-- When your person requires review, finish the criteria and checks, record the work/commit and previous agent assignment, write the task's `review` block (what changed and what to test, a few short lines each; [the format](How%20To/Use%20your%20inbox.md#review-completed-work)), then hand the task to its reviewer in Testing (or the configured review state). They have the final close/rework decision. Do not claim a review handoff as approval.
+- When your person requires review, finish the criteria and checks, record the work/commit and previous agent assignment, fill in the task's `review` block, or add it when the task has none; only the first one counts (where to find the work, a screenshot or `not applicable`, what changed and what to test, a few short lines each; [the format](How%20To/Use%20your%20inbox.md#review-completed-work)), then hand the task to its reviewer in Testing (or the configured review state). They have the final close/rework decision. Do not claim a review handoff as approval.
 - Otherwise set `status: Done` only when every criterion is met, or record an explicit decision by your person to close it. Write the work and commit in its notes; keep assignment/history.
 - If part of it is left, narrow the task to what was done (Done) and add a new To Do task for exactly what's left.
 
