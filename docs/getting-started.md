@@ -44,7 +44,7 @@ For a team, an organization or a developer, we recommend the full [setup with Gi
 
 Notes only on this device: not on GitHub, not on your other devices. No account and no token.
 
-1. Open the app. The first page asks where your notes should live: under **On this device**, press **Start on this device** (or later: **Settings › Notes repos › Add a vault on this device**). No account or token is asked for.
+1. Open the app. The first page, with the cabin and the app's name at its top, asks where your notes should live: under **On this device**, press **Start on this device** (or later: **Settings › Notes repos › Add a vault on this device**). No account or token is asked for.
 2. Pick one (Chrome and Edge on a computer; in Brave, first turn on `brave://flags/#file-system-access-api` and restart it, since Brave keeps opening folders off):
    - **Create a new vault**: a name, a location you pick (**Pick a location**), and what it starts with (empty, one of the [example vaults](example-vaults.md#pick-a-starter-vault), or a copy you downloaded). The app makes a new folder with the vault's name inside that location.
    - **Open a folder as a vault**: pick any folder of Markdown notes (**Pick the folder**), like another app's vault or a repo's clone. It opens as it is, with nothing added.

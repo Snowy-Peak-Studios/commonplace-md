@@ -246,3 +246,5 @@ To check your own fork, push it and run with `OWNER=<you>`.
 `node pixel-art.mjs <screenshots-folder>` draws small pictures with and without `|pixel` in a made-up vault. Pixel art must show only its own colours, at a whole multiple of its size that fits the page, in text, tables, folded parts, embedded pages and an exported PDF; other pictures stay smooth. Desktop and phone, light and dark. `BASE` defaults to port 8849.
 
 `node keep-focus.mjs <screenshots-folder>` uses the keyboard in a made-up vault: after a checkbox, a task field (a choice, Enter, Tab), a board's status, Export and Claim, the focus must be on the same control, or on the same task when its button changed, at desktop and phone width. It must not come back after a click beside it. `BASE` defaults to port 8850.
+
+`node welcome-art.mjs <screenshots-folder>` opens the first page with nothing set up: the cabin (`icons/cabin.png`, the README banner at its own 384 x 108 pixels) must be sharp and still at a whole multiple of its size, with the whole name and the first choice's button in view, at six window sizes, light and dark, for an invited person, and offline. `BASE` defaults to port 8851.

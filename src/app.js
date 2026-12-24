@@ -7128,6 +7128,9 @@ function guestSteps(r) {
       "), copy the token, and paste it here. If ", r.owner, " has to approve tokens, it starts working once they do; until then the app says it can't find the notes.")));
 }
 
+/** The first page's heading: the studio's cabin, which has the app's name in it. Without the picture, the name is there as text. */
+const welcomeArt = () => h("h1", { class: "welcome-art" }, h("img", { src: "icons/cabin.png", width: 384, height: 108, alt: APP_NAME }));
+
 function showWelcome(joining = null) {
   closeFile();
   document.body.classList.add("no-token");
@@ -7162,8 +7165,7 @@ function showWelcome(joining = null) {
       h("p", { class: "fine" }, TOKEN_NOTE));
   if (joining) {
     return showMain(h("div", { class: "welcome" },
-      h("img", { class: "logo", src: "icons/icon.svg", alt: "" }),
-      h("h1", {}, APP_NAME),
+      welcomeArt(),
       h("p", { class: "lead" }, "You're invited to the notes in ", h("b", {}, joining.label), ` (${joining.owner}/${joining.repo}). They live on GitHub, and this page reads them from there.`),
       connectCard));
   }
@@ -7177,8 +7179,7 @@ function showWelcome(joining = null) {
     input.focus({ preventScroll: true });
   } }, icon("key"), "Connect GitHub");
   showMain(h("div", { class: "welcome wide" },
-    h("img", { class: "logo", src: "icons/icon.svg", alt: "" }),
-    h("h1", {}, APP_NAME),
+    welcomeArt(),
     h("p", { class: "lead" }, "Your notes in plain Markdown, with links, tasks and a board. Where should they live?"),
     h("div", { class: "welcome-choices" },
       h("section", { class: "card choice" },

@@ -26,6 +26,7 @@ const SHELL = [
   "docs/privacy.md",
   "docs/settings.md",
   "docs/using-commonplace.md",
+  "icons/cabin.png",
   "icons/chimney-smoke-dark.png",
   "icons/chimney-smoke-light.png",
   "icons/icon-192.png",

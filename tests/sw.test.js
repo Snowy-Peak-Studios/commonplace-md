@@ -31,6 +31,14 @@ test("every app file in src/ and every local file index.html names is cached", (
   for (const f of [...src, ...page]) assert.ok(shell.includes(f), `${f} is missing from SHELL in sw.js`);
 });
 
+test("every picture the app's code names is cached", () => {
+  // The fetch handler keeps what it once served, so a missing one shows only on a first visit that goes offline.
+  const named = readdirSync(new URL("src/", root), { recursive: true }).filter((f) => f.endsWith(".js"))
+    .flatMap((f) => [...readFileSync(new URL(`src/${f.replaceAll("\\", "/")}`, root), "utf8").matchAll(/["'`](icons\/[\w./-]+\.\w+)["'`]/g)].map((m) => m[1]));
+  assert.ok(named.includes("icons/cabin.png"));
+  for (const f of named) assert.ok(shell.includes(f), `${f} is missing from SHELL in sw.js`);
+});
+
 test("VERSION is the placeholder the Pages workflow stamps", () => {
   const found = sw.match(/^const VERSION = "([^"]*)";$/gm) || [];
   assert.equal(found.length, 1, "exactly one VERSION line, in the form the workflow's sed matches");
