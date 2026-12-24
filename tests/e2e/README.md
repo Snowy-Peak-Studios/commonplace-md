@@ -211,6 +211,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node partial-list.mjs` uses a made-up GitHub that sends only part of its file list, and refuses external requests. For a copy in the browser and one in a folder it checks that nothing is removed from the device, that a save made with no connection is uploaded though its note isn't in the list, that a file that isn't text is kept byte for byte once it's opened, and that with a whole list a note deleted on GitHub still goes.
 
+## Quick field changes
+
+`node quick-fields.mjs <screenshot directory>` uses a made-up GitHub that holds back a save, and refuses external requests. It changes more fields while the first is being saved, by mouse and by keyboard, and checks that each is saved, one after another. It does the same with a pause, also by touch, text typed meanwhile and Save, leaving the note and coming back, closing the page, a draft restored meanwhile, two relations taken out, and two pickers in Tasks for today. A note changed elsewhere must still be refused, never written over. Phone/desktop light/dark screenshots.
+
 ## Top bar width
 
 `node toolbar-fit.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. It opens a saved and a changed note at 17 widths from 320 to 1280 px, also with the Inbox and Up buttons and the longer Upload label, and fails when a control of the top bar is off the screen, covered or under 24 px wide. At 320 px it opens the More menu and saves by keyboard and by touch. Up to 600 px, Forward, Reload and Help must be in the More menu and not in the bar, and the title must keep at least 50 px; Reload and Help are picked there by keyboard and by touch. Phone/desktop light/dark screenshots.

@@ -1337,6 +1337,8 @@ async function openFile(repo, tree, path, heading, nav) {
   }
   let data;
   try {
+    while (taskTurn(repo, path)) await taskTurn(repo, path).last; // a field changed just before still goes in
+    if (nav !== app.nav) return;
     data = await gh.readText(repo, fullPath(repo, path));
   } catch (e) {
     if (nav === app.nav) showProblem(`Couldn't open ${shownName(path)}`, e.message, e);
@@ -2327,6 +2329,32 @@ async function whileSaving(save) {
   }
 }
 
+const taskTurns = new Map(); // a note's changes under way: the last one's promise and how many there are
+const taskTurn = (repo, path) => taskTurns.get(`${repo.id}:${path}`);
+
+/**
+ * Changes of one task are saved one after another, each on the version the one before it left: two at the same time
+ * would both start from the same version, and the second would be refused. The control waits, greyed out, with its new value.
+ */
+async function inTurn(repo, path, control, change) {
+  const key = `${repo.id}:${path}`;
+  const turn = taskTurns.get(key) ?? { last: null, count: 0 };
+  taskTurns.set(key, turn);
+  const before = turn.last, client = gh;
+  turn.count++;
+  if (before) control.disabled = true;
+  const mine = (async () => {
+    await before;
+    if (before) control.disabled = false;
+    if (gh !== client) return void toast(`Not changed: the account changed before ${shownName(path)} was saved.`, "error");
+    return change();
+  })();
+  turn.last = mine.catch(() => {}); // one that fails doesn't stop the next
+  try { return await mine; } finally {
+    if (!--turn.count) taskTurns.delete(key);
+  }
+}
+
 /** Draws the open note's preview again, where it was scrolled to; when its form is in use, right after that. */
 function redrawNote() {
   clearTimeout(redrawTimer);
@@ -2380,8 +2408,7 @@ function relationsBox(f, setup, of = null) {
   if (!groups.length) return of ? noneFor(f.repo, "Relations", of, "No relations yet.") : add ? h("div", { class: "subtasks none" }, add) : null;
   const remove = (t, button) => {
     const field = setup.fields.find((x) => x.key === t.key);
-    const left = linkList(noteProps(f.text)[field.prop]).filter((n) => n.toLowerCase() !== t.name.toLowerCase());
-    setTaskField(f, field, left, button);
+    setTaskField(f, field, ({ prop }, props) => linkList(props[prop]).filter((n) => n.toLowerCase() !== t.name.toLowerCase()), button);
   };
   const name = (t) => (t.path ? shownName(t.path) : t.name);
   return h("section", { class: "subtasks relations", "aria-label": "Relations" },
@@ -2437,7 +2464,7 @@ async function addRelation(f, setup, fields) {
   if (!ok) return;
   const p = pick();
   if (!p.found) return p.error && toast(p.error, "error");
-  await setTaskField(f, p.field, [...p.now, shownName(p.found.path)], h("button"));
+  await setTaskField(f, p.field, ({ prop }, props) => [...linkList(props[prop]), shownName(p.found.path)], h("button"));
 }
 
 // ---- sprint charts from saved task history ----
@@ -2993,14 +3020,17 @@ function taskPauseControls(f, setup, props) {
 }
 
 /** A fresh revision and one write keep pause fields atomic; typing while a write finishes stays in the editor. */
-const saveTaskPause = (...args) => whileSaving(() => pauseTask(...args));
+const saveTaskPause = (f, setup, control, action) => whileSaving(() => inTurn(f.repo, f.path, control, () => pauseTask(f, setup, control, action)));
 async function pauseTask(f, setup, control, action, targetStatus = null) {
-  if (!canEdit(f) || app.file !== f) return;
+  if (!canEdit(f)) return;
+  const stopped = () => app.file !== f || f.dirty;
+  const sayStopped = () => toast(`Not changed: ${shownName(f.path)} was ${app.file !== f ? "closed" : "edited"} before its pause state was saved.`, "error");
+  if (app.file !== f) return sayStopped();
   if (f.dirty || f.imageUpload || hasCaptureDraft(f)) return toast("Save your edits and ideas before changing the pause state.", "info");
   control.disabled = true;
   try {
     const data = await gh.readText(f.repo, fullPath(f.repo, f.path), { fresh: true, readOnly: true });
-    if (app.file !== f || f.dirty) return;
+    if (stopped()) return sayStopped();
     if (data.sha !== f.sha || toLf(data.text) !== toLf(f.saved)) throw Error("This task changed. Reload it before changing the pause state.");
     const statusKey = fieldProp(setup, "status");
     const entries = pauseEdits(noteProps(data.text), { statusKey, action, done: value => isDoneStatus(value, setup) });
@@ -3008,20 +3038,20 @@ async function pauseTask(f, setup, control, action, targetStatus = null) {
     const next = await withWorkSprint(f.repo, f.path, withProps(data.text, entries));
     const sprintKey = fieldProp(setup, "sprint");
     if (noteProps(next)[sprintKey] !== noteProps(data.text)[sprintKey]) entries.push([sprintKey, noteProps(next)[sprintKey]]);
-    if (app.file !== f || f.dirty) return;
+    if (stopped()) return sayStopped();
     const id = String(noteProps(data.text).id ?? "").trim();
     const result = await gh.writeText(f.repo, fullPath(f.repo, f.path), next, data.sha,
       `${id ? id + ": " : ""}${action === "pause" ? "paused" : "pause ended"} from ${APP_NAME}`);
     wroteCommit(f.repo, result);
     baseCache("baseProps", f.repo)[result.sha] = noteProps(next);
     treeChanged(f.repo, f.path, result.sha);
+    keepWritten(f, result.sha, next, entries);
     if (app.file === f) {
-      f.sha = result.sha; f.saved = next;
-      f.text = f.dirty ? withProps(f.text, entries) : next;
       if (f.editor) setEditorText(f.editor, f.text);
       updateDirty();
       if (!f.dirty) flushDraft();
-      renderPreview();
+      if (taskTurn(f.repo, f.path)?.count > 1) redrawNote(); // once the changes that wait are saved too
+      else renderPreview();
     }
     checkInboxDot(f.repo);
     toast(action === "pause" ? "Task paused." : "Pause ended.", "ok");
@@ -3051,20 +3081,32 @@ function parentList(f, field, setup, paths, lists) {
 /** A field's new value in words: a page's name, or the names in a list; `none` when it's empty. */
 const saidValue = (v, none) => (Array.isArray(v) ? (v.length ? v.map(linkName).join(", ") : none) : v ? linkName(v) : none);
 
+/** What was just written is the saved version now, also of a note left meanwhile: the next change waiting for it starts from there. */
+function keepWritten(f, sha, next, entries) {
+  f.sha = sha;
+  f.saved = next;
+  // Typed into the editor meanwhile: those edits stay, with the new properties in them.
+  f.text = f.dirty ? withProps(f.text, entries) : next;
+}
+
 /**
  * One field changed on the open task. With no unsaved edits it's one commit of that one line, at once;
- * with some, the line changes in the text and Save keeps it with the rest.
+ * with some, the line changes in the text and Save keeps it with the rest. `input` can be a function that
+ * makes the value when its turn comes, from what the change before it left (a list of relations).
  */
-const setTaskField = (...args) => whileSaving(() => saveTaskField(...args));
+const setTaskField = (f, field, input, control) => whileSaving(() => inTurn(f.repo, f.path, control, () => saveTaskField(f, field, input, control)));
 async function saveTaskField(f, field, input, control) {
   // The form can be older than the fields: the value goes where the field is kept now.
   const label = field.label;
   field = taskSetupOf(f.repo)?.fields.find((x) => x.key === field.key);
   if (!field) return toast(`Not changed: tasks have no field “${label}” any more.`, "error");
+  // A note left while its change waited: its unsaved edits are a draft, so the field goes into the saved version.
+  const left = app.file !== f, before = left ? toLf(f.saved) : f.text;
+  if (typeof input === "function") input = input(field, noteProps(before));
   if (field.key === "status") {
-    const setup = taskSetupOf(f.repo), current = noteProps(f.text), status = String(input).trim().toLowerCase();
-    if (isPausedStatus(status) && !isPaused(current, field.prop)) return saveTaskPause(f, setup, control, "pause", input);
-    if (isPaused(current, field.prop) && !isPausedStatus(status)) return saveTaskPause(f, setup, control, "resume", input);
+    const setup = taskSetupOf(f.repo), current = noteProps(before), status = String(input).trim().toLowerCase();
+    if (isPausedStatus(status) && !isPaused(current, field.prop)) return pauseTask(f, setup, control, "pause", input);
+    if (isPaused(current, field.prop) && !isPausedStatus(status)) return pauseTask(f, setup, control, "resume", input);
   }
   // A parent task is picked by its ID or name, and can't be the task itself or one under it.
   if (field.kind === "task" && String(input ?? "").trim()) {
@@ -3083,20 +3125,24 @@ async function saveTaskField(f, field, input, control) {
   }
   const value = fieldValue(field, input);
   if (value == null) return toast(`${field.label}: that isn't a ${field.kind === "date" ? "date" : "number"}.`, "error");
-  const assigned = field.key === "assignee" && value !== shownValue(noteProps(f.text)[field.prop]).trim();
+  const assigned = field.key === "assignee" && value !== shownValue(noteProps(before)[field.prop]).trim();
   const entries = [[field.prop, value], ...(assigned ? assignmentEdits(value) : [])];
   let next;
   try {
-    next = await withWorkSprint(f.repo, f.path, withProps(f.text, entries));
+    next = await withWorkSprint(f.repo, f.path, withProps(before, entries));
     for (const prop of [fieldProp(taskSetupOf(f.repo), "sprint"), fieldProp(taskSetupOf(f.repo), "assignee"), ASSIGNMENT_ID]) {
-      if (noteProps(next)[prop] !== noteProps(f.text)[prop]) entries.push([prop, noteProps(next)[prop]]);
+      if (noteProps(next)[prop] !== noteProps(before)[prop]) entries.push([prop, noteProps(next)[prop]]);
     }
   } catch (e) { return toast(`Not changed: ${e.message}`, "error"); }
-  if (next === toLf(f.text)) return;
-  // Now, unless someone types in another field already: then when they leave it.
+  if (next === toLf(before)) return;
+  // Typed, or left, while the sprint was looked up.
+  if (!left && app.file !== f) next = withProps(f.saved, entries);
+  else if (!left && f.text !== before) next = withProps(f.text, entries);
+  if (app.file !== f && !f.sha) return toast(`Not changed: ${shownName(f.path)} was closed before it was saved.`, "error");
+  // Now, unless another field is being typed in or waits for its turn: then after that.
   const redraw = () => {
     const now = document.activeElement;
-    if (now !== control && now?.matches(".preview .task-form input:not([type=checkbox])")) {
+    if (taskTurn(f.repo, f.path)?.count > 1 || (now !== control && now?.matches(".preview .task-form input:not([type=checkbox])"))) {
       control.disabled = false;
       return redrawNote();
     }
@@ -3104,7 +3150,7 @@ async function saveTaskField(f, field, input, control) {
     renderPreview();
     $("#main").scrollTop = scroll;
   };
-  if (f.dirty || !f.sha) {
+  if (app.file === f && (f.dirty || !f.sha)) {
     f.text = next;
     if (f.editor) setEditorText(f.editor, next);
     updateDirty();
@@ -3113,18 +3159,15 @@ async function saveTaskField(f, field, input, control) {
   }
   control.disabled = true;
   try {
-    const id = String(noteProps(f.text).id ?? "").trim();
+    const id = String(noteProps(next).id ?? "").trim();
     const res = await gh.writeText(f.repo, fullPath(f.repo, f.path), next, f.sha,
       `${id ? id + ": " : ""}${field.key === "assignee" ? field.prop + " updated" : field.prop + " set to " + saidValue(value, "nothing")} from ${APP_NAME}`);
     wroteCommit(f.repo, res);
     baseCache("baseProps", f.repo)[res.sha] = noteProps(next);
     treeChanged(f.repo, f.path, res.sha);
     if (assigned) checkInboxDot(f.repo);
+    keepWritten(f, res.sha, next, entries);
     if (app.file === f) {
-      f.sha = res.sha;
-      f.saved = next;
-      // Typed into the editor meanwhile: those edits stay, with the field's new line in them.
-      f.text = f.dirty ? withProps(f.text, entries) : next;
       if (f.editor) setEditorText(f.editor, f.text);
       updateDirty();
       if (!f.dirty) flushDraft();
@@ -4410,7 +4453,8 @@ const RESUME = Symbol("resume");
  * Updates a task from a top tasks box in one commit. `said` (e.g.
  * "pushed to Sprint 2") is what the commit and the message say instead of "<key> set to <value>".
  */
-async function changeTask(repo, path, key, wanted, picker, { said = "", also = () => [], allow = null, fresh = false } = {}) {
+const changeTask = (repo, path, key, wanted, picker, options) => inTurn(repo, path, picker, () => changeTaskNow(repo, path, key, wanted, picker, options));
+async function changeTaskNow(repo, path, key, wanted, picker, { said = "", also = () => [], allow = null, fresh = false } = {}) {
   picker.disabled = true;
   let saved = false;
   try {
@@ -5801,6 +5845,9 @@ async function uploadAsIs(f) {
 
 async function save() {
   const f = app.file;
+  // A field being saved gives the note a new version: Save goes after it, on that one.
+  while (f && taskTurn(f.repo, f.path)) await taskTurn(f.repo, f.path).last;
+  if (app.file !== f) return;
   if (!(f?.dirty || uploadable(f)) || app.saving || viewOnly(f.kind)) return;
   if (f.imageUpload) return toast("Wait for the upload to finish.", "info");
   const held = isLocal(f.repo) ? "" : mirror.heldFor(f.repo, fullPath(f.repo, f.path));
@@ -6092,7 +6139,8 @@ function showDrafts(f) {
 
 /** Puts a waiting draft in the note. Text typed since then isn't lost: it waits in the draft's place. */
 function restoreDraft(f, offered) {
-  if (app.saving) return toast("Wait for the current save to finish.", "info");
+  // The version just saved must not become the draft's: Save would then write over what the draft never saw.
+  if (app.saving || taskTurn(f.repo, f.path)) return toast("Wait for the current save to finish.", "info");
   if (!flushDraft()) return toast("Not restored: this browser has no room to keep what you typed since then. Save the note first.", "error");
   const stored = storedDrafts(f), typed = stored.find((d) => d.id === f.draftId);
   const d = stored.find((o) => o.id === offered.id) ?? offered; // another tab may have written more in it
@@ -7988,7 +8036,7 @@ function start() {
   addEventListener("pagehide", flushDraft);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else { checkForNewer(); uploadWaiting(); } });
   setInterval(() => { checkForNewer(); if (!document.hidden) readFailedSetups(); uploadWaiting(); }, CHECK_EVERY);
-  addEventListener("beforeunload", (e) => { if (app.file?.dirty || app.file?.imageUpload || hasCaptureDraft(app.file)) e.preventDefault(); });
+  addEventListener("beforeunload", (e) => { if (app.file?.dirty || taskTurns.size || app.file?.imageUpload || hasCaptureDraft(app.file)) e.preventDefault(); });
   matchMedia("(min-width: 1180px)").addEventListener("change", () => applyMode());
   // Diagrams are drawn in the scheme's colours, so a scheme change redraws them.
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if ($(".mermaid-diagram")) renderPreview(); });
