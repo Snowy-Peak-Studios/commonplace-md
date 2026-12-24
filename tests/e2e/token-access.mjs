@@ -59,8 +59,18 @@ page.on('request', async r => {
   });
 });
 const click = async text => {
-  const el = await page.waitForSelector('::-p-text(' + text + ')');
-  await el.click();
+  await page.locator('::-p-text(' + text + ')').click(); // looks again if the page draws the button anew before the click
+};
+/** Taps a control, or presses Enter on it. Found again when the page draws it anew before the press reaches it. */
+const use = async (selector, touch) => {
+  for (let left = 5; ; left--) {
+    const el = await page.waitForSelector(selector);
+    try {
+      if (touch) return await el.tap();
+      if (await el.evaluate(e => { e.focus(); return document.activeElement === e; })) return await page.keyboard.press('Enter');
+      throw Error("The control is detached, or can't take the focus");
+    } catch (e) { if (!left || !/detached|not clickable/.test(e.message)) throw e; }
+  }
 };
 const check = async () => {
   await click('Check access');
@@ -110,12 +120,7 @@ try {
     await page.evaluate(() => { document.querySelector('#main').scrollTop = 0; });
     await page.screenshot({ path: OUT + '/' + name + '.png', fullPage: true });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No horizontal overflow');
-    const button = await page.$('[aria-label="Update token for alpha"]');
-    if (width === 375) await button.tap();
-    else {
-      await button.focus();
-      await page.keyboard.press('Enter');
-    }
+    await use('[aria-label="Update token for alpha"]', width === 375);
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'The token for that owner');
     assert.equal(await page.$eval('[aria-label="Owner"]', e => e.value), 'alpha');
   }
@@ -141,10 +146,7 @@ try {
     if (!open) await page.evaluate(() => localStorage.setItem('commonplace:discovery', '{}'));
     await page.goto(BASE + '#/settings?tab=vaults');
     await page.reload({ waitUntil: 'networkidle0' });
-    if (open) {
-      const button = await page.waitForSelector('::-p-text(Look for vaults)');
-      if (touch) await button.tap(); else { await button.focus(); await page.keyboard.press('Enter'); }
-    }
+    if (open) await use('::-p-text(Look for vaults)', touch);
     calls.length = 0;
   };
   const said = async re => { await page.waitForFunction(s => new RegExp(s).test(document.querySelector('#toast')?.textContent ?? ''), { timeout: 10000 }, re.source); return page.$eval('#toast', e => e.textContent); };
