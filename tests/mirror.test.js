@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blobSha, GitHubError } from "../src/github.js";
+import { blobSha, isGarbled, GitHubError } from "../src/github.js";
 import { FolderFiles } from "../src/local.js";
 import { plan, keptAtOnce, unreachable, mergeWaiting, Mirror, UnsentError, eachAtMost, keptShas, changedList, HASH_AT_ONCE } from "../src/mirror.js";
 
@@ -2067,4 +2067,30 @@ test("a changed file that isn't text is uploaded, and GitHub's version is taken,
   await m.upload(repo, path);
   assert.deepEqual(new Uint8Array(gh.bytes), mine);
   assert.deepEqual(new Uint8Array(mem.files.get(path).bytes), mine);
+});
+
+test("a file changed by another tool while it's open can be had byte for byte", async () => {
+  const path = "Wiki/data.xyz", mine = Uint8Array.from([...ODD, 0xfe]);
+  const gh = await withBytes(path, ODD), mem = memoryFiles(), m = mirrorWith(mem);
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  await m.readText(gh, repo, path);
+  await settled();
+  await mem.write(path, mine);
+  const { sha } = await m.readText(gh, repo, path); // the copy hasn't been read again since
+  assert.equal(sha, await blobSha(mine));
+  gh.readBlob = async () => assert.fail("GitHub doesn't have it");
+  assert.deepEqual(new Uint8Array(await (await m.readBlob(gh, repo, sha)).arrayBuffer()), mine);
+});
+
+test("a note changed by another tool doesn't mark the version it had as not UTF-8", async () => {
+  const path = "Wiki/Home.md", gh = await fakeGitHub({ [path]: "home\n" });
+  const mem = memoryFiles(), m = mirrorWith(mem);
+  await m.tree(gh, repo, "main");
+  await m.state(repo).syncing;
+  const { sha } = await m.readText(gh, repo, path), latin = Uint8Array.from([0x68, 0xe9, 0x0a]);
+  await mem.write(path, latin);
+  await m.readBlobText(gh, repo, sha);
+  assert.equal(isGarbled(sha), false);
+  assert.equal(isGarbled(await blobSha(latin)), true);
 });

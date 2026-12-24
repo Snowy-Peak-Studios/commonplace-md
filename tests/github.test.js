@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blobSha, encodeBase64, decodeBase64, ownerOfPath, newTokenUrl, GitHub } from "../src/github.js";
+import { blobSha, encodeBase64, decodeBase64, decodeFile, isGarbled, withMark, withSafeText, ownerOfPath, newTokenUrl, GitHub } from "../src/github.js";
 
 test("a file's blob sha is the one git gives it", async () => {
   // `printf 'hello\n' | git hash-object --stdin`, and the same for the text with Polish letters
@@ -171,4 +171,71 @@ test("answers with an error, with nothing and with a file are read as before", a
     assert.equal(blob.type, "image/png");
     assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [0, 255, 1]);
   });
+});
+
+/** A client over one map of files, as GitHub's: path -> bytes. */
+function clientOver(files) {
+  const bytesOf = (text) => new TextEncoder().encode(text);
+  return {
+    async readText(r, path) {
+      const sha = await blobSha(files[path]);
+      return { text: decodeFile(files[path], sha), sha };
+    },
+    async writeText(r, path, text) { files[path] = bytesOf(text); return { sha: await blobSha(files[path]) }; },
+    async commitFiles(r, list) {
+      const shas = {};
+      for (const f of list) { files[f.path] = bytesOf(f.text); shas[f.path] = await blobSha(files[f.path]); }
+      return { shas };
+    },
+    other() { return "as it was"; },
+  };
+}
+const LATIN = Uint8Array.from([0x63, 0x61, 0x66, 0xe9, 0x0a]); // "café" in Latin-1
+
+test("a text is never saved over a file that isn't UTF-8", async () => {
+  const files = { "a.csv": LATIN, "b.md": new TextEncoder().encode("żółw \uFFFD\n") };
+  const gh = withSafeText(clientOver(files));
+  assert.equal(gh.other(), "as it was");
+  const { text, sha } = await gh.readText({}, "a.csv");
+  assert.equal(text, "caf\uFFFD\n");
+  assert.equal(isGarbled(sha), true);
+  await assert.rejects(gh.writeText({}, "a.csv", text + "x", sha, "m"), /UTF-8/);
+  await assert.rejects(gh.writeText({}, "a.csv", text + "x", "other", "m", sha), /UTF-8/); // combined with another version
+  const b = await gh.readText({}, "b.md");
+  await assert.rejects(gh.commitFiles({}, [{ path: "b.md", text: "x", sha: b.sha }, { path: "a.csv", text, sha }], "m"), /a\.csv isn't saved as UTF-8/);
+  assert.deepEqual(files["a.csv"], LATIN);
+  // A real "\uFFFD" in a UTF-8 file is a letter like any other, and a new file has no version yet.
+  assert.equal(isGarbled(b.sha), false);
+  await gh.writeText({}, "b.md", b.text + "x", b.sha, "m");
+  await gh.writeText({}, "new.md", "new", null, "m");
+  await gh.writeText({}, "new2.md", "new", undefined, "m");
+  assert.equal(new TextDecoder().decode(files["b.md"]), "żółw \uFFFD\nx");
+});
+
+test("a byte order mark isn't shown and stays in the file", async () => {
+  const MARKED = Uint8Array.from([0xef, 0xbb, 0xbf, 0x61]);
+  const files = { "a.md": MARKED, "b.md": MARKED };
+  const gh = withSafeText(clientOver(files));
+  const { text, sha } = await gh.readText({}, "a.md");
+  assert.equal(text, "a");
+  assert.equal(await blobSha(withMark(text, sha)), sha);
+  const first = await gh.writeText({}, "a.md", "ab", sha, "m");
+  await gh.writeText({}, "a.md", "abc", first.sha, "m"); // saved again without reading it
+  assert.deepEqual([...files["a.md"]], [0xef, 0xbb, 0xbf, 0x61, 0x62, 0x63]);
+  const { shas } = await gh.commitFiles({}, [{ path: "b.md", text: "b", sha }], "m");
+  assert.equal(shas["b.md"], await blobSha(files["b.md"]));
+  assert.deepEqual([...files["b.md"]], [0xef, 0xbb, 0xbf, 0x62]);
+});
+
+test("a file read by its blob is guarded too, as the shared settings are", async (t) => {
+  const sha = await blobSha(LATIN), real = globalThis.fetch, sent = [];
+  t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = async (url, init) => {
+    sent.push(init.method);
+    return new Response(JSON.stringify({ content: Buffer.from(LATIN).toString("base64") }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const gh = withSafeText(new GitHub("made-up")), repo = { owner: "example", repo: "notes", branch: "main" };
+  assert.equal(await gh.blobTextAt(repo, sha), "caf\uFFFD\n");
+  await assert.rejects(gh.writeText(repo, ".commonplace.json", "{}", sha, "m"), /UTF-8/);
+  assert.deepEqual(sent, ["GET"]);
 });

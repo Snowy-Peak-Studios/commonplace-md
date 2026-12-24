@@ -35,7 +35,7 @@ export default {
 
 function fillNewTasks(root, f, context) {
   ({ APP_NAME, app, applyPreviewEdit, canWrite, fillImages, fillMedia, fullPath, h, linkEnv, md, renderHeader, renderPreview, sanitize, save, toast, treeChanged, wroteCommit } = ctx = context);
-  if (!canWrite(f.repo)) return;
+  if (!canWrite(f.repo) || f.locked) return;
   const boxes = [...root.querySelectorAll("section.newtasks")].filter((el) => !el.closest(".embed-page"));
   const boxAt = (n) => [...f.dom.preview.querySelectorAll("section.newtasks")].filter((el) => !el.closest(".embed-page"))[n];
   f.newTaskDrafts ||= new Map();

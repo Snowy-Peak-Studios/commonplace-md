@@ -5,7 +5,7 @@
 // GitHub. `withLocal` (src/local.js) sends a GitHub vault's reads and saves here; this passes them on to GitHub.
 // A save made while GitHub can't be reached waits in the copy and is uploaded, as its own commit, once it can.
 
-import { GitHubError, blobSha } from "./github.js";
+import { GitHubError, blobSha, decodeFile } from "./github.js";
 import { BrowserFiles, FolderFiles, folderOf, folderPermission, keepFolder, forgetFolder, idb } from "./local.js";
 
 export const mirrorId = (r) => `mirror:${r.id}`;
@@ -658,7 +658,8 @@ export class Mirror {
       if ((st.bases.get(path) ?? null) !== base && attempt < 3) continue;
       const waits = st.pending.get(path);
       this.comesFrom(st, path, sha, sha === st.remote.get(path) ? sha : waits?.sha === sha ? waits.base : base);
-      return { text: dec(bytes), sha };
+      st.bySha.set(sha, path); // so its bytes can be had, also when a tool changed it since the copy was read
+      return { text: decodeFile(bytes, sha), sha };
     }
   }
 
@@ -726,7 +727,8 @@ export class Mirror {
   }
 
   async readBlobText(github, r, sha) {
-    return dec(await this.bytesBySha(github, r, sha));
+    const bytes = await this.bytesBySha(github, r, sha);
+    return decodeFile(bytes, await blobSha(bytes)); // a tool can have changed the copy's file: then it's another version
   }
 
   /** Waits for a step on the copy's disk, but not for ever: resolves to `late` when the disk doesn't answer in time. */

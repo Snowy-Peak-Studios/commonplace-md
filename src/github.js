@@ -43,11 +43,64 @@ export async function blobSha(text) {
   return [...hash].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function decodeBase64(b64) {
+export function decodeBase64(b64, sha) {
   const bin = atob(b64.replace(/\s/g, ""));
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder("utf-8").decode(bytes);
+  return decodeFile(bytes, sha);
+}
+
+/** The versions read so far (by sha) that aren't UTF-8, and those that start with a byte order mark. */
+const garbled = new Set(), marked = new Set();
+const MARK = "\uFEFF";
+
+/**
+ * A file's bytes as text. In a file that isn't UTF-8 some letters become "\uFFFD", so its text can't give its bytes
+ * back. A byte order mark isn't part of the text. Both are remembered for its sha, for when it's saved.
+ */
+export function decodeFile(bytes, sha) {
+  if (sha && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) marked.add(sha);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    if (sha) garbled.add(sha);
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+}
+
+/** Whether this version of a file, read before, isn't UTF-8: a text saved over it would damage its letters. */
+export const isGarbled = (sha) => garbled.has(sha);
+
+/** The text to save over the version `sha`: with its byte order mark, when it has one. */
+export const withMark = (text, sha) => (marked.has(sha) && !text.startsWith(MARK) ? MARK + text : text);
+
+/** Refuses a text made from, or going over, a version that isn't UTF-8. */
+function refuseGarbled(path, ...shas) {
+  if (shas.some(isGarbled)) throw new GitHubError(415, `${path.split("/").at(-1)} isn't saved as UTF-8, so saving it here would damage some of its letters. Save it as UTF-8 in another program first.`);
+}
+
+/**
+ * A client whose saves of texts can't damage a file: every save the app makes goes through it. `writeText` and
+ * `commitFiles` refuse a file that isn't UTF-8, and keep a file's byte order mark.
+ */
+export function withSafeText(client) {
+  const safe = {
+    async writeText(r, path, text, sha, message, opened) {
+      refuseGarbled(path, sha, opened);
+      const whole = withMark(text, sha);
+      const res = await client.writeText(r, path, whole, sha, message, opened);
+      if (whole.startsWith(MARK)) marked.add(res.sha);
+      return res;
+    },
+    async commitFiles(r, files, message) {
+      for (const f of files) refuseGarbled(f.path, f.sha);
+      const whole = files.map((f) => ({ ...f, text: withMark(f.text, f.sha) }));
+      const res = await client.commitFiles(r, whole, message);
+      for (const f of whole) if (f.text.startsWith(MARK)) marked.add(res.shas[f.path]);
+      return res;
+    },
+  };
+  return new Proxy(client, { get: (target, prop) => safe[prop] ?? target[prop] });
 }
 
 /** The owner a REST path is about, in lower case: `/repos/<owner>/...` -> owner; "" for any other path. */
@@ -206,7 +259,7 @@ export class GitHub {
     if (Array.isArray(data)) throw new GitHubError(400, `${path} is a folder.`);
     // Files over 1 MB come without their content; the blob API serves them.
     const b64 = data.content || (data.size ? (await this.request("GET", `/repos/${r.owner}/${r.repo}/git/blobs/${data.sha}`)).content : "");
-    return { text: decodeBase64(b64), sha: data.sha };
+    return { text: decodeBase64(b64, data.sha), sha: data.sha };
   }
 
   /** Commits touching this exact path, newest first, pinned to a branch or commit. */
@@ -261,7 +314,7 @@ export class GitHub {
   /** A text file by its blob sha. */
   async readBlobText(r, sha) {
     const data = await this.request("GET", `/repos/${r.owner}/${r.repo}/git/blobs/${sha}`);
-    return decodeBase64(data.content || "");
+    return decodeBase64(data.content || "", sha);
   }
 
   /**

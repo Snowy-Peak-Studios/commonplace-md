@@ -449,12 +449,13 @@ export function setEditorText(view, text, { undo = true } = {}) {
     annotations: undo ? [] : view.state.update({}).constructor.addToHistory?.of(false) ?? [] });
 }
 
-/** Their version on the left (read-only), mine on the right (editable). */
-export function createMergeView(parent, theirs, mine, { vault = false } = {}) {
+/** Their version on the left (read-only), mine on the right (editable, unless `readOnly`). */
+export function createMergeView(parent, theirs, mine, { vault = false, readOnly = false } = {}) {
+  const fixed = [EditorState.readOnly.of(true), EditorView.editable.of(false)];
   return new MergeView({
     parent,
-    a: { doc: theirs, extensions: [baseExtensions(), EditorState.readOnly.of(true), EditorView.editable.of(false)] },
-    b: { doc: mine, extensions: [baseExtensions(), vault ? protectNavBox : []] },
+    a: { doc: theirs, extensions: [baseExtensions(), fixed] },
+    b: { doc: mine, extensions: [baseExtensions(), vault ? protectNavBox : [], readOnly ? fixed : []] },
     collapseUnchanged: { margin: 3, minSize: 6 },
   });
 }

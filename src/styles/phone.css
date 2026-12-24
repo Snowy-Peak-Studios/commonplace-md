@@ -57,6 +57,7 @@
   .save:disabled:not(.busy) { padding: 0 9px; }
   .save:disabled:not(.busy) .label { display: none; }
   .title .crumbs { display: none; }
+  .title .locked-badge:not(:last-child) { display: none; } /* the banner says it: room for the name beside the copy's badge */
   .doc { padding: 4px 18px 120px; }
   .doc.kind-csv { padding-left: 12px; padding-right: 12px; }
   .preview { font-size: 16px; }

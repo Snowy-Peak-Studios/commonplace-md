@@ -4,7 +4,7 @@
 // makes on `GitHub` (tree, readText, readBlob, readBlobText, writeText, commitFiles, searchCode), so the rest of
 // the app doesn't change, and `withLocal` sends a local vault's calls to it.
 
-import { GitHubError, blobSha } from "./github.js";
+import { GitHubError, blobSha, decodeFile } from "./github.js";
 import { MARKER, parseMarker, addDays, isoDate } from "./vault.js";
 
 /** Whether a repo is a local vault: "folder" (a folder on the disk) or "browser" (kept in this browser). */
@@ -340,7 +340,7 @@ export class LocalSource {
     const bytes = await (await this.files(r)).read(path);
     const sha = await blobSha(bytes);
     this.state(r).paths.set(sha, path);
-    return { text: decode(bytes), sha };
+    return { text: decodeFile(bytes, sha), sha };
   }
 
   async readBlob(r, sha) {
@@ -352,7 +352,8 @@ export class LocalSource {
   async readBlobText(r, sha) {
     const path = this.state(r).paths.get(sha);
     if (!path) throw new GitHubError(404, "That file isn't in this vault any more. Reload it.");
-    return decode(await (await this.files(r)).read(path));
+    const bytes = await (await this.files(r)).read(path);
+    return decodeFile(bytes, await blobSha(bytes)); // another program can have changed it: then it's another version
   }
 
   /**

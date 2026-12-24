@@ -203,6 +203,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node missing-note.mjs <screenshots-folder>` uses a made-up GitHub and vaults in the browser, and refuses external requests. It checks that an address with no note behind it offers Create this note and Go to Home, on a computer and a phone, in light and dark; that a moved page, a name with other capitals, a file that isn't a note and a person who can only read get the right offer; that a folder in other capitals isn't made twice and a partial file list doesn't hide a note; and that on GitHub it's one save, an error can be tried again, and a note made or moved meanwhile isn't overwritten or made twice.
 
+## Files that aren't UTF-8
+
+`node not-utf8.mjs <screenshot directory>` types in a table, a text file and a note that aren't UTF-8, in a vault on a made-up GitHub and in one in the browser, and checks that no byte changes. It also checks the download, Upload and Compare of such a file, unsaved changes from before, and that a byte order mark stays when a note is saved. It refuses external requests.
+
 ## A partial file list
 
 `node partial-list.mjs` uses a made-up GitHub that sends only part of its file list, and refuses external requests. For a copy in the browser and one in a folder it checks that nothing is removed from the device, that a save made with no connection is uploaded though its note isn't in the list, that a file that isn't text is kept byte for byte once it's opened, and that with a whole list a note deleted on GitHub still goes.

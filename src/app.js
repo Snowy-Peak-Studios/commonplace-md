@@ -1,7 +1,7 @@
 // The app: routing, the sidebar, one view per kind of file, saving, drafts, dialogs and settings.
 
 import { DOMPurify, yamlLoad } from "../vendor/vendor.js";
-import { GitHub, newTokenUrl, blobSha } from "./github.js";
+import { GitHub, newTokenUrl, blobSha, isGarbled, withMark, withSafeText } from "./github.js";
 import { LocalSource, withLocal, isLocal, canPickFolder, isBrave, fetchExample, emptyVault, EXAMPLE_VAULTS, hasWorkLoop, withoutWorkLoop, packedFiles, readZip, restoredSettings, nameFromZip, ZIP_LIMITS } from "./local.js";
 import { Mirror, UnsentError, unreachable } from "./mirror.js";
 import { mergeLines, mergeNotes } from "./merge.js";
@@ -337,6 +337,8 @@ const app = {
 
 /** False only when GitHub said this person can read the repo but not change it. */
 const canWrite = (repo = app.repo) => app.access.get(repo?.id) !== false;
+/** Whether an open file's text can be changed: not in one that isn't UTF-8, whose letters a save would damage. */
+const canEdit = (f) => canWrite(f?.repo ?? app.repo) && !f?.locked;
 
 async function loadAccess(repo) {
   if (app.access.has(repo.id)) return;
@@ -358,7 +360,7 @@ const loginFor = (repo) => isLocal(repo) ? "" : ownerTokens()[String(repo?.owner
 const local = new LocalSource();
 /** Each GitHub vault's copy on this device (`src/mirror.js`): its reads and saves go through it. */
 const mirror = new Mirror();
-const client = (token, tokens = {}) => withLocal(new GitHub(token, tokens), local, mirror);
+const client = (token, tokens = {}) => withSafeText(withLocal(new GitHub(token, tokens), local, mirror));
 mirror.onChange = (r) => {
   const tree = app.trees.get(r.id);
   if (tree) {
@@ -925,6 +927,7 @@ function renderHeader() {
     fill(title, dir ? h("span", { class: "crumbs" }, dir.split("/").join(" / ") + " /") : null,
       h("span", { class: "name" }, shownName(f.path)), f.dirty ? h("span", { class: "dirty", title: "Not saved yet" }) : null,
       writable ? null : h("span", { class: "badge", title: "You can read this repo but not change it" }, "Read only"),
+      writable && f.locked ? h("span", { class: "badge locked-badge", title: "This file isn't saved as UTF-8, so changing it here would damage some of its letters" }, "Read only") : null,
       COPY_BADGE[copyStatus(f.repo, f.path)]
         ? h("span", { class: "badge", title: COPY_BADGE[copyStatus(f.repo, f.path)][1] }, COPY_BADGE[copyStatus(f.repo, f.path)][0])
         : null);
@@ -935,7 +938,7 @@ function renderHeader() {
   }
   const modes = f?.kind === "md" ? [["read", "Read"], ["edit", "Edit"]] : f?.kind === "csv" ? [["table", "Table"], ["file", "Text"]] : null;
   const seg = $("#mode");
-  seg.hidden = !modes || !writable;
+  seg.hidden = !modes || !canEdit(f);
   if (modes) {
     [...seg.children].forEach((b, i) => {
       fill(b, icon(modes[i][0]), h("span", { class: "label" }, modes[i][1]));
@@ -944,7 +947,7 @@ function renderHeader() {
     });
   }
   // Editing controls stay in their own row, without taking room from the title.
-  $("#edit-tools").hidden = !(f?.kind === "md" && f.editor && app.mode === "edit" && writable);
+  $("#edit-tools").hidden = !(f?.kind === "md" && f.editor && app.mode === "edit" && canEdit(f));
   const image = $("#image-btn");
   image.disabled = !!f?.imageUpload;
   const formatControls = [...$("#edit-tools").querySelectorAll("button, select")].filter((b) => !b.disabled);
@@ -954,7 +957,7 @@ function renderHeader() {
   fill(image, icon(f?.imageUpload ? "spinner" : "image"), h("span", { class: "label" }, f?.imageUpload ? "Uploading…" : "Add media"));
   image.title = f?.imageUpload ? "Uploading the file…" : "Add an image, audio or video at the cursor";
   const save = $("#save-btn");
-  save.hidden = !f || viewOnly(f.kind) || !writable;
+  save.hidden = !f || viewOnly(f.kind) || !writable || (f.locked && !uploadable(f));
   save.disabled = !(f?.dirty || uploadable(f)) || app.saving || !!f?.imageUpload;
   save.classList.toggle("busy", app.saving);
   const [ic, label] = app.saving ? ["spinner", "Saving"] : f?.dirty ? ["upload", "Save"] : uploadable(f) ? ["upload", "Upload"] : ["check", "Saved"];
@@ -1346,7 +1349,7 @@ async function openFile(repo, tree, path, heading, nav) {
     renderHeader();
     return showMain(fileView(repo, path, data.sha, "binary"));
   }
-  app.file = { repo, path, kind, sha: data.sha, saved: data.text, text: toLf(data.text), dirty: false };
+  app.file = { repo, path, kind, sha: data.sha, saved: data.text, text: toLf(data.text), dirty: false, locked: isGarbled(data.sha) };
   if (tree.files.get(path) !== data.sha) {
     tree.files.set(path, data.sha);
     tree.version = ++treeVersion;
@@ -1400,6 +1403,29 @@ function fileView(repo, path, sha, kind) {
   return emptyState(kind === "pdf" ? "file" : "blank", name, text, h("div", { class: "file-actions" }, open, download));
 }
 
+/** Downloads the open file as it is, every byte the same. */
+async function downloadFile(f) {
+  try {
+    const blob = await gh.readBlob(f.repo, f.sha);
+    if (await blobSha(await blob.arrayBuffer()) !== f.sha) throw new Error("another program changed it meanwhile. Press Reload first.");
+    const url = URL.createObjectURL(blob);
+    const a = h("a", { href: url, download: baseName(f.path), hidden: true });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { toast(`Not downloaded: ${e.message}`, "error"); }
+}
+
+/** Says why a file that isn't UTF-8 can't be changed here. */
+function showLocked(f, now = false) {
+  f.dom.locked?.remove();
+  f.dom.locked = !f.locked ? null : h("div", { class: "banner warn locked-file", role: now ? "status" : null }, icon("warning"),
+    h("span", { class: "text" }, "This file isn't saved as UTF-8, so some letters show as \uFFFD. It's read only here, to keep those letters safe. To change it, download it, save it as UTF-8 in another program, and put it back in the vault."),
+    h("span", { class: "actions" }, h("button", { class: "btn small", type: "button", onclick: () => downloadFile(f) }, icon("download"), "Download")));
+  if (f.dom.locked) f.dom.banners.append(f.dom.locked);
+}
+
 function renderFile() {
   const f = app.file;
   // A code file (a text file with colours) wears this device's code colours in the editor (editor.css).
@@ -1412,7 +1438,8 @@ function renderFile() {
     linkWarn: h("div", { class: "banner warn link-warn", hidden: true }),
   };
   f.dom.banners.append(f.dom.linkWarn);
-  if (f.kind === "md" && canWrite(f.repo)) setupImageTools(f);
+  showLocked(f);
+  if (f.kind === "md" && canEdit(f)) setupImageTools(f);
   view.append(f.dom.banners, h("div", { class: "panes" }, f.dom.editorPane, f.dom.preview));
   // Notes and text files get a handle on their right edge to set their width; tables and base files keep their own.
   if (f.kind === "md" || f.kind === "text") view.append(f.dom.widthHandle = noteWidthHandle(f));
@@ -1530,7 +1557,7 @@ function noteWidthHandle(f) {
 function applyMode(focus = false) {
   const f = app.file;
   if (!f?.dom) return;
-  const editing = f.kind === "text" || (app.mode === "edit" && f.kind !== "base" && canWrite(f.repo));
+  const editing = f.kind === "text" || (app.mode === "edit" && f.kind !== "base" && canEdit(f));
   f.dom.view.classList.toggle("editing", editing);
   if (editing && !f.editor) {
     const tree = app.trees.get(f.repo.id);
@@ -1540,7 +1567,7 @@ function applyMode(focus = false) {
       isMarkdown: f.kind === "md",
       language: f.kind === "text" ? languageFor(f.path) : null,
       vault: f.repo.vault && f.kind === "md",
-      readOnly: !canWrite(f.repo),
+      readOnly: !canEdit(f),
       people: () => loadMentionable(f.repo),
       tasks: () => loadTaskIds(f.repo),
       onGeometry: () => alignLater(),
@@ -1558,6 +1585,7 @@ function applyMode(focus = false) {
 
 function setMode(mode) {
   if (mode === "edit" && !canWrite()) return toast("You can read this repo but not change it.");
+  if (mode === "edit" && !canEdit(app.file)) return toast("This file isn't saved as UTF-8, so it can't be changed here.");
   const line = topLine(app.file);
   app.mode = mode;
   store.set("mode", mode);
@@ -1674,6 +1702,8 @@ function onTextChanged(text, changes) {
  * for an image, an audio or a video file. Here: the paste and the drop on the editor.
  */
 function setupImageTools(f) {
+  if (f.dom.imageTools) return;
+  f.dom.imageTools = true;
   const pane = f.dom.editorPane;
   const media = (type) => /^(image|audio|video)\//.test(type);
   const imageFile = (transfer) => transfer && ([...transfer.files].find((file) => media(file.type) || isImagePath(file.name) || isMediaFile(file))
@@ -1699,7 +1729,7 @@ function setupImageTools(f) {
 const upper = (word) => word[0].toUpperCase() + word.slice(1);
 
 async function addImage(f, file, at = f.editor?.state.selection.main.head) {
-  if (app.file !== f || app.mode !== "edit" || !canWrite(f.repo) || at == null) return;
+  if (app.file !== f || app.mode !== "edit" || !canEdit(f) || at == null) return;
   if (f.imageUpload || app.saving) return toast("Wait for the current save or upload to finish.", "info");
   // An image, or an audio or video file: each is named and embedded the same way.
   const what = !isImagePath(file.name) && !file.type.startsWith("image/") && isMediaFile(file)
@@ -1774,7 +1804,7 @@ function setupFormattingTools() {
 
 function applyFormatting(action) {
   const f = app.file;
-  if (!f?.editor || f.kind !== "md" || app.mode !== "edit" || !canWrite()) return;
+  if (!f?.editor || f.kind !== "md" || app.mode !== "edit" || !canEdit(f)) return;
   if (!formatEditor(f.editor, action)) toast("Move the cursor into note text outside properties and the navigation box.", "info");
 }
 
@@ -1786,7 +1816,7 @@ function applyFormatting(action) {
  * in the note at the cursor. The arrow keys move through the list while the search box keeps the focus.
  */
 async function openInsertMenu(f) {
-  if (app.file !== f || app.mode !== "edit" || !f.editor || !canWrite(f.repo)) return;
+  if (app.file !== f || app.mode !== "edit" || !f.editor || !canEdit(f)) return;
   const sel = f.editor.state.selection.main;
   let shown = INSERTS;
   let chosen = INSERTS[0];
@@ -1964,7 +1994,7 @@ function renderPreview() {
   const previous = f.dom.preview.querySelectorAll(history);
   body.querySelectorAll(':scope > details[data-section="work-history"]').forEach((section, i) => { section.open = previous[i]?.open ?? false; });
   decorate(body, f.repo, f.path);
-  if (!canWrite(f.repo)) for (const box of body.querySelectorAll("input.task")) box.disabled = true;
+  if (!canEdit(f)) for (const box of body.querySelectorAll("input.task")) box.disabled = true;
   fillEmbeds(body, f.repo, f.path);
   fillBases(body, f.repo, f.path);
   const commentFocus = drawPart(() => fillComments(body, f));
@@ -1976,7 +2006,7 @@ function renderPreview() {
   }
   const isTask = setup && isSetupTask(setup, f.path);
   let formFailed = null;
-  const form = isTask && canWrite(f.repo) ? drawPart(() => taskForm(f, setup), (e) => { formFailed = drawFailed("task's form", e); }) : null;
+  const form = isTask && canEdit(f) ? drawPart(() => taskForm(f, setup), (e) => { formFailed = drawFailed("task's form", e); }) : null;
   // A task with a ```commits block shows its commits there, not again among its properties.
   const ownCommits = isTask && (hasBlock(f.text, "commits") || hasOwnTaskHistory(f.text));
   const inForm = isTask ? new Set([ASSIGNMENT_ID, ...(ownCommits ? ["commits"] : []), ...(form ? setup.fields.filter((x) => x.on).map((x) => x.prop.toLowerCase()) : [])]) : null;
@@ -2320,7 +2350,7 @@ function subtasksBox(f, setup, of = null) {
   const { tasks, done, total } = subtasksOf(entry.notes, of?.path ?? f.path,
     { prop: fieldProp(setup, "part_of"), resolve: (t, from) => tree.index.resolve(t, from), setup });
   // On another page it only reads: Add subtask is on the task's own page.
-  const add = !of && canWrite(f.repo) ? h("button", { class: "btn small ghost", onclick: () => addSubtask(f, setup) }, icon("plus"), "Add subtask") : null;
+  const add = !of && canEdit(f) ? h("button", { class: "btn small ghost", onclick: () => addSubtask(f, setup) }, icon("plus"), "Add subtask") : null;
   if (!total) return of ? noneFor(f.repo, "Subtasks", of, "No subtasks yet.") : add ? h("div", { class: "subtasks none" }, add) : null;
   return h("section", { class: "subtasks", "aria-label": "Subtasks" },
     h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Subtasks"), ofTask(f.repo, of), h("span", { class: "st-count" }, `${done} of ${total} done`), add),
@@ -2345,7 +2375,7 @@ function relationsBox(f, setup, of = null) {
   const tree = app.trees.get(f.repo.id);
   const groups = taskRelations(entry.notes, of?.path ?? f.path, of ? of.props : noteProps(f.text), { setup, resolve: (t, from) => tree.index.resolve(t, from) });
   // On another page it only reads: adding and taking out are on the task's own page.
-  const editable = !of && canWrite(f.repo);
+  const editable = !of && canEdit(f);
   const add = editable ? h("button", { class: "btn small ghost", type: "button", onclick: () => addRelation(f, setup, fields) }, icon("plus"), "Add relation") : null;
   if (!groups.length) return of ? noneFor(f.repo, "Relations", of, "No relations yet.") : add ? h("div", { class: "subtasks none" }, add) : null;
   const remove = (t, button) => {
@@ -2956,7 +2986,7 @@ function taskPauseControls(f, setup, props) {
   return h("div", { class: "task-pause" },
     derived ? h("span", { class: "chip task-effective-status" }, "Paused: all open parts are paused") : null,
     derived ? h("small", { class: "muted" }, "Resume a part to restart that work; this epic keeps its own saved status.") : null,
-    canWrite(f.repo) && (paused || active) ? h("button", { class: "btn small task-pause-action", type: "button",
+    canEdit(f) && (paused || active) ? h("button", { class: "btn small task-pause-action", type: "button",
       disabled: !!f.dirty || !!f.imageUpload, onclick: event => saveTaskPause(f, setup, event.currentTarget, paused ? "resume" : "pause") }, paused ? "Resume" : "Pause") : null,
     paused || total ? h("span", { class: "muted task-paused-time" }, typeof total === "number" ? `Paused time: ${aiTimeLabel(total)}` : total) : null,
     recorded != null ? h("span", { class: "muted task-active-time" }, `Recorded AI work: ${aiTimeLabel(recorded)}`) : null);
@@ -2965,7 +2995,7 @@ function taskPauseControls(f, setup, props) {
 /** A fresh revision and one write keep pause fields atomic; typing while a write finishes stays in the editor. */
 const saveTaskPause = (...args) => whileSaving(() => pauseTask(...args));
 async function pauseTask(f, setup, control, action, targetStatus = null) {
-  if (!canWrite(f.repo) || app.file !== f) return;
+  if (!canEdit(f) || app.file !== f) return;
   if (f.dirty || f.imageUpload || hasCaptureDraft(f)) return toast("Save your edits and ideas before changing the pause state.", "info");
   control.disabled = true;
   try {
@@ -3423,7 +3453,7 @@ async function loadMentionsWithIds(repo, login) {
 
 /** Apply a change from an inline note control and keep the reader's place. */
 function applyPreviewEdit(f, next) {
-  if (app.file !== f || next === f.text) return false;
+  if (app.file !== f || next === f.text || f.locked) return false;
   f.text = next;
   if (f.editor) setEditorText(f.editor, f.text);
   updateDirty();
@@ -3453,7 +3483,7 @@ function hasCaptureDraft(f) {
 
 function fillComments(root, f) {
   const previous = f.commentEditors ?? [];
-  const boxes = canWrite(f.repo)
+  const boxes = canEdit(f)
     ? root.querySelectorAll(':scope > section.note-section[data-section="comments"][data-start][data-close]') : [];
   previous.slice(boxes.length).forEach((editor) => editor?.view.destroy());
   f.commentEditors = [];
@@ -3473,7 +3503,7 @@ function fillComments(root, f) {
     if (view.hasFocus) focused = view;
     f.commentEditors[index] = { field, view, suggested };
     box.append(noteAddForm(field, "comment-add", "Post", (message) => {
-      if (app.file !== f || !canWrite(f.repo) || message === suggested.trim()) return;
+      if (app.file !== f || !canEdit(f) || message === suggested.trim()) return;
       if (app.saving) return toast("Wait for the note to finish saving.", "info");
       if (f.text !== source) {
         renderPreview();
@@ -3971,7 +4001,7 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
     h("a", { href: hrefFor(repo, t.path), class: "suggest-name" }, t.props.id ? h("span", { class: "muted" }, `${t.props.id} `) : null, shownName(t.path)),
     h("span", { class: "suggest-tags" }, state(t)), h("span", { class: "attention-text" }, t.question));
   const seenNow = note ? noteProps(note.text)[SEEN_MENTIONS] : [];
-  const canMark = !!note && canWrite(repo) && usable(repo);
+  const canMark = !!note && canEdit(note) && usable(repo);
   let allFound = [], allAssignments = [];
   const markSeen = (mentions, assignments = []) => markInboxSeen(note, mentions, allFound, assignments, allAssignments);
   const assignmentRow = (task, seen = false) => h("li", {}, show.length > 1 ? kind("assignment") : null,
@@ -4063,6 +4093,7 @@ function resolveInboxSeen(f, found, tasks) {
 
 /** Writes properties into the open inbox and saves it, or keeps them with its unsaved changes and says so. */
 function writeInboxProps(f, entries, unsaved) {
+  if (f.locked) return;
   const was = f.dirty;
   const next = setProps(f.text, entries);
   if (!next || next === f.text) return;
@@ -5433,7 +5464,7 @@ function starsShown(n) {
  */
 function ratingRow(f) {
   const rating = noteRating(noteProps(f.text));
-  const writable = canWrite(f.repo);
+  const writable = canEdit(f);
   const set = (n) => {
     if (!writable || app.file !== f) return;
     const next = withRating(f.text, n === rating ? null : n);
@@ -5634,7 +5665,7 @@ function renderTable() {
     updateDirty();
   };
   const rerender = () => { commit(); renderTable(); };
-  const ro = !canWrite(f.repo);
+  const ro = !canEdit(f);
   const cell = (r, c) => {
     const td = h("td", { "data-r": r, "data-c": c });
     td.textContent = data.rows[r][c] ?? "";
@@ -5708,11 +5739,11 @@ function renderTable() {
 async function mergeBaseText(client, f, sha, saved) {
   if (sha && !isLocal(f.repo)) sha = mirror.baseOf(f.repo, fullPath(f.repo, f.path), sha);
   if (!sha) return null;
-  if (await blobSha(saved) === sha) return saved;
+  if (await blobSha(withMark(saved, sha)) === sha) return saved;
   if (!isLocal(f.repo)) {
     try {
       const original = await client.blobTextAt(f.repo, sha);
-      if (await blobSha(original) === sha) return original;
+      if (await blobSha(withMark(original, sha)) === sha) return original;
     } catch { /* Missing originals go to the comparison view instead of an automatic merge. */ }
   }
   return null;
@@ -5733,6 +5764,7 @@ async function writeWithMerge(client, f, text, current) {
     } catch (e) {
       if (!e.isConflict || attempt === 2) throw e;
       const latest = await client.readText(f.repo, fullPath(f.repo, f.path), { fresh: true });
+      if (isGarbled(latest.sha)) throw e;
       const base = await mergeBaseText(client, f, sha, saved);
       if (!current()) return null;
       const result = mergeNotes(base, text, latest.text, { frontMatter: f.kind === "md" });
@@ -5743,6 +5775,27 @@ async function writeWithMerge(client, f, text, current) {
       if (text === latest.text && !isLocal(f.repo)) await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha, opened);
       if (text === latest.text) return { res: { sha, commit: null, parent: null }, text, merged };
     }
+  }
+}
+
+/** Uploads the open file, changed here by another tool, byte for byte: its text can't give its bytes back. */
+async function uploadAsIs(f) {
+  app.saving = true;
+  renderHeader();
+  try {
+    const path = fullPath(f.repo, f.path);
+    await mirror.upload(f.repo, path, `Edit ${f.path} from ${APP_NAME}`);
+    const left = copyStatus(f.repo, f.path); // other files that waited can have gone up in the same go
+    if (!left) return toast(`Saved to ${savedOn(f.repo)}`, "ok");
+    const error = (await mirror.waitingList(f.repo).catch(() => [])).find((w) => w.path === path)?.error;
+    if (left === "conflict") toast("Not uploaded: the file changed on GitHub too. Compare shows both.", "info");
+    else if (left === "gone") toast("Not uploaded: the file was deleted or moved on GitHub.", "info");
+    else toast(error ? `Not uploaded: ${error}` : "Not uploaded yet. It waits on this device.", "info");
+  } catch (e) {
+    toast(`Not uploaded: ${e.message}`, "error");
+  } finally {
+    app.saving = false;
+    renderHeader();
   }
 }
 
@@ -5757,6 +5810,7 @@ async function save() {
     await mirror.release(f.repo, fullPath(f.repo, f.path), openedSha(f));
     if (app.file !== f || app.saving) return;
   }
+  if (f.locked) return uploadable(f) ? uploadAsIs(f) : undefined;
   const before = f.text, originalSha = f.sha, client = gh;
   const current = () => app.file === f && gh === client && f.text === before && f.sha === originalSha;
   app.saving = true;
@@ -5880,19 +5934,23 @@ async function resolveConflict(f) {
     if (!current()) return;
     const host = h("div", { class: "merge-host" });
     let mv, choice;
+    const garbled = f.locked || isGarbled(latest.sha); // its text can't be saved, so there's nothing to combine
     try {
       choice = await modal({
         wide: true,
         title: `This file changed on ${savedOn(f.repo)} since you opened it`,
-        text: "Nothing is lost until you choose. Edit your side, or Combine to keep edits from both versions.",
+        text: garbled ? `${f.locked && isGarbled(latest.sha) ? "These versions aren't" : f.locked ? "Your version isn't" : "The other version isn't"} saved as UTF-8, so they can't be combined here. Nothing is lost until you choose. To keep yours, ${f.locked ? "download" : "copy"} it first.`
+          : "Nothing is lost until you choose. Edit your side, or Combine to keep edits from both versions.",
         body: [h("div", { class: "merge-labels" }, h("span", {}, isLocal(f.repo) ? "On this device now" : "On GitHub now"), h("span", {}, "Yours")), host],
         buttons: [
           { label: "Decide later", kind: "ghost", value: null }, { spacer: true },
+          ...f.locked ? [{ label: "Download yours", icon: "download", onclick: async () => { await downloadFile(f); return false; } }]
+            : garbled ? [{ label: "Copy yours", onclick: async () => { await copyOut(originalText); return false; } }] : [],
           { label: isLocal(f.repo) ? "Use the saved version" : "Use the GitHub version", value: "theirs" },
-          { label: "Combine", onclick: () => ({ combine: mv.b.state.doc.toString() }) },
-          { label: "Save my version", kind: "primary", icon: "upload", onclick: () => ({ mine: mv.b.state.doc.toString() }) },
+          ...garbled ? [] : [{ label: "Combine", onclick: () => ({ combine: mv.b.state.doc.toString() }) },
+          { label: "Save my version", kind: "primary", icon: "upload", onclick: () => ({ mine: mv.b.state.doc.toString() }) }],
         ],
-        onOpen: () => { mv = createMergeView(host, latest.text, originalText, { vault: f.repo.vault && f.kind === "md" }); },
+        onOpen: () => { mv = createMergeView(host, latest.text, originalText, { vault: f.repo.vault && f.kind === "md", readOnly: garbled }); },
       });
     } finally { mv?.destroy(); }
     if (!choice || !current()) return;
@@ -5909,6 +5967,13 @@ async function resolveConflict(f) {
     if (choice === "theirs") {
       f.saved = latest.text;
       f.text = toLf(latest.text);
+      if (f.locked !== isGarbled(latest.sha)) {
+        f.locked = !f.locked;
+        f.editor?.destroy(); // a new one, which can or can't be typed in
+        f.editor = null;
+        showLocked(f, true);
+        if (f.kind === "md" && !f.locked) setupImageTools(f);
+      }
       const kept = isLocal(f.repo) || await mirror.settle(f.repo, fullPath(f.repo, f.path), latest.text, latest.sha, opened);
       afterOutsideChange(f);
       flushDraft();
@@ -6008,16 +6073,19 @@ function showDrafts(f) {
   f.dom.drafts?.forEach((el) => el.remove());
   f.dom.drafts = f.offered.map((d) => {
     const when = new Date(d.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    // Typed while the file wasn't UTF-8 yet: the letters that show as "\uFFFD" would go into the file.
+    const copyOnly = f.locked || (d.text.includes("\uFFFD") && !f.saved.includes("\uFFFD"));
     return h("div", { class: "banner info draft" }, icon("history"),
       h("span", { class: "text" }, `You have changes from ${when} that weren't saved.`
-        + (d.sha !== fileSha(f) ? ` The file has changed on ${savedOn(f.repo)} since then, so saving will show both versions.` : "")),
+        + (copyOnly ? " They can't be put back in this file, but you can copy them." : d.sha !== fileSha(f) ? ` The file has changed on ${savedOn(f.repo)} since then, so saving will show both versions.` : "")),
       h("span", { class: "actions" },
         h("button", { class: "btn small", onclick: async () => {
           if (!(await confirmDialog("Discard the unsaved changes?", `The changes from ${when} will be gone.`, "Discard", true)) || app.file !== f) return;
           storeDrafts(f, storedDrafts(f).filter((o) => o.id !== d.id));
           flushDraft();
         } }, "Discard"),
-        h("button", { class: "btn small primary", onclick: () => restoreDraft(f, d) }, "Restore them")));
+        copyOnly ? h("button", { class: "btn small primary", onclick: () => copyOut(d.text) }, "Copy them")
+          : h("button", { class: "btn small primary", onclick: () => restoreDraft(f, d) }, "Restore them")));
   });
   f.dom.banners.prepend(...f.dom.drafts);
 }
@@ -6358,10 +6426,10 @@ async function lookForVaults(now = false, loud = now) {
 
 /**
  * A repo's marker file as it is on GitHub: `at` is where it lives (the default branch, where GitHub's
- * GraphQL reads it from), `text` and `sha` are null when there's none yet. One GraphQL request, which
- * answers a missing file with null rather than a 404.
+ * GraphQL reads it from), `text` and `sha` are null when there's none yet. GraphQL answers a missing file
+ * with null rather than a 404. `toSave`: its bytes are read too, so a save over it knows whether it's UTF-8.
  */
-async function readMarker(r) {
+async function readMarker(r, toSave = false) {
   if (isLocal(r)) {
     try {
       const { text, sha } = await gh.readText(r, MARKER);
@@ -6376,7 +6444,8 @@ async function readMarker(r) {
   const info = data.repository;
   if (!info) throw new Error(`${r.owner}/${r.repo} wasn't found, or the token can't see it.`);
   const at = { owner: r.owner, repo: r.repo, branch: info.defaultBranchRef?.name || r.branch };
-  return { at, text: info.object?.text ?? null, sha: info.object?.oid ?? null };
+  const sha = info.object?.oid ?? null;
+  return { at, text: sha && toSave ? await gh.blobTextAt(at, sha) : info.object?.text ?? null, sha };
 }
 
 /** Saves the marker file to a repo, so everyone who can save to it gets it with these settings. */
@@ -6385,7 +6454,7 @@ async function shareRepoSettings(r) {
     `This saves ${MARKER} in ${r.owner}/${r.repo} (one commit). Then everyone who can save to the repo gets it in ${APP_NAME} by themselves, with these settings, without an invite link.`,
     "Share"))) return;
   try {
-    const m = await readMarker(r);
+    const m = await readMarker(r, true);
     await gh.writeText(m.at, MARKER, mergeMarker(m.text, { repo: r }), m.sha, `Share settings in ${MARKER} from ${APP_NAME}`);
     toast(`Shared. Everyone who can save to ${r.repo} gets it in ${APP_NAME} within the hour.`, "ok", 6000);
   } catch (e) {
@@ -6476,7 +6545,7 @@ async function editTaskFields(r) {
         if (wrong) { sayProblem(problem, wrong); return false; }
         sayProblem(problem, "");
         try {
-          const latest = await readMarker(r);
+          const latest = await readMarker(r, true);
           const text = mergeMarker(latest.text, { repo: latest.text || isLocal(r) ? null : r, tasks: taskSetupJson(next) });
           await gh.writeText(latest.at, MARKER, text, latest.sha, `Set up task fields in ${MARKER} from ${APP_NAME}`);
           useTaskSetup(r, taskSetup(taskSetupJson(next)));
@@ -6720,7 +6789,7 @@ function renderLocalNote() {
     : tree?.offline ? `offline:${tree.syncedAt}:${count("waiting")}` : count("conflict") || count("gone") ? `trouble:${count("conflict")}:${count("gone")}`
       : count("waiting") ? `waiting:${count("waiting")}` : "";
   el.hidden = !kind;
-  const key = `${r?.id}|${app.file?.path}|${kind}`;
+  const key = `${r?.id}|${app.file?.path}|${kind}|${!!app.file?.locked}`;
   if (!kind || el.dataset.key === key) return;
   el.dataset.key = key;
   const upload = async () => {
@@ -6732,7 +6801,7 @@ function renderLocalNote() {
   };
   if (kind === "conflict") {
     return fill(el, h("span", {}, icon("warning"), h("span", {}, h("b", {}, "Changed on GitHub too: "),
-      "this note was saved here while it changed on GitHub. Compare them and pick, or merge.")),
+      `this note was saved here while it changed on GitHub. Compare them and pick${app.file.locked ? " one" : ", or merge"}.`)),
     h("button", { class: "btn small", onclick: () => resolveConflict(app.file) }, icon("columns"), "Compare"));
   }
   if (kind === "gone") {
@@ -7631,6 +7700,9 @@ function settingsTabs(panels) {
 // Start
 // ================================================================
 
+/** Copies text and says so. */
+const copyOut = async (text) => ((await copyText(text)) ? toast("Copied", "ok") : toast("This browser didn't allow copying.", "error"));
+
 /** Puts text on the clipboard, with the older way as a fallback; false when neither works. */
 async function copyText(text) {
   try {
@@ -7889,7 +7961,7 @@ function start() {
   document.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
-    else if (mod && e.key.toLowerCase() === "e" && (app.file?.kind === "md" || app.file?.kind === "csv") && canWrite()) {
+    else if (mod && e.key.toLowerCase() === "e" && (app.file?.kind === "md" || app.file?.kind === "csv") && canEdit(app.file)) {
       e.preventDefault();
       setMode(app.mode === "edit" ? "read" : "edit");
     } else if (mod && e.key.toLowerCase() === "k") {
