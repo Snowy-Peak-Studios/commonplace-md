@@ -94,6 +94,8 @@ try {
     await page.evaluate((choice) => { localStorage.setItem("commonplace:alignViews", JSON.stringify(choice)); dispatchEvent(new StorageEvent("storage", { key: "commonplace:alignViews" })); }, choice);
     await page.emulateCPUThrottling(slow);
     for (const [link, heading, n] of [["Goals", "Goals", 0], ["News", "What's new?", 0], ["Again", "Goals", 1], ["Deep", "Deep part", 0], ["Vault", "🗂️ Your vault", 0]]) { await follow(link); await shown(heading, n); }
+    // The first Goals is still folded, so the links above also went past a section that is short here and long in the editor.
+    assert.deepEqual(await page.$$eval("article :is(h2, h3).folded", (all) => all.map((x) => x.dataset.heading)), ["Goals"]);
     // From the bottom up too: a link pressed while the page is scrolled down.
     await page.evaluate(() => { document.querySelector("#main").scrollTop = 1e6; });
     await new Promise((r) => setTimeout(r, 200));
