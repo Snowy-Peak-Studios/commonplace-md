@@ -207,6 +207,8 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## The More menu and dialogs
 
+`node button-rows.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. On a computer and a phone, in light and dark, side by side in about 20 seconds, it checks that Read/Edit, Table/Text and **Kind** in New note tell a screen reader which button is chosen; that these rows, those in Settings, the rows of More and a dialog's buttons are at least 40 px high on a phone, and a dialog's buttons evenly wide, in even rows from 320 to 860 px; that a row's edge can be seen in a card and a dialog; that Kind changes under the mouse, and the first page's buttons keep their colours; that the ring around a dialog's scrolling text is inside it; that a long message uses a phone's width; and that a missing page is named in the browser tab with nothing marked as open in the file list. It lists every fault, not only the first.
+
 `node menu-and-dialogs.mjs <screenshots-folder>` uses a fictional vault in the browser and refuses external requests. It checks that Escape closes More by keyboard, mouse and touch and puts the focus back on it, that one Escape closes one thing (the menu, the file list, a dialog or the editor's search), that the focus is back on More after a dialog opened from it, and that each dialog's name for screen readers, as the browser gives it, is its title.
 
 ## Skip the file list

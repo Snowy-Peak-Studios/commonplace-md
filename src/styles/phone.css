@@ -53,6 +53,7 @@
   .edit-tools .format-separator { display: none; }
 
   .seg button { padding: 0 7px; }
+  .seg button, .modal .choice button, .menu button { height: 40px; } /* big enough to tap */
   .btn.save { min-width: 0; padding: 0 12px; }
   .save .label { display: inline; }
   /* Saved needs no word on a phone: the tick says it, and the title keeps its room. */
@@ -69,7 +70,11 @@
   .settings-tabs { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
   .settings-tab { padding: 9px 12px; }
   .repo-fields { grid-template-columns: 1fr; }
-  .modal-foot .btn { flex: 1; }
+  /* A dialog's buttons are evenly wide, in one row; on a phone three or more go two by two. A long name takes a second line. */
+  .modal-foot:not(:empty) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .modal-foot .btn { height: auto; min-height: 40px; padding-block: 6px; line-height: 1.25; white-space: normal; }
+  .modal-foot .spacer { display: none; }
+  #toast { width: max-content; } /* else only what is right of the middle, where it starts */
   /* The only-on-this-device line: its words beside a Download a copy button that is its icon alone, big enough to tap. */
   .local-note { padding: 4px 6px 4px 12px; font-size: 13px; }
   .local-note > .local-download { width: 40px; height: 40px; padding: 0; justify-content: center; }
@@ -79,6 +84,9 @@
 @media (max-width: 600px) {
   #forward-btn, #reload-btn, #help-btn { display: none; }
   .menu .narrow-only { display: flex; }
+}
+@media (max-width: 480px) {
+  .modal-foot:has(.btn:nth-of-type(3)) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* A phone: with Back, Up and Inbox beside it, Save has room for its icon only. Screen readers still get its word. */
 @media (max-width: 450px) {

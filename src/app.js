@@ -1030,7 +1030,9 @@ function renderHeader() {
   if (modes) {
     [...seg.children].forEach((b, i) => {
       fill(b, icon(modes[i][0]), h("span", { class: "label" }, modes[i][1]));
-      b.classList.toggle("on", (app.mode === "edit") === (i === 1));
+      const on = (app.mode === "edit") === (i === 1);
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
       b.title = modes[i][1];
     });
   }
@@ -1301,8 +1303,9 @@ function showMain(...children) {
 
 function showProblem(title, message, error, action = null) {
   closeFile();
-  app.pageTitle = "";
+  app.pageTitle = title;
   renderHeader();
+  markActive(); // the last page isn't open any more
   const toSettings = error?.status === 401 || error?.status === 403 || error?.status === 404;
   showMain(emptyState("warning", title, message, action,
     toSettings ? h("a", { class: "btn", href: "#/settings" }, icon("settings"), "Check the token and repos") : null));
@@ -6439,11 +6442,11 @@ async function newNote() {
   let folder = null;
   const body = [h("label", { class: "field" }, h("span", {}, notesDir ? "Title" : "Name"), name, hint)];
   if (!notesDir) {
-    const choice = h("div", { class: "choice" });
-    const pick = (k) => { kind = k; [...choice.children].forEach((b) => b.classList.toggle("on", b.dataset.k === k)); update(); };
+    const choice = h("div", { class: "choice", role: "group", "aria-label": "Kind" });
+    const pick = (k) => { kind = k; [...choice.children].forEach((b) => { b.classList.toggle("on", b.dataset.k === k); b.setAttribute("aria-pressed", String(b.dataset.k === k)); }); update(); };
     choice.append(
-      h("button", { type: "button", "data-k": "md", class: "on", onclick: () => pick("md") }, icon("file"), "Note"),
-      h("button", { type: "button", "data-k": "csv", onclick: () => pick("csv") }, icon("table"), "Table (CSV)"));
+      h("button", { type: "button", "data-k": "md", class: "on", "aria-pressed": "true", onclick: () => pick("md") }, icon("file"), "Note"),
+      h("button", { type: "button", "data-k": "csv", "aria-pressed": "false", onclick: () => pick("csv") }, icon("table"), "Table (CSV)"));
     const folders = [...new Set([...tree.files.keys()].map(dirName))].sort((a, b) => a.localeCompare(b));
     if (!folders.includes("")) folders.unshift("");
     folder = h("select", { class: "input", onchange: () => update() },
