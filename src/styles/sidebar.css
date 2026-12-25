@@ -182,12 +182,9 @@ details.fine > summary { cursor: pointer; color: var(--text-2); margin-bottom: 1
 .side-sky {
   flex: none;
   height: 64px;
-  background: url("../../icons/night-strip-light.png") repeat-x center bottom / 280px 64px;
+  background: var(--night-strip) repeat-x center bottom / 280px 64px;
   image-rendering: pixelated;
   pointer-events: none;
-}
-@media (prefers-color-scheme: dark) {
-  .side-sky { background-image: url("../../icons/night-strip-dark.png"); }
 }
 @media (max-height: 480px) {
   .side-sky { display: none; }

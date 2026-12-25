@@ -17,6 +17,13 @@ test("the download's page runs plain, deferred scripts and allows no network", (
   assert.ok(page.includes('href="src/styles/tokens.css"') && page.includes('href="src/styles/phone.css"'), "the rest stays as it is");
 });
 
+test("the download holds every file its page asks for", () => {
+  const build = readFileSync(new URL("../tools/download/build.mjs", import.meta.url), "utf8");
+  const asked = [...downloadIndex(html).matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((f) => !/^https?:/.test(f));
+  assert.ok(asked.length > 15);
+  for (const f of asked) assert.ok(/^(src\/styles|icons)\//.test(f) || build.includes(`"${f}"`), `tools/download/build.mjs copies or makes ${f}`);
+});
+
 test("the page build stops when index.html changes under it", () => {
   assert.throws(() => downloadIndex(html.replace('<script type="module" src="src/app.js"></script>', "")), /no <script type="module"/);
   assert.throws(() => downloadIndex(html.replace("connect-src 'self' https://api.github.com;", "")), /Content Security Policy/);

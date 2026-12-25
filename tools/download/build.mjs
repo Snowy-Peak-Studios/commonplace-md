@@ -56,7 +56,7 @@ const sharedStyles = (await readdir(join(root, "src/styles"))).map((f) => `src/s
 const fonts = (await readdir(join(root, "vendor/fonts"))).map((f) => `vendor/fonts/${f}`);
 const helpPictures = [];
 for (const { name } of HELP_TOPICS) helpPictures.push(...helpImages(await readFile(join(root, helpFile(name)), "utf8")));
-for (const file of [...sharedStyles, ...BLOCK_STYLESHEETS, "src/print.css", "vendor/mermaid.min.js", ...fonts, ...new Set(helpPictures), "LICENSE"]) {
+for (const file of [...sharedStyles, ...BLOCK_STYLESHEETS, "src/print.css", "src/early-colours.js", "vendor/mermaid.min.js", ...fonts, ...new Set(helpPictures), "LICENSE"]) {
   await mkdir(dirname(join(out, file)), { recursive: true });
   await copyFile(join(root, file), join(out, file));
 }

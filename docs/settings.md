@@ -7,7 +7,7 @@ Settings is in five tabs, one shown at a time:
 | Tab | What's in it |
 | --- | --- |
 | **Vaults** | The notes repos and the vaults on this device: add one, look for vaults, each repo's fields, Task fields, sharing |
-| **Look** | How notes look on this device: [note width](#note-width), [line length](#line-length), [Edit and Read side by side](#edit-and-read-side-by-side), [fonts](#fonts), [code colours](#code-colours), [art](#art) |
+| **Look** | How the app and its notes look on this device: [colour scheme](#colour-scheme), [note width](#note-width), [line length](#line-length), [Edit and Read side by side](#edit-and-read-side-by-side), [fonts](#fonts), [code colours](#code-colours), [art](#art) |
 | **GitHub** | This device's token, and tokens for other owners |
 | **This device** | The inbox overview, saves waiting to upload, the copies of the vaults, unsaved drafts, the app version |
 | **About** | Support Commonplace.md |
@@ -34,6 +34,22 @@ Each repo in **Settings › Vaults › Notes repos** has these fields. Paths are
 A local vault has only Name shown and the fields from Start page down: it has no owner, repo, branch or folder, and no invite link.
 
 Settings live in this browser's storage, so each device has its own. An invite link copies them to another device, and so does a repo's `.commonplace.json` (see [Sharing](collaboration.md#sharing)).
+
+### Colour scheme
+
+**Settings › Look › Colour scheme** sets the colours of the whole app: the file list, the bars, notes in Read and in Edit, boards, dialogs and Settings. Pick one from the list, by mouse, touch or keyboard; the page changes at once.
+
+| Choice | What it looks like |
+|---|---|
+| The app's own (the default) | The app's own colours, light or dark as your device asks |
+| One Dark, Dracula, Nord, Solarized Dark | A dark page, also when your device is set to light |
+| GitHub Light, Solarized Light, Paper | A light page, also when your device is set to dark |
+
+To go with your device's light and dark again, pick **The app's own**. Some of a scheme's colours are a little lighter or darker than its usual ones, so that all text is easy to read (at least 4.5:1).
+
+A scheme brings its colours for code too. A choice in [Code colours](#code-colours) other than **The app's own** still decides the colours of code. A printed note or a PDF keeps the app's light colours.
+
+Each person keeps their own: like the [Art](#art) choice, it's kept in this browser's storage for the GitHub account this device is signed in with, or for this device with no token. The notes don't change.
 
 ### Note width
 
@@ -81,7 +97,7 @@ The choice is kept in this browser's storage, so each device has its own, and it
 
 | Choice | What it looks like |
 |---|---|
-| The app's own (the default) | The app's own colours, light or dark with the page |
+| The app's own (the default) | The colours of the app's [colour scheme](#colour-scheme), light or dark with the page |
 | Monokai, Dracula, One Dark, GitHub Dark, Solarized Dark | A dark code box with that scheme's colours, on a light page too |
 | Solarized Light, GitHub Light | A light code box with that scheme's colours, on a dark page too |
 

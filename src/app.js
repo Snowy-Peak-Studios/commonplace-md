@@ -41,6 +41,7 @@ import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
 import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength, NOTE_WIDTH, readNoteWidth } from "./fonts.js";
+import { APP_COLOURS, appColoursFor, keepAppColours, applyAppColours, pageIsDark } from "./app-colours.js";
 import { CODE_COLOURS, codeColoursId, applyCodeColours as putCodeColours } from "./code-colours.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 import { focusIn, followFocus, placeOf, putBack, toPlace } from "./keep-focus.js";
@@ -140,6 +141,14 @@ function applyArt(art = artFor(artLogin())) {
   root.classList.toggle("art-strip-hide", art.strip === "hide");
   root.classList.toggle("art-loading-plain", art.loading === "plain");
 }
+
+/** Puts the signed-in person's colour scheme on the page (src/app-colours.js); diagrams are drawn again in its light or dark. */
+function applyColours(id = appColoursFor(artLogin())) {
+  const dark = pageIsDark();
+  applyAppColours(id);
+  if (pageIsDark() !== dark) redrawDiagrams();
+}
+const redrawDiagrams = () => { if ($(".mermaid-diagram")) redrawNote(); };
 
 // ---- how long a note's lines of text are in Read mode on this device (Settings › Look › Line length) ----
 
@@ -946,7 +955,8 @@ function renderRepoPicker() {
 
 function renderWho() {
   const u = store.get("user");
-  applyArt(); // each person keeps their own art
+  applyArt(); // each person keeps their own art and colours
+  applyColours();
   fill($("#who"), 
     u?.avatar ? h("img", { src: u.avatar, alt: "" }) : h("span", { class: "avatar" }),
     h("span", {}, u?.login || "Not connected"));
@@ -3761,6 +3771,23 @@ const CODE_SAMPLE = [
   [["keyword", "if"], " (", ["function", "done"], "(list).", ["property", "length"], " > ", ["number", "10"], ") ", ["function", "archive"], "();"],
 ];
 
+/** The colours of the whole app: its own, or a scheme, kept for the person signed in on this device (src/app-colours.js). */
+function appColourSettings() {
+  const login = artLogin(), now = appColoursFor(login);
+  const option = (s) => h("option", { value: s.id, selected: s.id === now }, s.label);
+  const select = h("select", { class: "input app-colours-pick", id: "app-colours" },
+    option(APP_COLOURS[0]),
+    h("optgroup", { label: "Dark" }, ...APP_COLOURS.filter((s) => s.dark).map(option)),
+    h("optgroup", { label: "Light" }, ...APP_COLOURS.filter((s) => s.dark === false).map(option)));
+  select.addEventListener("change", () => {
+    if (!keepAppColours(login, select.value)) { toast("Can't keep this setting in this browser.", "error"); select.value = appColoursFor(login); return; }
+    applyColours(select.value);
+  });
+  return h("div", { class: "field app-colours-setting" }, h("span", {}, h("label", { for: "app-colours" }, "Colour scheme")), select,
+    h("small", { class: "hint" }, "For the whole app. The app's own colours follow your device's light or dark; any other scheme stays the same in both. "
+      + (login ? `Kept for ${login} on this device only.` : "Kept on this device only.")));
+}
+
 /** Which colours code is shown in: the app's own, or a scheme known from code editors, with a sample. */
 function codeColourSettings() {
   const now = codeColours();
@@ -3777,7 +3804,7 @@ function codeColourSettings() {
     applyCodeColours(select.value);
   });
   return h("div", { class: "field code-colours-setting" }, h("span", {}, h("label", { for: "code-colours" }, "Code colours")), select, sample,
-    h("small", { class: "hint" }, "For code blocks in notes and for code files in the editor. The app's own colours follow light and dark; any other choice brings its own background. Kept on this device only."));
+    h("small", { class: "hint" }, "For code blocks in notes and for code files in the editor. The app's own colours go with the colour scheme above; any other choice brings its own background. Kept on this device only."));
 }
 
 /**
@@ -3995,6 +4022,10 @@ window.addEventListener("storage", (event) => {
   if (event.key === "commonplace:codeColours") applyCodeColours();
   if (event.key === "commonplace:lineLength") applyLineLength();
   if (event.key === "commonplace:user" || event.key === "commonplace:art" || event.key?.startsWith("commonplace:art:")) applyArt();
+  if (event.key === "commonplace:user" || event.key?.startsWith("commonplace:appColours")) {
+    applyColours();
+    if ($("#app-colours")) $("#app-colours").value = appColoursFor(artLogin()); // Settings open here says so too
+  }
   if (event.key === "commonplace:alignViews") alignLater();
   if (["commonplace:token", "commonplace:tokens", "commonplace:user"].includes(event.key)) { app.token = store.get("token", ""); gh = client(app.token, tokenMap()); }
   if (event.key === "commonplace:token" && app.token) keepAgain(); // connected again
@@ -4879,7 +4910,7 @@ function loadMermaid() {
 const diagramSvgs = new Map(); // theme + source -> SVG, so the preview doesn't redraw while typing
 let mermaidTheme = "", diagramCount = 0;
 
-function diagramSvg(src, theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default") {
+function diagramSvg(src, theme = pageIsDark() ? "dark" : "default") {
   const key = `${theme}\n${src}`;
   if (!diagramSvgs.has(key)) {
     diagramSvgs.set(key, loadMermaid().then(async (mermaid) => {
@@ -8317,7 +8348,8 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       ". For a team, an organization or a developer, we recommend that.")) : null;
   const look = h("section", { class: "card" },
     h("h2", {}, icon("read"), "Look"),
-    h("p", {}, "How notes look on this device. Kept on this device only; the notes don't change."),
+    h("p", {}, "How the app and its notes look on this device. Kept on this device only; the notes don't change."),
+    appColourSettings(),
     noteWidthSettings(),
     lineLengthSettings(),
     alignSettings(),
@@ -8691,7 +8723,7 @@ function start() {
   // Drawn at once, a button of the task's form would be gone between the press and its click.
   matchMedia("(min-width: 1180px)").addEventListener("change", () => applyMode(false, redrawNote));
   // Diagrams are drawn in the scheme's colours, so a scheme change redraws them.
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if ($(".mermaid-diagram")) redrawNote(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawDiagrams);
   if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
     navigator.serviceWorker.register("sw.js").catch(() => { /* the app works without it */ });
   }

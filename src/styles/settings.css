@@ -187,7 +187,7 @@
 .font-sample.preview p { margin: 0; }
 .font-sample-edit { white-space: pre-wrap; overflow-wrap: break-word; font-size: 15px; line-height: 1.7; }
 /* Settings › Look › Code colours: the choice, and a sample in the colours chosen (like a code block in a note). */
-.code-colours-pick { max-width: 280px; }
+.code-colours-pick, .app-colours-pick { max-width: 280px; }
 .code-sample {
   margin: 8px 0 0;
   padding: 12px 14px;

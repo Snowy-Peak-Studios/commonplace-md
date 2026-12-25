@@ -50,7 +50,7 @@ Commit the new `vendor/vendor.js` and `vendor/mermaid.min.js`.
 | Path | What it holds |
 |---|---|
 | `index.html` | The page; it links the shared stylesheets in order |
-| `src/styles/` | The shared look (light and dark), one file per area: `tokens.css`, `page.css`, `sidebar.css`, `toolbar.css`, `document.css`, `editor.css`, `preview.css`, `csv.css`, `dialogs.css`, `settings.css`, `toast.css`, `base-files.css`, and `phone.css` (the phone layout) last |
+| `src/styles/` | The shared look (light and dark), one file per area: `tokens.css`, `schemes.css` (the colour schemes), `page.css`, `sidebar.css`, `toolbar.css`, `document.css`, `editor.css`, `preview.css`, `csv.css`, `dialogs.css`, `settings.css`, `toast.css`, `base-files.css`, and `phone.css` (the phone layout) last |
 | `src/app.js` | Routing, the file tree, the views, saving, drafts, new notes, settings, invite links |
 | `src/help.js` | The Help page's guides: which `docs/` files it shows, their links and headings, and loading them (fetched, or packed in the download) |
 | `src/keep-focus.js` | The keyboard's place when a note is drawn again: the focus goes to the same control, or to what took its place |

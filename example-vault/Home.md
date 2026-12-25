@@ -56,6 +56,9 @@ owner: Your name
 fields: parent, state, rice, priority, area
 ```
 
+> [!tip] Make it look the way you like
+> **Settings › Look › Colour scheme** colours the whole app: a few dark and a few light schemes, or the app's own colours, which go with your device's light and dark.
+
 ## Done so far
 
 A table of notes written right in this page: a ` ```base ` block holds what a `.base` file would (its filters, columns and views), so a page can have a view of its own without a file next to it. Copy a view between a block and a file as it is.

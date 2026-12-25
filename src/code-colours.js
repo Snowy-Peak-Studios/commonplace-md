@@ -1,6 +1,6 @@
 // The colours code is shown in: this device's choice (Settings › Look › Code colours), kept in the browser's storage
-// (store key "codeColours"). "The app's own" is the default and follows the page's light and dark colours (tokens.css
-// --syn-*). Every other scheme brings its own code background and text colour, so a dark scheme shows a dark code box
+// (store key "codeColours"). "The app's own" is the default and follows the page's colours (--syn-* in tokens.css,
+// or in the app's colour scheme, schemes.css). Every other scheme brings its own code background and text colour, so a dark scheme shows a dark code box
 // on a light page too. Each colour is at least 4.5:1 on its scheme's background (tests/code-colours.test.js); where
 // a scheme's own colour was fainter, it was made a little lighter or darker and keeps its hue.
 // The colours go on <html> as CSS custom properties: --code-box-bg and --code-box-text (a code block in the reading

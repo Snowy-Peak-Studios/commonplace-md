@@ -111,16 +111,13 @@ a.btn[aria-disabled] { opacity: 0.5; pointer-events: none; }
   width: 96px;
   height: 92px;
   flex: none;
-  background: url("../../icons/chimney-smoke-light.png") 0 0 / 768px 92px no-repeat;
+  background: var(--cabin) 0 0 / 768px 92px no-repeat;
   image-rendering: pixelated;
   animation: chimney-smoke 4s steps(8) infinite;
 }
 .loading-label { color: var(--muted); font-size: 14px; }
 @keyframes loading-appear { to { opacity: 1; } }
 @keyframes chimney-smoke { to { background-position: -768px 0; } }
-@media (prefers-color-scheme: dark) {
-  .loading-cabin { background-image: url("../../icons/chimney-smoke-dark.png"); }
-}
 @media (prefers-reduced-motion: reduce) {
   .loading-cabin { animation: none; background-position: 0 0; }
 }

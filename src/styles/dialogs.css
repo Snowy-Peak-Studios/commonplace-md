@@ -46,6 +46,7 @@ dialog.modal.insert-modal { width: min(860px, calc(100vw - 32px)); }
 .insert-option:hover { background: var(--bg-soft); }
 .insert-option[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
 .insert-kind { margin-left: auto; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+.insert-option[aria-selected="true"] .insert-kind { color: var(--text-2); }
 .insert-none { padding: 8px; }
 .insert-preview { min-width: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; background: var(--bg); }
 .insert-label { font-size: 11.5px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
