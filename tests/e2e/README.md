@@ -233,7 +233,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Quick field changes
 
-`node quick-fields.mjs <screenshot directory>` uses a made-up GitHub that holds back a save, and refuses external requests. It changes more fields while the first is being saved, by mouse and by keyboard, and checks that each is saved, one after another. It does the same with a pause, also by touch, text typed meanwhile and Save, leaving the note and coming back, closing the page, a draft restored meanwhile, two relations taken out, and two pickers in Tasks for today. A note changed elsewhere must still be refused, never written over. Phone/desktop light/dark screenshots.
+`node quick-fields.mjs <screenshot directory>` uses a made-up GitHub that holds back a save, and refuses external requests. It changes more fields while the first is being saved, by mouse and by keyboard, and checks that each is saved, one after another. It does the same with a pause, also by touch, text typed meanwhile and Save, leaving the note and coming back, closing the page, a draft restored meanwhile, two relations taken out, and two pickers in Tasks for today. A note changed elsewhere must still be refused, never written over. It also checks the form's named groups, with RICE and custom fields: their order, Tab, saving and the fit at four widths and on paper, upright and on its side, and that a note cannot name a group. Phone/desktop light/dark screenshots.
 
 ## Top bar width
 

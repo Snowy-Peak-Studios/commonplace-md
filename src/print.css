@@ -15,7 +15,7 @@
   #print-note * { box-shadow: none !important; text-shadow: none !important; transition: none !important; animation: none !important; }
   #print-note button, #print-note form, #print-note .fold, #print-note .board-actions { display: none !important; }
   /* A task's fields keep the form's own two pairs a row, the full width of the paper, at any screen width. */
-  #print-note .task-form { display: block; padding: 8pt 10pt; }
+  #print-note .task-form { display: block; container-type: normal; padding: 8pt 10pt; }
   #print-note .tf-grid { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); gap: 4pt 12pt; }
   #print-note .task-pause { margin-top: 6pt; }
   #print-note .print-field { font-weight: 600; overflow-wrap: anywhere; }
@@ -75,7 +75,7 @@
   .pdf-copy * { box-shadow: none !important; text-shadow: none !important; transition: none !important; animation: none !important; }
   .pdf-copy button, .pdf-copy form, .pdf-copy .fold, .pdf-copy .board-actions { display: none !important; }
   /* A task's fields keep the form's own two pairs a row, the full width of the paper, at any screen width. */
-  .pdf-copy .task-form { display: block; padding: 8pt 10pt; }
+  .pdf-copy .task-form { display: block; container-type: normal; padding: 8pt 10pt; }
   .pdf-copy .tf-grid { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); gap: 4pt 12pt; }
   .pdf-copy .task-pause { margin-top: 6pt; }
   .pdf-copy .print-field { font-weight: 600; overflow-wrap: anywhere; }

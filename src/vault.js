@@ -1773,6 +1773,31 @@ export function taskSetup(raw) {
   return { configured: !!given, folder: cleanFolder(given?.folder) || "Tasks", fields: [...fields, ...custom] };
 }
 
+/** The groups of a task's form, in order, with the fields the app knows in each. */
+const FIELD_GROUPS = [
+  ["Required", ["type", "priority", "area", "requested_by"]],
+  ["Status", ["status", "assignee", "reviewer"]],
+  ["Planning", ["part_of", "sprint", "estimate", "due"]],
+];
+/** The number properties a RICE score is made of, in the order they are named (see `riceScore`). */
+const RICE_PROPS = ["reach", "impact", "confidence", "effort"];
+
+/**
+ * The fields a task's form shows, in named groups: those that are on, but for the relations, which have their
+ * own box. A project's own fields make up a RICE group when all four parts of the score are there as numbers,
+ * and the rest are Custom fields, in the setup's order. A group with no fields is left out.
+ */
+export function taskFieldGroups(setup) {
+  const shown = setup.fields.filter((f) => f.on && f.kind !== "tasks");
+  const own = shown.filter((f) => f.custom);
+  const parts = RICE_PROPS.map((p) => own.find((f) => f.prop === p && f.kind === "number"));
+  const rice = parts.every(Boolean) ? parts : [];
+  const known = FIELD_GROUPS.map(([name, keys]) => ({ name, fields: keys.map((k) => shown.find((f) => !f.custom && f.key === k)).filter(Boolean) }));
+  const placed = new Set([...known.flatMap((g) => g.fields), ...rice]);
+  return [...known, { name: "RICE", fields: rice }, { name: "Custom fields", fields: shown.filter((f) => !placed.has(f)) }]
+    .filter((g) => g.fields.length);
+}
+
 /** What a setup saves as the `tasks` part of the marker: every field, so the file reads on its own. */
 export function taskSetupJson(setup) {
   const fields = {};

@@ -10,7 +10,7 @@ import {
   mediaType, mediaAttachment, MEDIA_ACCEPT, isPdfFile, PDF_ACCEPT, captureAttachment, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate,
   splitFrontMatter, titleProblem, foldersOf, folderProblem, HIDDEN_CHARS, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
-  withProps, linkName, fieldValue, newTaskProps, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
+  withProps, linkName, fieldValue, newTaskProps, taskFieldGroups, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
   isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
   sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, githubFileUrl, assetList, assetOptions,
@@ -217,7 +217,7 @@ function noteStyle(text) {
   return [...kept].map(([name, value]) => `${name}: ${value};`).join(" ");
 }
 /** Ids of parts the app makes only when needed, so they may not be on the page yet when a note is read. */
-const APP_IDS = /^(print-note|title-menu|insert-list|note-copy-format|note-width-range|font-names|rel-task-list|repo-owners|owner-tokens|local-.*|welcome-.*|side-.*|settings-.*|board-edit-.*|help-.*|tf-.*)$/;
+const APP_IDS = /^(print-note|title-menu|insert-list|note-copy-format|note-width-range|font-names|rel-task-list|repo-owners|owner-tokens|local-.*|welcome-.*|side-.*|settings-.*|board-edit-.*|help-.*|tf-.*|tfgroup-.*)$/;
 DOMPurify.addHook("uponSanitizeElement", (node, data) => {
   if (data.tagName === "input" && node.getAttribute("type")?.toLowerCase() !== "checkbox") node.remove();
 });
@@ -3042,7 +3042,7 @@ function parentTaskLink(f, setup, props) {
     "aria-label": "Open parent task " + shownName(target), title: "Open " + shownName(target) }, icon("up"), "Open parent");
 }
 
-/** The setup's fields that are on, as pickers and inputs over a task's text. Each change saves that one line. */
+/** The setup's fields that are on, as pickers and inputs in named groups over a task's text. Each change saves that one line. */
 function taskForm(f, setup) {
   const props = noteProps(f.text);
   const tree = app.trees.get(f.repo.id);
@@ -3055,7 +3055,7 @@ function taskForm(f, setup) {
     return id;
   };
   // Relations are added and taken out in their own box, which shows them both ways.
-  const cells = setup.fields.filter((x) => x.on && x.kind !== "tasks").flatMap((field) => {
+  const cells = (field) => {
     const cur = shownValue(props[field.prop]).trim();
     const id = `tf-${field.prop}`;
     let control;
@@ -3088,9 +3088,13 @@ function taskForm(f, setup) {
     const unit = field.kind === "number" && field.unit ? h("small", { class: "muted" }, ` (${field.unit})`) : null;
     const parentLink = field.key === "part_of" ? parentTaskLink(f, setup, props) : null;
     return [h("label", { class: "tf-label", for: id }, field.label, unit), parentLink ? h("div", { class: "tf-parent-control" }, control, parentLink) : control];
-  });
-  if (!cells.length) return null;
-  return h("section", { class: "task-form", "aria-label": "Task fields" }, h("div", { class: "tf-grid" }, cells), taskPauseControls(f, setup, props), lists);
+  };
+  const groups = taskFieldGroups(setup);
+  if (!groups.length) return null;
+  // One grid for all the groups, so their columns line up.
+  const grid = h("div", { class: "tf-grid" }, groups.map((group, i) => h("div", { class: "tf-group", role: "group", "aria-labelledby": `tfgroup-${i}` },
+    h("div", { class: "tf-group-name", id: `tfgroup-${i}` }, group.name), group.fields.flatMap(cells))));
+  return h("section", { class: "task-form", "aria-label": "Task fields" }, grid, taskPauseControls(f, setup, props), lists);
 }
 
 /** Pause is task-field chrome. It records a single note, keeping its assignee and child notes as saved. */

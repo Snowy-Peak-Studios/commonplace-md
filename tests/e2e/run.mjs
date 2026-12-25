@@ -1274,8 +1274,11 @@ check(saved?.tasks?.fields?.sprint?.on === true && saved.tasks.fields.part_of.on
 // 8d. A task's fields as a form: with that setup, a task shows its ten fields; a change is one commit of that one line.
 const formTask = "Tasks/Invite a friend.md";
 await page.goto(at(formTask), { waitUntil: "networkidle0" });
-check(await until(() => document.querySelectorAll(".task-form .tf-grid > .input").length === 10, 10000),
+check(await until(() => document.querySelectorAll(".task-form .tf-grid .input").length === 10, 10000),
   "a task shows the setup's ten fields as a form");
+const fieldGroups = await page.$$eval(".task-form .tf-group", (gs) => gs.map((g) => [document.getElementById(g.getAttribute("aria-labelledby"))?.textContent, ...[...g.querySelectorAll(".input")].map((x) => x.id.slice(3))]));
+check(JSON.stringify(fieldGroups) === JSON.stringify([["Required", "type", "priority", "area", "requested_by"], ["Status", "status", "assignee"], ["Planning", "part_of", "sprint", "estimate", "due"]]),
+  "in named groups, with none empty: " + JSON.stringify(fieldGroups));
 check(await page.$eval("#tf-status", (s) => s.value).catch(() => null) === "To Do", "with its status picked");
 check(!(await page.$$eval(".props .prop-key", (k) => k.map((x) => x.textContent))).includes("status"), "and the Properties box leaves out what the form shows");
 // A task page opens with its title, then its fields, the AI estimate and its Properties, closed.

@@ -22,7 +22,7 @@ Press **Save to the repo**. The setup goes into the repo's `.commonplace.json` f
 
 ## On a task
 
-Open any task, like [[Invite a friend]]: its fields are pickers and boxes above its other properties. A change is saved to GitHub at once, one line in one commit. If the note has changes you haven't saved yet, the field changes with them and **Save** keeps both.
+Open any task, like [[Invite a friend]]: its fields are pickers and boxes above its other properties, in groups: **Required**, **Status**, **Planning**, and **Custom fields** for your own. Number fields of your own kept in `reach`, `impact`, `confidence` and `effort` make a **RICE** group. A change is saved to GitHub at once, one line in one commit. If the note has changes you haven't saved yet, the field changes with them and **Save** keeps both.
 
 A new note in `Tasks/` starts with every field that's on.
 

@@ -9,12 +9,12 @@ if(!OUT) throw Error("Give a screenshot directory."); fs.mkdirSync(OUT,{recursiv
 const browser=await puppeteer.launch({executablePath:process.env.CHROME||"C:/Program Files/Google/Chrome/Application/chrome.exe",headless:true});
 const hash=text=>createHash("sha1").update(`blob ${Buffer.byteLength(text)}\0${text}`).digest("hex");
 const json=(data,status=200)=>({status,contentType:"application/json",headers:{"Access-Control-Allow-Origin":"*"},body:JSON.stringify(data)});
-async function fixture({custom=false,readOnly=false}={}){
+async function fixture({custom=false,readOnly=false,own=null}={}){
  const context=await browser.createBrowserContext(),page=await context.newPage();await page.setBypassServiceWorker(true);page.setDefaultTimeout(10000);await page.setViewport({width:1280,height:900});
  const key=custom?"stage":"status",now=new Date(),date=days=>new Date(now.getTime()+days*86400000).toISOString().slice(0,10);
  const task=(name,status,extra="")=>`---\nid: X-${name}\n${key}: ${status}\ntype: Task\nassignee: Example User (Agent)\nsprint: "[[Sprint now]]"\npriority: Medium\narea: Code\nwork_time: 3\nestimate: 2\n${extra}---\n# ${name}\nA saved body.\n`;
  const docs={
-  ".commonplace.json":JSON.stringify({tasks:{folder:"Tasks",fields:{status:{prop:key,values:["To Do","In Progress","Testing","Paused","Done"]},type:{on:true},assignee:{on:true},sprint:{on:true},estimate:{on:true}}}}),
+  ".commonplace.json":JSON.stringify({tasks:{folder:"Tasks",fields:{status:{prop:key,values:["To Do","In Progress","Testing","Paused","Done"]},type:{on:true},assignee:{on:true},sprint:{on:true},estimate:{on:true}},...(own?{custom:own}:{})}}),
   "Tasks/Active.md":task("Active","In Progress",custom?"status: unrelated\n":""),
   "Tasks/Other.md":task("Other","In Progress").replace("area: Code","area: Docs"),
   "Tasks/Linked.md":task("Linked","In Progress",'blocked_by: ["[[Other]]", "[[Part]]", "[[Epic]]"]\n')+"\n```relations\n```\n",
@@ -23,6 +23,7 @@ async function fixture({custom=false,readOnly=false}={}){
   "Tasks/Part.md":task("Part","Paused",'part_of: "[[Epic]]"\npaused_since: "2026-01-01T00:00:00Z"\n').replace('sprint: "[[Sprint now]]"','sprint: ""'),
   "Tasks/Claimed.md":task("Claimed","To Do").replace('sprint: "[[Sprint now]]"','sprint: ""'),
   "Tasks/Finished.md":task("Finished","Done",'part_of: "[[Epic]]"\n').replace('sprint: "[[Sprint now]]"','sprint: ""'),
+  "Tasks/Clash.md":task("Clash","To Do").replace("# Clash",'<h1 id="tfgroup-0">Clash</h1>'),
   "Board.md":"# Board\n```board\ncolumns: In Progress, Paused, Done\n```\n",
   "Inbox.md":"---\nowner: Example User\n---\n# Inbox\n```top-tasks\nowner: Example User\nrange: 20\nfields: state, priority, area\n```\n",
   "Sprints/Sprint now.md":`---\nstart: ${date(-2)}\nend: ${date(10)}\n---\n# Sprint now\n\n\`\`\`sprint\nsprint: current\nshow: progress\n\`\`\`\n`,
@@ -161,4 +162,37 @@ try{
  f.holdWrite();await f.page.select("#tf-priority","High");await until("the held write",()=>f.hasWrite());await f.page.tap(".task-pause-action");
  await new Promise(r=>setTimeout(r,200));assert.equal(f.writes.length,1);f.releaseWrite();await until("both by touch",()=>f.props().priority==="High"&&f.props().status==="Paused");
  console.log("PASS by touch: a tap on Pause waits for the field");await f.context.close();
+ // 11. The fields stand in named groups, with the RICE score's parts and the project's own fields in groups of their own.
+ const own=[{name:"Component",kind:"choice",values:["App","Docs"]},...["Reach","Impact","Confidence","Effort"].map(name=>({name,kind:"number"})),{name:"Work time (AI only, minutes)",prop:"work_time",kind:"number"}];
+ f=await fixture({own});await f.page.waitForSelector("#tf-reach");const before=f.docs[file];
+ const groups=()=>f.page.$$eval(".task-form [role=group]",all=>all.map(g=>[document.getElementById(g.getAttribute("aria-labelledby")).textContent,...[...g.querySelectorAll(".input")].map(e=>e.id.slice(3))]));
+ const expected=[["Required","type","priority","area","requested_by"],["Status","status","assignee"],["Planning","part_of","sprint","estimate","due"],["RICE","reach","impact","confidence","effort"],["Custom fields","component","work_time"]];
+ assert.deepEqual(await groups(),expected);assert.equal(f.docs[file],before);assert.equal(f.writes.length,0);assert.equal(await value("#tf-work_time",f.page),"3");
+ // Tab goes through the fields in the order they are shown, from group to group.
+ await f.page.focus("#tf-type");const order=["type"];while(order.length<expected.flat().length-expected.length){await f.page.keyboard.press("Tab");order.push(await f.page.evaluate(()=>document.activeElement.id.slice(3)));if(order.length>40)break;}
+ // A date box has a stop for each of its parts.
+ assert.deepEqual([...new Set(order)].slice(0,8),["type","priority","area","requested_by","status","assignee","part_of","sprint"]);
+ await f.page.focus("#tf-reach");await f.page.keyboard.type("20");await f.page.keyboard.press("Tab");await until("Reach",()=>f.props().reach===20);await steady(f);
+ assert.equal(await f.page.evaluate(()=>document.activeElement.id),"tf-impact");
+ await f.page.select("#tf-component","Docs");await until("Component",()=>f.props().component==="Docs");await steady(f);
+ assert.equal(f.writes.length,2);assert.equal(f.docs[file].replace(/^(reach|component): .*\n/gm,""),before);
+ console.log("PASS the fields stand in named groups, and a field of each kind of group is saved as one line");
+ for(const [name,width,height] of [["desktop",1280,900],["tablet",900,1000],["phone",390,844],["small-phone",320,700]]){
+  await f.page.setViewport({width,height});await new Promise(r=>setTimeout(r,400));await f.page.$eval(".task-form",e=>{document.activeElement.blur();document.querySelector("#toast").hidden=true;e.scrollIntoView();});
+  assert.deepEqual(await groups(),expected);
+  assert.ok(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll(".task-form .input")].every(e=>{const r=e.getBoundingClientRect(),l=document.querySelector(`label[for="${e.id}"]`).getBoundingClientRect();return r.width>=90&&r.right<=innerWidth&&l.right<=r.left&&l.top<r.bottom&&l.bottom>r.top;})),"every field fits beside its label at "+width);
+  for(const scheme of ["light","dark"]){await f.page.emulateMediaFeatures([{name:"prefers-color-scheme",value:scheme}]);await new Promise(r=>setTimeout(r,200));await (await f.page.$(".task-form")).screenshot({path:`${OUT}/groups-${name}-${scheme}.png`});}
+ }
+ console.log("PASS the groups fit on desktop and phone");
+ // On paper, upright and on its side: two pairs a row, with a value never narrower than half its fair share.
+ await f.page.setViewport({width:1280,height:900});await f.page.evaluate(()=>dispatchEvent(new Event("beforeprint")));await f.page.emulateMediaType("print");
+ for(const width of [673,1001]){await f.page.setViewport({width,height:900});await new Promise(r=>setTimeout(r,200));
+  const paper=await f.page.evaluate(()=>{const grid=document.querySelector("#print-note .tf-grid");return{columns:getComputedStyle(grid).gridTemplateColumns.split(" ").map(parseFloat),names:[...grid.querySelectorAll(".tf-group-name")].map(e=>e.getBoundingClientRect().width/grid.clientWidth)};});
+  assert.equal(paper.columns.length,4,`columns at ${width}: ${paper.columns}`);assert.ok(Math.abs(paper.columns[1]-paper.columns[3])<1&&paper.columns[1]>width/8,`values at ${width}: ${paper.columns}`);assert.ok(paper.names.every(part=>part>0.99),`group names at ${width}: ${paper.names}`);}
+ await f.page.evaluate(()=>dispatchEvent(new Event("afterprint")));await f.page.emulateMediaType("screen");await f.page.setViewport({width:1280,height:900});
+ console.log("PASS and on paper, upright and on its side");
+ // An element in the note can't take a group's place as its name.
+ await f.open("Tasks/Clash.md");await f.page.waitForSelector("#tf-reach");assert.deepEqual(await groups(),expected);
+ console.log("PASS a note can't name a group");
+ assert.deepEqual(f.errors,[]);assert.deepEqual(f.unexpected,[]);await f.context.close();
 }finally{await browser.close();}

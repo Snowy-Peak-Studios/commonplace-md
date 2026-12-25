@@ -129,7 +129,17 @@ A task is a note in the tasks folder (`Tasks/` unless you change it), and its fi
   }
   ```
 
-**On a task's page**, the title comes first, then the fields that are on, as pickers and boxes (a list for choices, a date picker, a number, a page name for parent task, sprint and links), then the AI time estimate as one small line, then its other properties, folded until you open them. A change is saved at once: one line in one commit. Change several fields quickly and they're saved one after another; a field that waits is grey, with its new value. If the note has unsaved edits, the field changes with them and **Save** keeps both. A new note in the tasks folder starts with every field that's on, once a setup is saved.
+**On a task's page**, the title comes first, then the fields that are on, as pickers and boxes (a list for choices, a date picker, a number, a page name for parent task, sprint and links) in the groups below, then the AI time estimate as one small line, then its other properties, folded until you open them. A change is saved at once: one line in one commit. Change several fields quickly and they're saved one after another; a field that waits is grey, with its new value. If the note has unsaved edits, the field changes with them and **Save** keeps both. A new note in the tasks folder starts with every field that's on, once a setup is saved.
+
+The groups follow from the fields that are on, and a group with none isn't shown:
+
+| Group | Fields |
+|---|---|
+| **Required** | Type, Priority, Area, Requested by: what every task should say. The name is a reminder; the app saves a task with one of them empty |
+| **Status** | Status, Assignee, Reviewer |
+| **Planning** | Parent task, Sprint, Estimate, Due date |
+| **RICE** | your own number fields kept in `reach`, `impact`, `confidence` and `effort`, when all four are on ([RICE scoring](blocks.md#top-tasks)) |
+| **Custom fields** | the other fields you added, in the order you added them |
 
 **AI work history:** reserve `work_time` for AI-only whole minutes. An `ai-work-time` fenced block with `group: area-type` draws average minutes by area and type (`area` or `type` also work), sample counts and observed ranges. Only completed tasks in the current vault count; cancelled tasks, epics and invalid values are excluded. On unfinished tasks a read-only **AI time estimate** under the fields uses the same area and type, labels one sample provisional and leaves the manual estimate unchanged. No AI call, no measurement of people. See [Set up tasks](../example-vault/Set%20up%20tasks.md#ai-work-history).
 
