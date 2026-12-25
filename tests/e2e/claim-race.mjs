@@ -21,10 +21,11 @@ async function fixture(copy, { sprints = false } = {}) {
   await page.setViewport({ width: 1280, height: 900 });
   if (!copy) await page.evaluateOnNewDocument(() => Object.defineProperty(window, "indexedDB", { value: undefined }));
   const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
-  const task = (id) => `---\nid: ${id}\nstatus: To Do\ntype: Task\nassignee: ""\npriority: Medium\n${sprints ? 'sprint: "[[Sprint 2]]"\n' : ""}---\n# ${id}\n\nA saved body.\n`;
+  const task = (id) => `---\nid: ${id}\nstatus: To Do\ntype: Task\nassignee: ""\npriority: Medium\narea: ${id === "X-1" ? "House" : "Garden"}\n${sprints ? 'sprint: "[[Sprint 2]]"\n' : ""}---\n# ${id}\n\nA saved body.\n`;
   const docs = {
     ".commonplace.json": JSON.stringify({ tasks: { folder: "Tasks", ...(sprints ? { fields: { status: { on: true }, type: { on: true }, assignee: { on: true }, priority: { on: true }, sprint: { on: true } } } : {}) } }),
     [TASK]: task("X-1"), "Tasks/Free.md": task("X-2"),
+    "Board.md": "# Board\n\n```board\ncolumns: To Do, In Progress\n```\n",
     "Inbox.md": "---\nowner: Example User\n---\n# Inbox\n```top-tasks\nowner: Example User\nsprint: " + (sprints ? "current-then-next" : "off") + "\nrange: 5\n```\n",
     ...(sprints ? { "Sprints/Sprint 1.md": `---\nstart: ${day(-2)}\nend: ${day(5)}\n---\n# Sprint 1\n`, "Sprints/Sprint 2.md": `---\nstart: ${day(7)}\nend: ${day(14)}\n---\n# Sprint 2\n` } : {}),
   };
@@ -66,7 +67,7 @@ async function fixture(copy, { sprints = false } = {}) {
       }
       if (u.pathname.includes("/contents/")) {
         const text = docs[at()];
-        if (at() === TASK) f.reads++;
+        if (at() === TASK) { f.reads++; if (f.failRead?.()) return r.abort(); }
         return r.respond(text == null ? json({}, 404) : json({ content: Buffer.from(text).toString("base64"), sha: hash(text) }));
       }
       return r.respond(json({}, 404));
@@ -246,6 +247,123 @@ try {
     await f.end();
   }
   console.log("PASS a vault on this device: the same when the file changed between the read and the save");
+
+  // The box's other buttons and lists: someone changes the task just before the save, which GitHub refuses.
+  const say = async (f, press) => {
+    await f.page.evaluate(() => { document.querySelector("#toast").textContent = ""; });
+    await press();
+    await f.page.waitForFunction(() => document.querySelector("#toast").textContent, { timeout: 15000 });
+    return f.page.$eval("#toast", (e) => e.textContent);
+  };
+  const press = (f, label) => f.page.evaluate((label) => [...document.querySelectorAll(".suggest-row")].find((r) => r.textContent.includes("X-1")).querySelectorAll("button").forEach((b) => { if (label === "Unclaim" ? b.matches(".unclaim") : b.textContent === label) b.click(); }), label);
+  const pick = (f, value = "High") => f.page.select('.suggest-row select[aria-label="Priority of Paint the door"]', value);
+  const priority = (f) => f.page.$eval('.suggest-row select[aria-label="Priority of Paint the door"]', (e) => e.value);
+  const MEANWHILE = "Not changed: Paint the door changed on GitHub meanwhile. You see its newest state now; try again if you still want to.";
+  // The other change took the task out of the box, so the message says who has it.
+  const NOW_BO = "Not changed: Paint the door changed on GitHub meanwhile, so this no longer fits. Its status is In Progress, assigned to Bo Example.";
+  for (const copy of [true, false]) {
+    let f = await fixture(copy);
+    const lower = (t) => setProps(t, [["priority", "Low"]]) + "\nAdded by someone else.\n";
+    f.beforeSave = () => { f.beforeSave = null; f.other(TASK, lower); };
+    assert.equal(await say(f, () => pick(f)), MEANWHILE);
+    await f.page.waitForFunction(() => document.querySelector('.suggest-row select[aria-label="Priority of Paint the door"]')?.value === "Low", { timeout: 8000 });
+    assert.deepEqual([f.refused, f.saves.length], [1, 0]);
+    if (copy) { await f.page.evaluate(() => document.querySelector("#toast").classList.add("show")); await new Promise((r) => setTimeout(r, 500)); await f.page.screenshot({ path: `${OUT}/changed-meanwhile.png` }); }
+    // The next try goes on the newest version, with their text kept.
+    assert.match(await say(f, () => pick(f)), /priority is now High/);
+    assert.equal(noteProps(f.docs[TASK]).priority, "High"); assert.match(f.docs[TASK], /Added by someone else\.\n$/);
+    await f.end();
+
+    f = await fixture(copy);
+    f.beforeSave = () => { f.beforeSave = null; f.other(TASK, f.taken("Bo Example")); };
+    assert.equal(await say(f, () => press(f, "Not now")), NOW_BO);
+    await f.gone("X-1");
+    assert.equal(noteProps(f.docs[TASK]).assignee, "Bo Example"); assert.equal(f.saves.length, 0);
+    await f.end();
+
+    // Someone takes the task while a priority is picked: its row goes, so the message says who has it.
+    f = await fixture(copy);
+    f.beforeSave = () => { f.beforeSave = null; f.other(TASK, f.taken("Bo Example")); };
+    assert.equal(await say(f, () => pick(f)), "Not changed: Paint the door changed on GitHub meanwhile. Its status is In Progress, assigned to Bo Example. Try again if you still want to.");
+    await f.gone("X-1");
+    assert.deepEqual([noteProps(f.docs[TASK]).priority, f.saves.length], ["Medium", 0]);
+    await f.end();
+
+    // The area list.
+    f = await fixture(copy);
+    f.beforeSave = () => { f.beforeSave = null; f.other(TASK, lower); };
+    assert.equal(await say(f, () => f.page.select('.suggest-row select[aria-label="Area of Paint the door"]', "Garden")), MEANWHILE);
+    assert.deepEqual([noteProps(f.docs[TASK]).area, noteProps(f.docs[TASK]).priority, f.saves.length], ["House", "Low", 0]);
+    await f.end();
+
+    // Resume, from the list of paused tasks: only the text changed, then someone else resumed it and took it.
+    f = await fixture(copy);
+    assert.match(await say(f, () => press(f, "Not now")), /paused/);
+    const resume = async () => {
+      const there = () => [...document.querySelectorAll(".suggest button")].some((b) => b.textContent === "Resume" && !b.disabled);
+      await f.page.waitForFunction(there, { timeout: 8000 });
+      return say(f, () => f.page.evaluate(() => [...document.querySelectorAll(".suggest button")].find((b) => b.textContent === "Resume").click()));
+    };
+    f.beforeSave = () => { f.beforeSave = null; f.other(TASK, (t) => t + "\nAdded by someone else.\n"); };
+    assert.equal(await resume(), MEANWHILE);
+    f.beforeSave = () => { f.beforeSave = null; f.other(TASK, f.taken("Bo Example")); };
+    assert.equal(await resume(), NOW_BO);
+    assert.match(f.docs[TASK], /Added by someone else\.\n$/);
+    assert.deepEqual([noteProps(f.docs[TASK]).assignee, f.saves.length], ["Bo Example", 1]);
+    await f.end();
+
+    // A board's Edit card isn't drawn again: it takes the newest values itself, so the next try works.
+    f = await fixture(copy);
+    await f.page.evaluate(() => { location.hash = "#/race/Board.md"; });
+    await f.page.waitForSelector('[aria-label^="Edit card X-1"]', { timeout: 15000 });
+    await f.page.$eval('[aria-label^="Edit card X-1"]', (b) => b.click());
+    await f.page.waitForSelector("#board-edit-priority");
+    f.beforeSave = () => { f.beforeSave = null; f.other(TASK, (t) => setProps(t, [["priority", "Low"], ["assignee", "Cy Example"]])); };
+    assert.equal(await say(f, () => f.page.select("#board-edit-priority", "High")), "Not changed: Paint the door changed on GitHub meanwhile. Its status is To Do, assigned to Cy Example. Try again if you still want to.");
+    await f.page.waitForSelector("#board-edit-priority:enabled");
+    assert.deepEqual(await f.page.evaluate(() => ["priority", "assignee"].map((k) => document.querySelector(`#board-edit-${k}`)?.value)), ["Low", "Cy Example"]);
+    assert.match(await say(f, () => f.page.select("#board-edit-priority", "High")), /priority is now High/);
+    assert.deepEqual([noteProps(f.docs[TASK]).priority, noteProps(f.docs[TASK]).assignee, f.saves.length], ["High", "Cy Example", 1]);
+    await f.end();
+
+    // Unclaim, after someone else took it over.
+    f = await fixture(copy);
+    await f.claim();
+    await f.page.waitForSelector(".suggest-row .unclaim");
+    f.beforeSave = () => { f.beforeSave = null; f.other(TASK, f.taken("Bo Example")); };
+    assert.equal(await say(f, async () => { await press(f, "Unclaim"); await f.page.waitForSelector("dialog.modal[open] .btn.primary"); await f.page.focus("dialog.modal[open] .btn.primary"); await f.page.keyboard.press("Enter"); }), NOW_BO);
+    assert.deepEqual([noteProps(f.docs[TASK]).assignee, f.saves.length], ["Bo Example", 1]);
+    await f.end();
+
+    // Deleted meanwhile: said, and not brought back.
+    f = await fixture(copy);
+    f.beforeSave = () => { delete f.docs[TASK]; };
+    assert.equal(await say(f, () => pick(f)), "Not changed: Paint the door wasn't found on GitHub: it was moved or deleted, or your token can't open it.");
+    assert.equal(f.docs[TASK], undefined); await f.end();
+
+    // GitHub can't be read after it refused: nothing is said to be the newest state. (With a copy, the save waits there instead.)
+    if (copy) continue;
+    f = await fixture(copy);
+    f.beforeSave = () => { f.other(TASK, lower); let n = 0; f.failRead = () => ++n > 1; }; // the first read after a refusal looks for a save of ours
+    assert.match(await say(f, () => pick(f)), /^Not changed: Paint the door changed on GitHub meanwhile\. Reload to see its newest state\.$/);
+    assert.equal(f.saves.length, 0); await f.end();
+  }
+  console.log("PASS the lists, Not now, Unclaim, Resume and Edit card say that the task changed meanwhile, show its newest state and overwrite nothing");
+
+  // A change that waits on this device stays.
+  {
+    const f = await fixture(true);
+    f.offline = true; assert.match(await say(f, () => pick(f)), /priority is now High/); f.offline = false;
+    f.other(TASK, (t) => t + "\nAdded by someone else.\n");
+    const theirs = f.docs[TASK];
+    assert.equal(await say(f, () => pick(f, "Low")), "Not changed: Paint the door changed on this device and on GitHub. Open it to compare the two versions first.");
+    assert.equal(f.docs[TASK], theirs); assert.equal(f.saves.length, 0); assert.equal(await priority(f), "High", "the box shows the version kept here");
+    await f.page.evaluate(() => { location.hash = "#/race/Tasks/Paint the door.md"; });
+    await f.page.waitForFunction(() => document.querySelector("#tf-priority")?.value === "High", { timeout: 8000 });
+    assert.equal(f.docs[TASK], theirs, "opening it uploads nothing over the other version");
+    await f.end();
+  }
+  console.log("PASS the same with a change that waits on this device: it's kept, and the message says where to compare");
 
   // Offline, a claim waits on the device, as before.
   const f = await fixture(true);

@@ -4498,6 +4498,9 @@ function confirmClaim(repo, path, text) {
   }).then((ok) => { clearTimeout(timer); return Boolean(ok); });
 }
 
+const taskMissing = (repo, path) => `${shownName(path)} wasn't found on ${savedOn(repo)}: it was moved or deleted${isLocal(repo) ? "" : ", or your token can't open it"}.`;
+const changedTwice = (path) => `${shownName(path)} changed on this device and on GitHub. Open it to compare the two versions first.`;
+
 /** How many times a claim is tried while the task changes under it. */
 const CLAIM_TRIES = 3;
 
@@ -4531,7 +4534,7 @@ async function claimSuggested(repo, path, who, button, move = null, waitDays = 7
         toast(taken ? `${name} is already taken by ${taken}.` : `${name} is no longer available to claim.`, "error");
         break;
       }
-      if (again && changedHere) throw Error(`${name} changed on this device and on GitHub. Open it to compare the two versions first.`);
+      if (again && changedHere) throw Error(changedTwice(path));
       const extra = move ? [[move.prop, `[[${move.name}]]`]] : [];
       const next = await withWorkSprint(repo, path, claimTask(text, who, [...extra, ...clearWaitingDate(now), ...assignmentEdits(who)]));
       if (!next) throw Error(`${name} has no properties to change.`);
@@ -4551,7 +4554,7 @@ async function claimSuggested(repo, path, who, button, move = null, waitDays = 7
       break;
     }
   } catch (e) {
-    toast(`Not claimed: ${e.status === 404 ? `${name} wasn't found on ${savedOn(repo)}: it was moved or deleted${isLocal(repo) ? "" : ", or your token can't open it"}.` : e.message}`, "error");
+    toast(`Not claimed: ${e.status === 404 ? taskMissing(repo, path) : e.message}`, "error");
   }
   if (!refreshInboxBox(repo)) button.disabled = false;
 }
@@ -4581,11 +4584,12 @@ const RESUME = Symbol("resume");
 /**
  * Updates a task from a top tasks box in one commit. `said` (e.g.
  * "pushed to Sprint 2") is what the commit and the message say instead of "<key> set to <value>".
+ * When the task changed meanwhile, `newest` gets its newest properties, for a control that isn't drawn again.
  */
 const changeTask = (repo, path, key, wanted, picker, options) => inTurn(repo, path, picker, () => changeTaskNow(repo, path, key, wanted, picker, options));
-async function changeTaskNow(repo, path, key, wanted, picker, { said = "", also = () => [], allow = null, fresh = false } = {}) {
+async function changeTaskNow(repo, path, key, wanted, picker, { said = "", also = () => [], allow = null, fresh = false, newest = null } = {}) {
   picker.disabled = true;
-  let saved = false;
+  let saved = false, before = null;
   try {
     let data;
     try { data = await gh.readText(repo, fullPath(repo, path), { fresh, readOnly: true }); }
@@ -4594,7 +4598,7 @@ async function changeTaskNow(repo, path, key, wanted, picker, { said = "", also 
       data = await gh.readText(repo, fullPath(repo, path)); // cached offline edits still queue normally
     }
     const { text, sha } = data;
-    const now = noteProps(text);
+    const now = before = noteProps(text);
     const known = baseCache("baseProps", repo);
     const changed = allow && !allow(now);
     const setup = taskSetupOf(repo), statusKey = fieldProp(setup, "status"), done = (v) => isDoneStatus(v, setup);
@@ -4609,7 +4613,10 @@ async function changeTaskNow(repo, path, key, wanted, picker, { said = "", also 
     if (!next || next === toLf(text)) {
       known[sha] = now;
       treeChanged(repo, path, sha);
-      if (changed) toast(`${shownName(path)} changed since this box was drawn.`, "error");
+      if (changed) {
+        newest?.(now);
+        toast(`${shownName(path)} changed since this box was drawn.`, "error");
+      }
       else if (!next) toast(`${shownName(path)} has no properties to change.`, "error");
     } else {
       const id = String(now.id ?? "").trim();
@@ -4623,10 +4630,40 @@ async function changeTaskNow(repo, path, key, wanted, picker, { said = "", also 
     }
     saved = !!next;
   } catch (e) {
-    toast(`Not changed: ${e.message}`, "error");
+    const why = e.isConflict ? await changedMeanwhile(repo, path, e, { before, allow, newest }) : e.status === 404 ? taskMissing(repo, path) : e.message;
+    toast(`Not changed: ${why}`, "error");
   }
   if (!refreshInboxBox(repo)) picker.disabled = false;
   return saved;
+}
+
+/**
+ * Why a task's save was refused, in plain words. The app then knows its newest version, so what's drawn next shows that.
+ * It isn't saved again on that version: the person hasn't seen it yet. A task that also changed on this device is left alone.
+ */
+async function changedMeanwhile(repo, path, refused, { before = null, allow = null, newest = null } = {}) {
+  const name = shownName(path);
+  // The copy's file changed on this device, not the task on GitHub.
+  if (refused.onDevice && !isLocal(repo)) return `${name} changed on this device meanwhile. Open it to see.`;
+  if (copyStatus(repo, path)) return changedTwice(path);
+  try {
+    const { text, sha } = await gh.readText(repo, fullPath(repo, path), { fresh: true, readOnly: true });
+    if (copyStatus(repo, path)) return changedTwice(path); // it changed here while it was read
+    const now = noteProps(text);
+    baseCache("baseProps", repo)[sha] = now;
+    treeChanged(repo, path, sha);
+    newest?.(now); // before `allow`: a control that shows the newest values can be used again
+    const changed = `${name} changed on ${savedOn(repo)} meanwhile`;
+    // With another status or assignee it may be gone from the box now, so the message says how it is.
+    const setup = taskSetupOf(repo), valueOf = (props, field) => shownValue(props?.[fieldProp(setup, field)]).trim();
+    const status = valueOf(now, "status"), who = valueOf(now, "assignee");
+    const state = status ? ` Its status is ${status}${who ? `, assigned to ${who}` : ""}.` : "";
+    if (allow && !allow(now)) return `${changed}, so this no longer fits.${state}`;
+    if (state && (status !== valueOf(before, "status") || who !== valueOf(before, "assignee"))) return `${changed}.${state} Try again if you still want to.`;
+    return `${changed}. You see its newest state now; try again if you still want to.`;
+  } catch (e) {
+    return e.status === 404 ? taskMissing(repo, path) : `${name} changed on ${savedOn(repo)} meanwhile. Reload to see its newest state.`;
+  }
 }
 
 /** Icons, external links and images: what the sanitized HTML still needs. */
@@ -5366,7 +5403,7 @@ async function moveTaskSprint(repo, card, edits, control, said) {
 
 /** Keep both fields in one card action; each field saves independently. */
 function editBoardCard(f, card, fields) {
-  const controls = [];
+  const controls = [], refresh = [];
   let pending = null;
   const rows = fields.map((field) => {
     let current = card[field.key];
@@ -5377,6 +5414,12 @@ function editBoardCard(f, card, fields) {
         .map((value) => h("option", { value, selected: value === current }, value || "—")));
     control.id = "board-edit-" + field.key;
     controls.push(control);
+    // The task changed meanwhile: the card shows what it holds now, and the next try starts from there.
+    refresh.push((props) => {
+      current = shownValue(props[field.prop]).trim();
+      if (!list && ![...control.options].some((o) => o.value === current)) control.append(h("option", { value: current }, current));
+      control.value = current;
+    });
     control.addEventListener("change", () => {
       const value = fieldValue(field, control.value);
       if (pending || value === current) return;
@@ -5385,6 +5428,7 @@ function editBoardCard(f, card, fields) {
         said: list ? "assignee updated" : "",
         also: () => list ? assignmentEdits(value) : [],
         allow: (props) => shownValue(props[field.prop]).trim() === current,
+        newest: (props) => refresh.forEach((show) => show(props)),
       }).then((saved) => {
         if (saved) current = value;
         control.value = current;

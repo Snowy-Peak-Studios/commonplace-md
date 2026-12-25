@@ -107,7 +107,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Claim a task someone else took
 
-`node claim-race.mjs <screenshot directory>` checks Claim in a top tasks box when the task changed on GitHub meanwhile, with a fictional GitHub and no token: taken before or during the claim, only its text changed, changing again and again, deleted, also changed on this device, claimed from the next sprint, and offline; with and without the browser's own copy of the notes, and in a vault on this device.
+`node claim-race.mjs <screenshot directory>` checks Claim in a top tasks box when the task changed on GitHub meanwhile, with a fictional GitHub and no token: taken before or during the claim, only its text changed, changing again and again, deleted, also changed on this device, claimed from the next sprint, and offline; with and without the browser's own copy of the notes, and in a vault on this device. Then the box's priority and area lists, **Not now**, **Unclaim** and **Resume**, and a board's **Edit card**, when the save is refused: the message is plain, the newest state shows, and nothing is overwritten.
 
 ## Complete an inbox review
 
