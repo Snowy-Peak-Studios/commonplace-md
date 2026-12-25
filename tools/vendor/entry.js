@@ -2,14 +2,14 @@
 export { EditorState, EditorSelection, StateField, Compartment } from "@codemirror/state";
 export {
   EditorView, keymap, Decoration, ViewPlugin, WidgetType, MatchDecorator,
-  drawSelection, highlightActiveLine, placeholder, lineNumbers,
+  drawSelection, highlightActiveLine, placeholder, lineNumbers, layer, RectangleMarker,
 } from "@codemirror/view";
 export { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 export { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 export { autocompletion } from "@codemirror/autocomplete";
 export { syntaxHighlighting, syntaxTree, defaultHighlightStyle, HighlightStyle, indentUnit, StreamLanguage } from "@codemirror/language";
 export { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-export { tags } from "@lezer/highlight";
+export { tags, highlightTree, tagHighlighter } from "@lezer/highlight";
 export { yamlFrontmatter, yamlLanguage } from "@codemirror/lang-yaml";
 
 // Colours for text files other than notes: each language's parser only, with no completion or linting.

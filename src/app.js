@@ -24,7 +24,7 @@ import {
   backlogTasks, backlogParams, backlogHref, taskIds, taskIdsByPath, taskIdMatch
 } from "./vault.js";
 import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions, pixelArt } from "./markdown.js";
-import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
+import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, colourCode, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, scrollFor, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, carryProps, reviveDates } from "./bases.js";
@@ -4673,10 +4673,10 @@ async function changedMeanwhile(repo, path, refused, { before = null, allow = nu
   }
 }
 
-/** Icons, external links and images: what the sanitized HTML still needs. */
+/** Icons, external links, images and the colours of code: what the sanitized HTML still needs. */
 function decorate(root, repo, fromPath) {
   for (const a of root.querySelectorAll('a[href^="http"]')) { a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer"); } // a drawing's links have no such properties to set
-  for (const part of [fillIcons, fillLinks, fillImages, fillMedia, fillDiagrams, fillMentions, fillTaskRefs]) drawPart(() => part(root, repo, fromPath));
+  for (const part of [fillIcons, fillLinks, fillImages, fillMedia, fillDiagrams, fillMentions, fillTaskRefs, colourCode]) drawPart(() => part(root, repo, fromPath));
 }
 
 /**

@@ -11,9 +11,14 @@
 .cm-content { padding: 10px 0 40vh !important; }
 .cm-line { padding: 0 2px !important; }
 .cm-wikilink { color: var(--link); }
-/* A code file wears this device's code colours (Settings › Look › Code colours): a scheme other than the app's own puts
-   class code-scheme and its --code-* colours on <html> (src/code-colours.js), and its own box behind the code. */
-html.code-scheme .doc.code-file .cm-editor {
+/* A fenced code block in a note: its lines, over one box behind them (src/editor.js draws it under the selection). */
+.cm-line.cm-code-line { padding: 0 12px !important; font-family: var(--mono); font-size: 0.92em; color: var(--code-box-text, var(--text)); }
+.cm-code-box { border-radius: 8px; background: var(--code-box-bg, var(--code-bg)); }
+.cm-code-line .cm-wikilink { color: inherit; text-decoration: none; } /* [[1, 2]] in code is no link */
+/* A code file, and a code block in a note, wear this device's code colours (Settings › Look › Code colours): a scheme
+   other than the app's own puts class code-scheme and its --code-* colours on <html> (src/code-colours.js), and its own
+   box behind the code. */
+html.code-scheme :is(.doc.code-file .cm-editor, .cm-code-line) {
   --syn-keyword: var(--code-keyword);
   --syn-string: var(--code-string);
   --syn-number: var(--code-number);
@@ -25,15 +30,18 @@ html.code-scheme .doc.code-file .cm-editor {
   --syn-invalid: var(--code-invalid);
   --syn-link: var(--code-link);
   --syn-mono: var(--code-box-text);
+}
+html.code-scheme .doc.code-file .cm-editor {
   border-radius: var(--radius);
   background-color: var(--code-box-bg);
   color: var(--code-box-text);
 }
 html.code-scheme .doc.code-file .cm-line { padding: 0 14px !important; }
-html.code-scheme .doc.code-file .cm-content { caret-color: var(--code-box-text); }
-html.code-scheme .doc.code-file :is(.cm-cursor, .cm-dropCursor) { border-left-color: var(--code-box-text); }
-html.code-scheme .doc.code-file .cm-searchMatch { outline-color: var(--code-link); }
-html.code-scheme .doc.code-file .cm-activeLine { background-color: color-mix(in srgb, var(--code-box-text) 7%, transparent); }
+html.code-scheme :is(.doc.code-file, .cm-in-code) .cm-content { caret-color: var(--code-box-text); }
+html.code-scheme .doc.code-file :is(.cm-cursor, .cm-dropCursor),
+html.code-scheme .cm-in-code .cm-cursor { border-left-color: var(--code-box-text); }
+html.code-scheme :is(.doc.code-file, .cm-code-line) .cm-searchMatch { outline-color: var(--code-link); }
+html.code-scheme :is(.doc.code-file .cm-activeLine, .cm-code-line.cm-activeLine) { background-color: color-mix(in srgb, var(--code-box-text) 7%, transparent); }
 .cm-missing { color: var(--danger); text-decoration: underline wavy var(--danger); text-underline-offset: 3px; }
 .cm-nav {
   display: flex;

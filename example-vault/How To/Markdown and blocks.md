@@ -77,7 +77,7 @@ A small pixel-art picture turns blurry when it's shown bigger. Add `|pixel` to k
 
 ### Code and properties
 
-Put code between three backticks. A language name such as `js` lets the reader highlight the code.
+Put code between three backticks. A language name such as `js`, `python` or `sh` right after the first three colours the code by that language, in **Read** and in **Edit**. Pick the colours in **Settings › Look › Code colours**.
 
 ~~~markdown
 ```js

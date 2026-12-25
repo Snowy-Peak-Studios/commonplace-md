@@ -77,7 +77,7 @@ The choice is kept in this browser's storage, so each device has its own, and it
 
 ### Code colours
 
-**Settings › Look › Code colours** sets the colours code is shown in: code blocks in a note's reading view, and code files (`.js`, `.py`, `.json` and other text files with colours) in the editor. Pick one from the list, by mouse, touch or keyboard; the page changes at once, and a sample under the list shows the colours.
+**Settings › Look › Code colours** sets the colours code is shown in: code blocks in a note, in Read and in Edit, and code files (`.js`, `.py`, `.json` and other text files with colours) in the editor. A code block is coloured when a language the app knows stands after its three backticks, like ` ```js ` or ` ```python `; any other block stays plain. Pick one from the list, by mouse, touch or keyboard; the page changes at once, and a sample under the list shows the colours.
 
 | Choice | What it looks like |
 |---|---|
@@ -85,7 +85,7 @@ The choice is kept in this browser's storage, so each device has its own, and it
 | Monokai, Dracula, One Dark, GitHub Dark, Solarized Dark | A dark code box with that scheme's colours, on a light page too |
 | Solarized Light, GitHub Light | A light code box with that scheme's colours, on a dark page too |
 
-Each scheme brings its own background, so its colours always read well. A few of a scheme's colours are a little lighter or darker than in a code editor, so that all of them stand out from the background enough (at least 4.5:1). A note's reading view shows the code in the scheme's background and text colour; the editor colours each part of a code file (keywords, text in quotes, numbers, comments and names). A printed note or a PDF keeps the app's own light code colours. The choice is kept in this browser's storage, so each device has its own; the notes don't change.
+Each scheme brings its own background, so its colours always read well. A few of a scheme's colours are a little lighter or darker than in a code editor, so that all of them stand out from the background enough (at least 4.5:1). Each part of the code has its colour: keywords, text in quotes, numbers, comments and names. In Edit, a coloured block has the scheme's background behind it; a block that is very long (over 100,000 characters) stays plain in Read and is coloured only in Edit; code that takes too long to colour, such as one with a very long line in some languages, stays plain in both. A printed note or a PDF keeps the app's own light code colours. The choice is kept in this browser's storage, so each device has its own; the notes don't change.
 
 ### Art
 

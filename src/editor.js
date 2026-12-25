@@ -4,7 +4,7 @@ import {
   EditorState, EditorView, StateField, Compartment, keymap, Decoration, ViewPlugin, WidgetType, MatchDecorator,
   drawSelection, highlightActiveLine, placeholder, defaultKeymap, history, historyKeymap, indentWithTab,
   searchKeymap, highlightSelectionMatches, autocompletion, syntaxHighlighting, syntaxTree, HighlightStyle, markdown, markdownLanguage,
-  MergeView, tags as t, yamlFrontmatter, yamlLanguage, StreamLanguage, jsonLanguage, javascriptLanguage,
+  MergeView, layer, RectangleMarker, tags as t, highlightTree, tagHighlighter, yamlFrontmatter, yamlLanguage, StreamLanguage, jsonLanguage, javascriptLanguage,
   typescriptLanguage, jsxLanguage, tsxLanguage, cssLanguage, htmlLanguage, xmlLanguage, pythonLanguage, shell, toml,
   properties, powerShell, standardSQL, diff, go, rust, lua, ruby, dockerFile, c, cpp, java, csharp, kotlin,
 } from "../vendor/vendor.js";
@@ -145,28 +145,47 @@ const steadyEmphasis = ViewPlugin.fromClass(class {
   }
 }, { decorations: (v) => v.decorations });
 
-const highlight = HighlightStyle.define([
+/**
+ * What each kind of code colour is for; the kinds are those of src/code-colours.js. In a note one part often has more
+ * than one (a link in a list), and the later rule wins: keep the order here and below, and that of preview.css.
+ */
+const CODE_KIND_TAGS = {
+  link: [t.link, t.url],
+  meta: [t.processingInstruction, t.meta, t.quote],
+  keyword: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword, t.modifier, t.self, t.tagName],
+  string: [t.string, t.special(t.string), t.regexp, t.character, t.inserted],
+  number: [t.number, t.bool, t.null, t.atom, t.unit, t.color],
+  comment: [t.comment, t.lineComment, t.blockComment, t.docComment],
+  property: [t.propertyName, t.attributeName, t.labelName],
+  type: [t.typeName, t.className, t.namespace, t.standard(t.tagName)],
+  function: [t.function(t.variableName), t.function(t.propertyName), t.macroName],
+  invalid: [t.deleted, t.invalid],
+};
+/** The kinds that take one of the page's own colours when no scheme is on. */
+const PAGE_COLOURS = { meta: "--muted", invalid: "--danger", link: "--accent" };
+
+const kindStyle = (kind) => ({
+  tag: CODE_KIND_TAGS[kind],
+  color: PAGE_COLOURS[kind] ? `var(--syn-${kind}, var(${PAGE_COLOURS[kind]}))` : `var(--syn-${kind})`,
+  ...(kind === "comment" ? { fontStyle: "italic" } : {}),
+});
+
+/** The editor's colours. A --syn-<kind> before a page colour takes the scheme's in code (editor.css, code-scheme). */
+export const highlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: "1.45em", fontWeight: "700" },
   { tag: t.heading2, fontSize: "1.25em", fontWeight: "700" },
   { tag: t.heading3, fontSize: "1.1em", fontWeight: "700" },
   { tag: [t.heading4, t.heading5, t.heading6], fontWeight: "700" },
   { tag: t.strikethrough, textDecoration: "line-through" },
-  // A colour with a --syn-<kind> before the page's own one takes the code colours in a code file (editor.css, code-scheme).
-  { tag: [t.link, t.url], color: "var(--syn-link, var(--accent))" },
+  kindStyle("link"),
   { tag: t.monospace, fontFamily: "var(--mono)", color: "var(--syn-mono, var(--code))" },
-  { tag: [t.processingInstruction, t.meta, t.quote], color: "var(--syn-meta, var(--muted))" },
+  kindStyle("meta"),
   { tag: t.list, color: "var(--syn-link, var(--accent))" },
-  // Code and other text files
-  { tag: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword, t.modifier, t.self, t.tagName], color: "var(--syn-keyword)" },
-  { tag: [t.string, t.special(t.string), t.regexp, t.character], color: "var(--syn-string)" },
-  { tag: [t.number, t.bool, t.null, t.atom, t.unit, t.color], color: "var(--syn-number)" },
-  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: "var(--syn-comment)", fontStyle: "italic" },
-  { tag: [t.propertyName, t.attributeName, t.labelName], color: "var(--syn-property)" },
-  { tag: [t.typeName, t.className, t.namespace, t.standard(t.tagName)], color: "var(--syn-type)" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: "var(--syn-function)" },
-  { tag: [t.inserted], color: "var(--syn-string)" },
-  { tag: [t.deleted, t.invalid], color: "var(--syn-invalid, var(--danger))" },
+  ...Object.keys(CODE_KIND_TAGS).filter((kind) => kind !== "link" && kind !== "meta").map(kindStyle),
 ]);
+
+/** The same kinds as class names, for code in the reading view (preview.css). */
+const codeClasses = tagHighlighter(Object.entries(CODE_KIND_TAGS).map(([kind, tag]) => ({ tag, class: `code-${kind}` })));
 
 // The older, simpler language modes, each made into a language once, the first time it's needed.
 const streamLanguages = new Map();
@@ -212,6 +231,204 @@ export const hasLanguage = (path) => !!languageMaker(path);
 export function languageFor(path) {
   return languageMaker(path)?.() ?? null;
 }
+
+/** What people write after ``` besides the file extensions above. */
+const FENCE_NAMES = {
+  javascript: "js", node: "js", typescript: "ts", python: "py", python3: "py", shell: "sh", console: "sh", "shell-session": "sh",
+  powershell: "ps1", pwsh: "ps1", "c++": "cpp", "c#": "cs", csharp: "cs", golang: "go", rust: "rs", ruby: "rb", kotlin: "kt",
+  docker: "dockerfile", make: "makefile", mysql: "sql", postgres: "sql", postgresql: "sql", sqlite: "sql",
+};
+
+/** The language of a fenced code block, from what stands after its ```; null for none or one the app doesn't know. */
+export function fenceCodeLanguage(info) {
+  const name = /^[\w+#.-]+/.exec(String(info ?? "").trim().toLowerCase())?.[0] ?? "";
+  const key = own(FENCE_NAMES, name) || name;
+  return (own(LANGUAGES, key) || own(LANGUAGE_NAMES, key))?.() ?? null;
+}
+
+/**
+ * The older modes read a whole line in one step, which no clock can stop, and some need far longer for a long word:
+ * code with a longer line than this stays plain in them.
+ */
+export const MAX_LINE = 5000;
+function lineTooLong(text, language) {
+  if (!(language instanceof StreamLanguage)) return false;
+  for (let from = 0; from < text.length;) {
+    const end = text.indexOf("\n", from), to = end < 0 ? text.length : end;
+    if (to - from > MAX_LINE) return true;
+    from = to + 1;
+  }
+  return false;
+}
+
+const plainCode = StreamLanguage.define({ token(stream) { stream.skipToEnd(); return null; } });
+/** The time one code block may take to read in a note's editor, in ms; the editor spreads it over many short steps. */
+export const EDIT_TIME = 500;
+
+/** A language for the code blocks of a note's editor: code it can't read, or not in time, is read as plain text. */
+function guarded(language) {
+  const parser = Object.create(language.parser);
+  parser.createParse = (input, fragments, ranges) => {
+    const plain = () => plainCode.parser.createParse(input, [], ranges);
+    let parse, spent = 0, stop = null;
+    const giveUp = () => { parse = plain(); spent = -Infinity; if (stop != null) parse.stopAt(stop); };
+    try {
+      if (ranges.some((r) => lineTooLong(input.read(r.from, r.to), language))) giveUp();
+      else parse = language.parser.createParse(input, fragments, ranges);
+    } catch { giveUp(); }
+    return {
+      advance() {
+        const start = performance.now();
+        try {
+          const tree = parse.advance();
+          spent += performance.now() - start;
+          if (!tree && spent > EDIT_TIME) giveUp();
+          return tree;
+        } catch (e) {
+          if (spent === -Infinity) throw e;
+          giveUp();
+          return null;
+        }
+      },
+      get parsedPos() { return parse.parsedPos; },
+      get stoppedAt() { return parse.stoppedAt; },
+      stopAt(pos) { stop = pos; parse.stopAt(pos); },
+    };
+  };
+  return { parser };
+}
+const guards = new Map();
+/** What the note editor reads a fenced block with, from what stands after its ```; null for plain ones. */
+export function noteCode(info) {
+  const language = fenceCodeLanguage(info);
+  if (language && !guards.has(language)) guards.set(language, guarded(language));
+  return language && guards.get(language);
+}
+
+/** Longer code stays plain in the reading view, so a huge block can't hold up the page. */
+export const MAX_COLOURED = 100000;
+/**
+ * And so does code that takes longer than this to read, in ms: a few kinds of odd text (`${${${…`) need far more time
+ * and memory than their length says, and a note from someone else may hold them.
+ */
+export const BLOCK_TIME = 200;
+/** Code with more coloured parts than this stays plain too: each is an element the page has to lay out. */
+export const MAX_PARTS = 20000;
+/** What drawing one part costs the page, in ms, a little rounded up. */
+const PART_TIME = 0.01;
+
+/** The parts of a code text that have a colour, in order: { from, to, cls }. None when it can't be read in `ms`. */
+export function codeParts(text, language, ms = BLOCK_TIME) {
+  const parts = [];
+  if (!language || text.length > MAX_COLOURED || lineTooLong(text, language)) return parts;
+  const end = performance.now() + ms, parse = language.parser.startParse(text);
+  let tree = null;
+  while (!(tree = parse.advance())) if (performance.now() > end) return parts;
+  highlightTree(tree, codeClasses, (from, to, cls) => parts.push({ from, to, cls }));
+  return parts.length > MAX_PARTS ? [] : parts;
+}
+
+/**
+ * The time all code blocks share, in ms, however many calls they come in (an embedded page is one of its own): what is
+ * used comes back at half the speed of the clock, so colouring never takes more than about half of the page's time.
+ */
+export const SHARED_TIME = 600;
+const shared = { left: SHARED_TIME, at: 0 };
+function sharedTime() {
+  const now = performance.now();
+  shared.left = Math.min(SHARED_TIME, shared.left + (now - shared.at) / 2);
+  shared.at = now;
+  return shared.left;
+}
+/** A block's coloured parts, in the time that is left for it; none when it can't be read. */
+function partsInTime(text, language) {
+  const ms = Math.min(BLOCK_TIME, sharedTime());
+  if (!language || ms < 1) return [];
+  const start = performance.now();
+  let parts = [];
+  try {
+    return parts = codeParts(text, language, ms);
+  } catch (e) { // nested too deep for the reader: this block stays plain, the next ones don't
+    console.warn("A code block stays plain:", e.message);
+    return [];
+  } finally {
+    shared.left -= performance.now() - start + parts.length * PART_TIME;
+    shared.at = performance.now();
+  }
+}
+
+/** Colours the code blocks of a note in the reading view by their language. Their text stays as it is. */
+export function colourCode(root) {
+  for (const code of root.querySelectorAll('pre > code[class*="language-"]')) {
+    const name = [...code.classList].find((c) => c.startsWith("language-"));
+    if (!name || code.children.length) continue;
+    const text = code.textContent, out = document.createDocumentFragment();
+    let at = 0;
+    for (const { from, to, cls } of partsInTime(text, fenceCodeLanguage(name.slice("language-".length)))) {
+      if (from > at) out.append(text.slice(at, from));
+      const span = document.createElement("span");
+      span.className = cls;
+      span.textContent = text.slice(from, to);
+      out.append(span);
+      at = to;
+    }
+    if (at) { out.append(text.slice(at)); code.replaceChildren(out); }
+  }
+}
+
+// ---- code blocks in a note's editor ----
+
+const CODE_LINE = Decoration.line({ class: "cm-code-line" });
+
+/** The fenced blocks with a language the app knows, between from and to: { from, to }, their fences included. */
+export function codeBlocks(state, from = 0, to = state.doc.length) {
+  const blocks = [];
+  syntaxTree(state).iterate({ from, to, enter: (n) => {
+    if (n.name !== "FencedCode") return;
+    const info = n.node.getChild("CodeInfo");
+    if (info && fenceCodeLanguage(state.sliceDoc(info.from, info.to))) blocks.push({ from: n.from, to: n.to });
+    return false;
+  } });
+  return blocks;
+}
+
+const sameTree = (u) => syntaxTree(u.startState) === syntaxTree(u.state);
+
+/** Marks the lines of a code block, and the editor while the cursor is in one (its colour then has to show on the box). */
+const codeLines = ViewPlugin.fromClass(class {
+  constructor(view) { this.draw(view); }
+  update(u) { if (u.docChanged || u.viewportChanged || u.selectionSet || !sameTree(u)) this.draw(u.view); }
+  draw(view) {
+    const { doc, selection: { main } } = view.state, lines = new Set();
+    for (const range of view.visibleRanges) for (const block of codeBlocks(view.state, range.from, range.to)) {
+      for (let n = doc.lineAt(Math.max(block.from, range.from)).number, last = doc.lineAt(Math.min(block.to, range.to)).number; n <= last; n++) lines.add(doc.line(n).from);
+    }
+    this.decorations = Decoration.set([...lines].sort((a, b) => a - b).map((at) => CODE_LINE.range(at)));
+    this.cursorInCode = lines.has(doc.lineAt(main.head).from);
+  }
+}, {
+  decorations: (v) => v.decorations,
+  provide: (plugin) => EditorView.editorAttributes.of((view) => (view.plugin(plugin)?.cursorInCode ? { class: "cm-in-code" } : null)),
+});
+
+/** The box behind a code block. It's a layer of its own under the selection's, which a line's background would hide. */
+const codeBoxes = layer({
+  above: false,
+  class: "cm-code-boxes",
+  update: (u) => u.docChanged || u.viewportChanged || u.geometryChanged || !sameTree(u),
+  markers(view) {
+    const { scrollDOM, contentDOM } = view, origin = scrollDOM.getBoundingClientRect(), content = contentDOM.getBoundingClientRect();
+    const left = content.left - origin.left + scrollDOM.scrollLeft, top = view.documentTop - origin.top + scrollDOM.scrollTop;
+    const seen = new Map(view.visibleRanges.flatMap(({ from, to }) => codeBlocks(view.state, from, to)).map((b) => [b.from, b]));
+    return [...seen.values()].map(({ from, to }) => {
+      const start = view.lineBlockAt(from).top + padAbove(view, view.state.doc.lineAt(from).number - 1); // Match lines may keep space above it
+      return new RectangleMarker("cm-code-box", left, top + start, content.width, view.lineBlockAt(to).bottom - start);
+    });
+  },
+});
+
+/** Markdown for a note's editor, with the code in its fenced blocks coloured by its language. */
+export const noteLanguage = () => [yamlFrontmatter({ content: markdown({ base: markdownLanguage, codeLanguages: noteCode }) }), codeLines, codeBoxes];
 
 /** Colours from the page's own light and dark tokens, so the editor follows the page. */
 const theme = EditorView.theme({
@@ -293,7 +510,7 @@ export function createEditor(parent, text, { onChange, resolve, isMarkdown = tru
           key: a.shortcut, run: (view) => { formatEditor(view, a.id); return true; },
         }))) : [],
         baseExtensions(),
-        isMarkdown ? [yamlFrontmatter({ content: markdown({ base: markdownLanguage }) }), linkMarks(resolve), steadyEmphasis] : [],
+        isMarkdown ? [noteLanguage(), linkMarks(resolve), steadyEmphasis] : [],
         !isMarkdown && language ? [language.extension, EditorView.contentAttributes.of({ spellcheck: "false", autocapitalize: "off" })] : [],
         vault ? protectNavBox : [],
         isMarkdown && !readOnly ? pickers(people, tasks) : [],

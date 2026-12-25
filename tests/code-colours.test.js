@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   CODE_COLOURS, CODE_TOKENS, CODE_KINDS, CODE_COLOUR_PROPS, DEFAULT_CODE_COLOURS, codeColoursId, codeScheme, codeColourProps, applyCodeColours,
 } from "../src/code-colours.js";
+import { highlight } from "../src/editor.js";
 
 // WCAG 2 contrast: relative luminance of sRGB colours, (lighter + 0.05) / (darker + 0.05).
 const channel = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
@@ -66,13 +67,11 @@ test("the app's own code colours read on the page and in a code box, light and d
 });
 
 test("in a code file with a scheme on, every colour the editor can give code comes from the scheme and reads on its box", () => {
-  const editor = readFileSync(new URL("../src/editor.js", import.meta.url), "utf8");
   const css = readFileSync(new URL("../src/styles/editor.css", import.meta.url), "utf8");
-  const styles = editor.slice(editor.indexOf("HighlightStyle.define(["), editor.indexOf("]);", editor.indexOf("HighlightStyle.define([")));
-  const used = [...styles.matchAll(/color: "var\((--[a-z-]+)/g)].map((m) => m[1]);
+  const used = highlight.specs.map((spec) => spec.color?.match(/^var\((--[a-z-]+)/)?.[1]).filter(Boolean);
   assert.ok(used.length >= 10, "the editor's colours are found");
-  const rule = css.match(/html\.code-scheme \.doc\.code-file \.cm-editor \{([^}]*)\}/)?.[1];
-  assert.ok(rule, "editor.css has the code-scheme rule for a code file");
+  const rule = css.match(/html\.code-scheme :is\(\.doc\.code-file \.cm-editor, \.cm-code-line\) \{([^}]*)\}/)?.[1];
+  assert.ok(rule, "editor.css has the code-scheme rule for a code file and a note's code block");
   for (const name of new Set(used)) {
     const to = rule.match(new RegExp(`${name}:\\s*var\\((--code-[a-z-]+)\\)`))?.[1];
     assert.ok(to, `${name} (used in src/editor.js) is given a scheme colour in a code file`);
@@ -133,4 +132,20 @@ test("putting a scheme on the page sets its colours, and the app's own takes the
   assert.deepEqual([...root.props.keys()], ["--read-font"]);
   assert.equal(root.classes.size, 0);
   assert.equal(root.dataset.codeColours, "app");
+});
+
+test("the reading view has a colour for every kind of code, the page's own three among them read in a code box", () => {
+  const css = readFileSync(new URL("../src/styles/preview.css", import.meta.url), "utf8");
+  const tokens = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
+  const dark = tokens.indexOf("prefers-color-scheme: dark");
+  const value = (part, name) => part.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1];
+  for (const kind of CODE_KINDS) {
+    const own = css.match(new RegExp(`:is\\(\\.preview pre, \\.code-sample\\) \\.code-${kind} \\{ color: var\\(--code-${kind}, var\\((--[a-z-]+)\\)\\)`))?.[1];
+    assert.ok(own, `${kind} has a colour in preview.css`);
+    for (const part of [tokens.slice(0, dark), tokens.slice(dark)]) {
+      const ratio = contrast(value(part, own), value(part, "--code-bg"));
+      assert.ok(ratio >= 4.5, `${own} on --code-bg: ${ratio.toFixed(2)}:1`);
+    }
+    assert.ok(css.slice(css.indexOf("#print-note {")).includes(`--code-${kind}: initial`), `paper leaves out a scheme's ${kind}`);
+  }
 });
