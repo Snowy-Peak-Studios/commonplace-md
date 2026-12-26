@@ -17,7 +17,7 @@ The loop reuses the other skills: `sort-inbox`, `start-task` and `wrap-up-task`.
 ## 2. Each pass
 
 1. **Pull**: `git pull --rebase --autostash`, in your own folder.
-2. **Sort the inbox**, right before you pick: the `sort-inbox` skill, steps 2 to 7 (you pulled already): new task lines into tasks and answers to your questions acted on; then the mentions of your agent (`@your-agent`, the inbox's `agent_mention`), as `AGENTS.md`, Mentions, says. Skip its last step: in a loop you don't wait for a go-ahead; "run the work loop" was it.
+2. **Sort the inbox**, right before you pick: the `sort-inbox` skill, steps 2 to 7 (you pulled already): new task lines into tasks and answers to your questions acted on; then the mentions of your agent (`@your-agent`, the inbox's `agent_mention`, and the groups `@all` and `@allagents`), as `AGENTS.md`, Mentions, says. Skip its last step: in a loop you don't wait for a go-ahead; "run the work loop" was it.
 3. **Pick** the next ready task, in the order of your person's **Tasks for today** box (the ` ```top-tasks ` block in their inbox):
    - first, tasks your person claimed for you: `assignee` their name alone, not done and not in Testing;
    - then free tasks, as the box picks them: only its `areas`, its `sprint`, in its `order`;

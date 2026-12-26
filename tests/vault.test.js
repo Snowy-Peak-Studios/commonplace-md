@@ -1128,6 +1128,11 @@ test("@all, @allhumans and @allagents mean only the people and agents the vault'
   assert.deepEqual(texts("ann-example", comment), ["@all me too"]);
   assert.deepEqual(texts("bob-example", comment), ["@all please read"]);
   assert.deepEqual(texts("anns-agent", comment), ["@all please read", "@all me too"]);
+  // Many mentions in one long comment take one look for its reply, not one each.
+  const long = "```comments\n- **ann-example** · 2026-01-02 10:00 UTC\n\n" + "    Hey @bob-example look\n".repeat(20000) + "\n- **bob-example** · 2026-01-02 11:00 UTC\n\n    @ann-example done\n```";
+  const start = performance.now(), many = findMentions(long);
+  assert.ok(performance.now() - start < 3000, "a long comment is read in time");
+  assert.equal(many.filter((m) => m.login === "bob-example" && m.answered).length, 20000);
   assert.equal(findMentions(comment.replaceAll("@all", "@cy")).some((m) => "by" in m), false, "other mentions are as before");
 });
 

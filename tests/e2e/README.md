@@ -63,8 +63,6 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## PDF export check
 
-`node group-mentions.mjs <output-folder>` checks `@all`, `@allhumans` and `@allagents` in a made-up vault: who gets them in Needs attention, Seen for one person only, what `@` offers and what Read mode says, on desktop and phone, light and dark.
-
 `node export-boxes.mjs <output-folder>` exports a made-up inbox and a page with the blocks that load by themselves while they still load: the PDF has their content and the reviews' small pictures, a box or picture that never comes or fails is named and holds nothing up (two cases wait out the 15 seconds), and the browser's own print names what isn't there.
 
 `node export-pdf.mjs <output-folder>` uses local fixtures without a token or remote requests. It intercepts the print dialog, exports real A4 PDFs in desktop/phone light/dark modes, and checks expanded folds, callouts, embedded content, lazy images, Mermaid diagrams, a multi-page table, task field values and history, a long note (paragraphs, a list, a table, and a code block, a paragraph, a callout and a diagram taller than a page) at desktop and phone width, and a long task shaped like a real one (its fields box, its blocks, history lines full of code chips and task IDs, and notes where dozens of path, hash, link and highlight chips wrap) at desktop and phone width and in the middle column with no line length limit, with no line, row or code line crossing a page cut, no heading left at a page's end, no wrapped code chip painted over the text beside it, every picture and diagram on one page and no bigger than its own size, and the task fields box in its two columns across the paper, a table longer than a page at desktop and phone width (the same layout at both, its header row at the top of every page it continues on, no short word broken inside a cell, long links and hashes inside the paper), control removal, cleanup and unsaved drafts. Render the PDFs for visual review. The final native print/share sheet on mobile still depends on the browser and operating system.
@@ -80,6 +78,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 ## Comment reply check
 
 `node comment-reply.mjs <screenshots-folder>` makes a local browser vault with fictional people: a mention in a task's Comments and an unrelated one in another note. It replies with **Post** in the Comments box and checks the saved dated comment, that the answered mention leaves Needs attention while the other stays, and that the Inbox dot agrees, before and after a reload. The Comments box must be one line high when empty, keep its text off the edge, grow with it and then scroll, on desktop and phone, light and dark. No token or remote calls.
+
+## Group mentions check
+
+`node group-mentions.mjs <output-folder>` checks `@all`, `@allhumans` and `@allagents` in a made-up vault: who gets them in Needs attention and the Inbox dot, Seen for one person only, what `@` offers and what Read mode says, on desktop and phone, light and dark.
 
 ## Search results
 

@@ -34,7 +34,7 @@ async function start() {
   }
   await page.evaluate(() => { // what the app keeps from a vault's notes, a draft, and an art choice of someone called garden
     for (const id of ["shopping", "garden"]) {
-      localStorage.setItem(`commonplace:mentions4:${id}`, '{"x":["Words of a note"]}');
+      localStorage.setItem(`commonplace:mentions5:${id}`, '{"x":["Words of a note"]}');
       localStorage.setItem(`commonplace:folds:${id}:Home.md`, '["Welcome"]');
       localStorage.setItem(`commonplace:draft:${id}:Bread.md`, '{"text":"# Bread, a draft","sha":"x","at":1}');
     }

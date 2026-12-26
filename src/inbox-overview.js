@@ -7,6 +7,7 @@ import { reviewTasks, assignmentTasks, sortAssignments, findMentions, mentionsOf
 export const OVERVIEW_KINDS = ["reviews", "questions", "assignments", "mentions", "new-tasks"];
 const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
 const text = (v) => typeof v === "string" ? v.trim() : "";
+const folderOf = (path) => path.slice(0, path.lastIndexOf("/") + 1);
 const allowed = (value, keys) => Object.keys(value).every((key) => keys.includes(key));
 export function overviewPath(value, { folder = false } = {}) {
   const p = text(value).replace(/\\/g, "/");
@@ -150,7 +151,8 @@ export function overviewRows({ notes, setup, source, options, inboxProps = {} })
     if (!reviewPaths.has(t.path)) add("assignments", t.path, (t.id ? t.id + " " : "") + t.path.split("/").at(-1).replace(/\.md$/i, ""), "Assigned to you", { identity: t.key });
   }
   if (options.show.includes("mentions") && source.login) {
-    const groups = vaultGroups([{ path: source.inbox, props: inboxProps }]);
+    const groups = vaultGroups([{ path: source.inbox, props: inboxProps }, // and the inboxes beside it, for a person called "all"
+      ...notes.filter((n) => n.path !== source.inbox && folderOf(n.path) === folderOf(source.inbox))]);
     const mentions = notes.flatMap((n) => mentionsOf(findMentions(n.text), source.login, groups).map((m) => ({ ...m, path: n.path })));
     for (const m of sortMentions(mentions, inboxProps.seen_mentions).open) add("mentions", m.path, m.path.split("/").at(-1).replace(/\.md$/i, ""), m.text, { heading: m.heading, identity: `${m.line}:${m.text}` });
   }

@@ -3546,7 +3546,7 @@ function fillTaskRefs(root, repo) {
 /**
  * Each `@login` of a person with an inbox becomes a link to that inbox, and each `@name` of their agent
  * (`agent_mention`) a link to the same inbox, which the agent sorts. A group (`@all`) has no page of its own: it
- * says who is in it. Any other stays plain text.
+ * says who is in it, also when pressed. Any other stays plain text.
  */
 function fillMentions(root, repo) {
   const spans = [...root.querySelectorAll("span.mention")];
@@ -3557,8 +3557,10 @@ function fillMentions(root, repo) {
       const p = byLogin.get(String(span.dataset.login).toLowerCase());
       if (!p || !span.isConnected) continue;
       if (p.group) {
-        span.classList.add("group");
-        span.title = `${p.name}: ${p.members.map((m) => m.name).join(", ")}`;
+        // Not a <button>: the PDF export leaves those out.
+        const said = `${p.name}: ${p.members.map((m) => m.name).join(", ")}`, tell = () => toast(said, "info", 6000);
+        span.replaceWith(h("span", { class: "mention group", role: "button", tabindex: "0", title: said, onclick: tell,
+          onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tell(); } } }, span.textContent));
         continue;
       }
       const title = p.agent ? `${p.name}: it finds this when it sorts ${p.owner}'s inbox` : `${p.name}'s inbox`;

@@ -10,12 +10,12 @@ fs.mkdirSync(OUT, { recursive: true });
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true });
 const errors = [], remote = [], failed = [];
 const check = (name, test) => { try { test(); } catch (e) { failed.push(name); console.log(`FAIL ${name}: ${e.message.split("\n").slice(0, 14).join(" ").slice(0, 700)}`); return; } console.log(`PASS ${name}`); };
-const F = "```", box = (login) => `${F}needs-attention\nshow: mentions\nlogin: ${login}\n${F}\n`;
+const F = "```", box = (login, owner) => `${F}needs-attention\nshow: mentions\nowner: ${owner}\nlogin: ${login}\n${F}\n`;
 const docs = {
   "Home.md": "# Home\n",
-  "Inboxes/Ann.md": `---\nowner: Ann Example\ngithub: ann-example\nagent_mention: anns-agent\n---\n# Ann\n\n${box("ann-example")}`,
-  "Inboxes/Bob.md": `---\nowner: Bob Example\ngithub: bob-example\n---\n# Bob\n\n${box("bob-example")}`,
-  "Stranger.md": `# Stranger\n\n${box("not-in-this-vault")}`,
+  "Inboxes/Ann.md": `---\nowner: Ann Example\ngithub: ann-example\nagent_mention: anns-agent\n---\n# Ann\n\n${box("ann-example", "Ann Example")}`,
+  "Inboxes/Bob.md": `---\nowner: Bob Example\ngithub: bob-example\n---\n# Bob\n\n${box("bob-example", "Bob Example")}`,
+  "Stranger.md": `# Stranger\n\n${box("not-in-this-vault", "Someone Else")}`,
   "News.md": `# News\n\n@all The plan is new, please read it.\n@bob-example Read it.\n\n@allhumans Lunch is at noon.\n\n@allagents Use the new template.\n\nAsk @ann-example, or @all of us, about it. Not \`@all\` or all@all.example.\n\n${F}comments\n- **ann-example** · 2026-01-02 10:00 UTC\n\n    @all Ann wrote this comment.\n${F}\n`,
 };
 const page = await (await browser.createBrowserContext()).newPage();
@@ -61,19 +61,36 @@ check("Bob gets them too, with Ann's comment; the reply under the first one does
 const stranger = await rows("Stranger.md");
 check("a login no inbox has gets none", () => assert.deepEqual(stranger.open, []));
 
-await rows("Inboxes/Ann.md");
-await page.evaluate((text) => [...document.querySelectorAll(".attention-list > li")].find((li) => li.querySelector(":scope > .attention-text")?.textContent === text).querySelector(".attention-seen-btn").click(), PLAN);
-await page.waitForFunction(() => document.querySelector(".attention-seen .attention-list > li"));
-await new Promise((r) => setTimeout(r, 500));
+/** Presses Seen on a row of Ann's box and opens it again. */
+const markSeen = async (text) => {
+  const before = (await rows("Inboxes/Ann.md")).seen.length;
+  await page.evaluate((text) => [...document.querySelectorAll(".attention-list > li")].find((li) => li.querySelector(":scope > .attention-text")?.textContent === text).querySelector(".attention-seen-btn").click(), text);
+  await page.waitForFunction((n) => document.querySelectorAll(".attention-seen .attention-list > li").length > n, {}, before);
+  await new Promise((r) => setTimeout(r, 500));
+};
+const dot = (on) => page.waitForFunction((on) => document.querySelector("#inbox-btn").classList.contains("has-dot") === on, { timeout: 5000 }, on).then(() => true, () => false);
+await markSeen(PLAN);
 const annLater = await rows("Inboxes/Ann.md"), bobLater = await rows("Inboxes/Bob.md");
 await page.screenshot({ path: `${OUT}/box.png` });
 check("Seen clears it for Ann, also after a reload, and only for Ann", () => { assert.deepEqual(annLater.seen, [PLAN]); assert.equal(annLater.open.includes(PLAN), false); assert.ok(bobLater.open.includes(PLAN)); });
+
+await markSeen(ASK);
+await rows("Inboxes/Ann.md");
+const lit = await dot(true); // only @allhumans is left
+await markSeen(LUNCH);
+await rows("Inboxes/Ann.md");
+const out = await dot(false);
+check("a group mention alone lights the Inbox dot, until it's seen", () => assert.deepEqual([lit, out], [true, true]));
 
 for (const [name, width, scheme] of [["desktop-light", 1280, "light"], ["desktop-dark", 1280, "dark"], ["phone-light", 390, "light"], ["phone-dark", 390, "dark"]]) {
   await page.setViewport({ width, height: 844 });
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
   await open("News.md");
   await page.waitForSelector(".mention.group");
+  // By touch on the phone, by keyboard on a computer: it says who is in the group.
+  if (width < 700) await page.click(".note-body .mention.group"); else { await page.focus(".note-body .mention.group"); await page.keyboard.press("Enter"); }
+  const told = await page.$eval("#toast", (t) => (t.classList.contains("show") ? t.textContent : ""));
+  check(`${name}: pressing a group says who is in it`, () => assert.equal(told, "Everyone in this vault: Ann Example, Bob Example, Ann Example's agent"));
   const said = await page.$$eval(".note-body .mention.group", (all) => all.map((m) => [m.textContent, m.title]));
   check(`${name}: Read mode says who is in each group`, () => {
     assert.deepEqual(said.slice(0, 3), [["@all", "Everyone in this vault: Ann Example, Bob Example, Ann Example's agent"], ["@allhumans", "All people in this vault: Ann Example, Bob Example"], ["@allagents", "All agents in this vault: Ann Example's agent"]]);
@@ -88,7 +105,11 @@ await open("News.md");
 await page.click("#mode button:nth-child(2)");
 await page.click(".cm-content");
 await page.keyboard.down("Control"); await page.keyboard.press("Home"); await page.keyboard.up("Control");
-await page.keyboard.press("End"); await page.keyboard.type("\n\n@all");
+await page.keyboard.press("End"); await page.keyboard.type("\n\n@");
+await page.waitForSelector(".cm-tooltip-autocomplete li");
+const bare = await page.$$eval(".cm-tooltip-autocomplete li .cm-completionLabel", (l) => l.map((x) => x.textContent));
+check("after a bare @, people and agents come first and the groups last", () => assert.deepEqual(bare, ["@ann-example", "@anns-agent", "@bob-example", "@all", "@allagents", "@allhumans"]));
+await page.keyboard.type("all");
 await page.waitForSelector(".cm-tooltip-autocomplete li");
 const offered = await page.$$eval(".cm-tooltip-autocomplete li", (l) => l.map((x) => x.textContent));
 await page.screenshot({ path: `${OUT}/typing.png` });

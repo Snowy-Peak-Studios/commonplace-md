@@ -465,8 +465,8 @@ const baseExtensions = () => [
 
 /** A Markdown (or plain text) editor. `onChange(text)` runs on every edit. */
 /**
- * Typing `@` offers the vault's people (`people()` gives [{ login, name }], maybe later); picking one writes
- * `@login`. Not right after a letter, a digit or `.+-_/@`, so an email doesn't open it.
+ * Typing `@` offers the vault's people (`people()` gives [{ login, name, group }], maybe later), the groups last, so
+ * that Enter after a bare `@` never mentions everyone; picking one writes `@login`. Not right after a letter, a digit or `.+-_/@`, so an email doesn't open it.
  */
 const mentionSource = (people) => async (ctx) => {
   const word = ctx.matchBefore(/@[A-Za-z0-9-]*/);
@@ -477,7 +477,7 @@ const mentionSource = (people) => async (ctx) => {
   if (!list.length) return null;
   return {
     from: word.from,
-    options: list.map((p) => ({ label: `@${p.login}`, detail: p.name !== p.login ? p.name : undefined, apply: `@${p.login}` })),
+    options: list.map((p) => ({ label: `@${p.login}`, detail: p.name !== p.login ? p.name : undefined, apply: `@${p.login}`, boost: p.group ? -50 : 0 })),
     validFor: /^@[A-Za-z0-9-]*$/,
   };
 };

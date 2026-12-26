@@ -1123,10 +1123,10 @@ export function findMentions(text) {
   const lines = (fm ? src.slice(fm.length) : src).split("\n");
   const prose = [...proseLines(lines)];
   const out = [];
-  let heading = "", questionId = "", by = "";
+  let heading = "", questionId = "", by = "", next; // `next`: the reply after this comment, looked for once
   for (const [at, { line, text: saidLine, section }] of prose.entries()) {
     const header = section === "comments" && /^ {0,3}- /.test(saidLine) ? commentHeader(saidLine.trimStart().slice(2)) : null;
-    if (section !== "comments" || header) { questionId = ""; by = header?.login ?? ""; }
+    if (section !== "comments" || header) { questionId = ""; by = header?.login ?? ""; next = undefined; }
     const association = section === "comments" && /^\s*<!-- answer-to: ([\w-]+ \S+) -->\s*$/.exec(saidLine);
     if (association) questionId = association[1];
     const h = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(saidLine);
@@ -1137,7 +1137,7 @@ export function findMentions(text) {
       if (seen.has(m[2].toLowerCase())) continue;
       seen.add(m[2].toLowerCase());
       const said = saidLine.trim();
-      const reply = REPLY.exec(lines[line + 1] ?? "") || (section === "comments" ? nextCommentReply(prose, at) : null);
+      const reply = REPLY.exec(lines[line + 1] ?? "") || (section === "comments" ? next ??= nextCommentReply(prose, at) ?? false : null);
       out.push({ login: m[2], line: skipped + line + 1, heading: section ? NOTE_SECTIONS[section] : heading,
         ...(questionId ? { questionId } : {}),
         ...(by && isGroupName(m[2]) ? { by } : {}),

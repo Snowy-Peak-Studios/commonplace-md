@@ -75,6 +75,8 @@ test('a group mention reaches a source inbox that declares its login, once',()=>
  const rows=(inboxProps)=>overviewRows({notes,setup:taskSetup(null),source,options:show,inboxProps}).map(r=>r.detail);
  assert.deepEqual(rows({owner:source.person,github:source.login}),['@all read this']);
  assert.deepEqual(rows({owner:source.person}),[]);
+ notes.push({path:source.inbox.replace(/[^/]*$/,'Al.md'),text:'',props:{github:'all'},sha:'2'});
+ assert.deepEqual(rows({owner:source.person,github:source.login}),[],'someone called all keeps the name');
 });
 
 test('source workers have bounded concurrency and stop starting reads after invalidation',async()=>{

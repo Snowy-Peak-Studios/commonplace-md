@@ -285,7 +285,7 @@ select.chip.pick:disabled { opacity: 0.6; cursor: progress; }
 .chip.prio-high { color: var(--danger); border-color: var(--danger-soft); background: var(--danger-soft); }
 .mention { color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 3px; font-weight: 550; text-decoration: none; }
 a.mention:hover { text-decoration: underline; }
-.mention.group { cursor: help; }
+.mention.group { cursor: pointer; }
 .cm-tooltip.cm-tooltip-autocomplete { background: var(--bg-raise); border: 1px solid var(--line-strong); border-radius: 8px; color: var(--text); overflow: hidden; }
 .cm-tooltip.cm-tooltip-autocomplete > ul > li { padding: 4px 10px !important; }
 .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--accent-soft); color: var(--text); }
