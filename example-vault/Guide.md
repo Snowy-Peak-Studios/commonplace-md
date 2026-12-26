@@ -31,6 +31,7 @@ What a note can hold. Open this page in Edit mode to see how each part is writte
 - A link to a heading, with its own text: [[Home#How saving works|how saving works]]
 - A bare name finds the page in any folder: [[Make a note template]]
 - Normal Markdown links work too: [the Markdown guide](https://commonmark.org/help/)
+- A GitHub link to a file of a vault you have, like `https://github.com/you/notes/blob/main/Page.md`, opens that file in the app. Paste one from a chat into **Search pages**.
 
 ## Mentions
 

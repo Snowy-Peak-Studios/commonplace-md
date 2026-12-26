@@ -549,10 +549,11 @@ export function githubFileLink(href) {
   for (const seg of u.pathname.split("/").slice(1)) {
     let s;
     try { s = decodeURIComponent(seg); } catch { return null; }
-    if (!s || s === "." || s === ".." || /[\u0000-\u001f\u007f\\]/.test(s)) return null;
+    if (!s || s === "." || s === ".." || s.includes("\\") || HIDDEN_CHARS.test(s)) return null;
     segs.push(s);
   }
   const [owner, repo, kind, ...rest] = segs;
+  if (![owner, repo].every((s) => /^[\w.-]+$/.test(s ?? ""))) return null; // GitHub's own names: they're shown on a page
   if ((kind !== "blob" && kind !== "raw") || rest.length < 2 || rest.join("/").split("/").some((s) => !s || s === "." || s === "..")) return null;
   let address = u.hash.slice(1);
   try { address = decodeURIComponent(address); } catch { /* as written */ }
@@ -585,15 +586,16 @@ export function sharedFile(link, repos, current = null) {
 
 /**
  * The app's address for a file on GitHub, the same on every device: `#/open/github.com/owner/repo/blob/main/A%20page.md`,
- * with `?h=%23goals` for a heading. It names the repo and not a vault's ID, which can differ between devices.
+ * with `?h=%23goals` for a heading and `q` for what GitHub has after a `?`. It names the repo and not a vault's ID, which can differ between devices.
  */
 export function sharedHash(url) {
   const u = new URL(url);
-  return `#/open/github.com${u.pathname}` + (u.hash.length > 1 ? `?h=${encodeURIComponent(u.hash)}` : "");
+  const more = [["h", u.hash], ["q", u.search]].filter(([, v]) => v.length > 1).map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+  return `#/open/github.com${u.pathname}` + (more.length ? `?${more.join("&")}` : "");
 }
 
-/** The GitHub address in such an address of the app: `parts` after `#/open/`, decoded, and its heading. */
-export const sharedUrl = (parts, heading = null) => `https://${parts.map(encodeURIComponent).join("/")}${heading?.startsWith("#") ? heading : heading ? `#${encodeURIComponent(heading)}` : ""}`;
+/** The GitHub address in such an address of the app: `parts` after `#/open/`, decoded, its heading and its `q`. */
+export const sharedUrl = (parts, heading = null, search = null) => `https://${parts.map(encodeURIComponent).join("/")}${search?.startsWith("?") ? search : ""}${heading?.startsWith("#") ? heading : heading ? `#${encodeURIComponent(heading)}` : ""}`;
 
 /** The path a relative `target` in the file at `fromPath` means, `.` and `..` worked out; null above the top, or for the top itself. */
 export function joinPath(fromPath, target) {

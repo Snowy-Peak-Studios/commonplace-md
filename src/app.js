@@ -1150,7 +1150,7 @@ async function route() {
   // Help works before anything is set up: it's how to set it up.
   if (parts[0] === "help") return showHelp(parts[1], heading);
   // #/open/github.com/<owner>/<repo>/blob/<branch>/<path>: a file on GitHub, in the vault here that has it.
-  if (parts[0] === "open" && parts[1] === "github.com") return openShared(sharedUrl(parts.slice(1), heading));
+  if (parts[0] === "open" && parts[1] === "github.com") return openShared(sharedUrl(parts.slice(1), heading, params.get("q")));
   if (!app.token && !app.repos.some(isLocal)) return showWelcome(store.get("join"));
   document.body.classList.remove("no-token");
   if (parts[0] === "settings") {
@@ -1351,25 +1351,32 @@ async function openShared(url) {
   app.pageTitle = "Shared link";
   renderHeader();
   markActive();
+  // Before anything is set up it's shown like the first page, with no top bar or file list, as Help is.
+  const settingUp = !app.token && !app.repos.some(isLocal);
+  document.body.classList.toggle("no-token", settingUp);
   const said = (title, text, ...actions) => {
     if (nav !== app.nav) return;
+    if (!settingUp) ensureSidebar(); // the link can be the first page opened
+    actions.push(h("a", { class: "btn", href: "#/" }, icon("home"), settingUp ? "Set up the app" : "Go to Home"));
     showMain(emptyState("link", title, text, link ? h("p", { class: "shared-link" }, link.url) : null, h("div", { class: "btn-row" }, ...actions,
       link ? h("a", { class: "btn", href: link.url, target: "_blank", rel: "noopener noreferrer" }, icon("external"), "Open it on GitHub") : null)));
   };
-  if (!link) return said("This link isn't to a file", "The app opens links to one file on GitHub. Check that the whole link was copied.", h("a", { class: "btn", href: "#/" }, icon("home"), "Go to Home"));
+  if (!link) return said("This link isn't to a file", "The app opens links to one file on GitHub. Check that the whole link was copied.");
   const found = sharedFile(link, app.repos, app.repo), { repo } = found, name = `${link.owner}/${link.repo}`;
   if (found.why === "repo") return said("No vault here has this file", `It's in ${name} on GitHub, and no vault on this device reads that repo. Add it in Settings, or ask for an invite link.`,
     h("a", { class: "btn primary", href: "#/settings?add=1" }, icon("plus"), "Add a repo in Settings"));
-  if (found.why === "branch") return said("The link is for another version", `${repo.label} reads the branch ${repo.branch || "main"} of ${name}. This link is for another branch, or for one older version.`);
+  if (found.why === "branch") return said("The link is for another version", `${repo.label} reads the branch ${repo.branch || "main"} of ${name}. ${link.rest.startsWith("HEAD/") ? "This link doesn't name a branch." : "This link is for another branch, or for one older version."}`);
   if (found.why === "folder") return said("The file is outside the vault", `${repo.label} reads the folder ${repo.folder} of ${name}. This link is to a file outside it.`);
   if (found.why === "local") return said("The file is kept on one device", `A file in a ${LOCAL_ONLY} folder stays on its own device, so it isn't in ${repo.label}.`);
   showMain(skeleton());
   const { path } = found, had = app.trees.has(repo.id), there = async (tree) => !!tree && (tree.files.has(path) || await outsideList(repo, tree, path));
-  let tree;
+  let tree, unsure = false;
   try {
     tree = await loadTree(repo);
     if (!(await there(tree)) && had && nav === app.nav) { // it may be newer than the list
-      tree = await freshTree(repo, path) ?? tree;
+      const now = await freshTree(repo, path);
+      unsure = !now;
+      tree = now ?? tree;
       if (app.repo === repo) renderTree();
       await there(tree);
     }
@@ -1378,9 +1385,10 @@ async function openShared(url) {
   }
   if (nav !== app.nav) return;
   if (tree.files.has(path)) return redirect(hrefFor(repo, path, found.address ? `#${found.address}` : null));
+  if (unsure || tree.offline || mirror.info(repo).offline) return said("This file isn't on this device", `GitHub can't be reached now, and the copy of ${repo.label} on this device has no ${path}. It may be newer than the copy: try again when you're online.`);
   const instead = pageInstead(repo, tree, path);
   said("This file isn't in the vault", `There's no ${path} in ${repo.label}. It may have been moved, renamed or deleted.` + (instead ? ` A page called “${shownName(instead)}” is at ${instead}.` : ""),
-    instead ? h("a", { class: "btn primary", href: hrefFor(repo, instead) }, icon("file"), "Open that page") : null);
+    instead ? h("a", { class: "btn primary", href: hrefFor(repo, instead, found.address ? `#${found.address}` : null) }, icon("file"), "Open that page") : null);
 }
 
 /** Whether a note can be made at this address: a .md file with a name New note would take, in a folder that's there or could be. */
@@ -4795,6 +4803,7 @@ function fillLinks(root, repo, fromPath) {
     const shared = !link && !a.closest(".assets") && githubFileLink(a.getAttribute("href")), found = shared && sharedFile(shared, app.repos, repo);
     if (found?.path) {
       const here = found.repo === repo && tree.files.has(found.path);
+      a.dataset.github = shared.url; // for a printed or exported copy: its reader may not have the vault
       a.setAttribute("href", here ? hrefFor(repo, found.path, found.address ? `#${found.address}` : null) : sharedHash(shared.url));
       a.removeAttribute("target");
       if (!a.title) a.title = `Opens in ${found.repo.label}: ${found.path}`;
@@ -8523,7 +8532,7 @@ function fileAddresses(f) {
   const inRepo = fullPath(repo, path);
   return {
     // On GitHub it names the repo, not this device's ID for the vault: it opens on any device that has the vault.
-    app: `${location.origin}${location.pathname}${isLocal(repo) ? hrefFor(repo, path) : sharedHash(githubFileUrl(repo, inRepo))}`,
+    app: `${location.origin}${location.pathname}${isLocal(repo) || localOnlyRoot(path) ? hrefFor(repo, path) : sharedHash(githubFileUrl(repo, inRepo))}`,
     github: isLocal(repo) ? null : githubFileUrl(repo, inRepo),
     path: inRepo,
   };

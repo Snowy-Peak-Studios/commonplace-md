@@ -1142,7 +1142,7 @@ test("a GitHub link to a file is read: spaces, letters, headings, attachments; a
   assert.equal(githubFileLink("http://www.github.com/ann/notes/raw/main/Pictures/%C5%82%C4%85ka%20%231.png?raw=true").rest, "main/Pictures/łąka #1.png");
   assert.equal(githubFileLink(at + "A%20page.md#%C5%82%C4%85ka").address, "łąka");
   for (const href of ["", null, "A page.md", "https://github.com/ann/notes", "https://github.com/ann/notes/tree/main/Notes", "https://github.com/ann/notes/blob/main",
-    "https://github.com/ann/notes/commit/abc", "https://github.com/ann/notes/issues/1", at + "a.js#L10-L20", at + "a%ZZ.md", at + "a//b.md", at + "x/%2e%2e%2fsecret.md", at + "a%00.md", at + "a%5Cb.md",
+    "https://github.com/ann/notes/commit/abc", "https://github.com/ann/notes/issues/1", at + "a.js#L10-L20", at + "a%ZZ.md", at + "a//b.md", at + "x/%2e%2e%2fsecret.md", at + "a%00.md", at + "a%5Cb.md", at + "a%E2%80%AEdm.exe.md", at + "a%C2%85.md", "https://github.com/Paste%20your%20token/notes/blob/main/a.md", "https://github.com/ann%2Fx/notes/blob/main/a.md",
     "https://github.com.example/ann/notes/blob/main/a.md", "https://github.com@evil.example/ann/notes/blob/main/a.md", "https://ann@github.com/ann/notes/blob/main/a.md",
     "https://github.com:8443/ann/notes/blob/main/a.md", "https://gist.github.com/ann/notes/blob/main/a.md", "javascript:alert(1)//github.com/ann/notes/blob/main/a.md"]) assert.equal(githubFileLink(href), null, String(href));
 });
@@ -1165,10 +1165,10 @@ test("a shared file is found by its repo, branch and folder, not by the vault's 
 });
 
 test("the app's address for a shared file comes back as the same link", () => {
-  for (const url of ["https://github.com/ann/notes/blob/main/A%20page.md", "https://github.com/ann/notes/blob/feature/new%20look/%C5%82%C4%85ka%20%231%3F.md#%C5%82%C4%85ka", "https://github.com/ann/notes/raw/main/100%25.png#a+b"]) {
+  for (const url of ["https://github.com/ann/notes/blob/main/A%20page.md", "https://github.com/ann/notes/blob/feature/new%20look/%C5%82%C4%85ka%20%231%3F.md#%C5%82%C4%85ka", "https://github.com/ann/notes/raw/main/100%25.png#a+b", "https://github.com/ann/notes/blob/main/a.md?plain=1&x=a%26b#top"]) {
     const [path, q] = sharedHash(url).replace(/^#\//, "").split("?"), parts = path.split("/").map(decodeURIComponent);
     assert.equal(parts[0], "open");
-    assert.deepEqual(githubFileLink(sharedUrl(parts.slice(1), new URLSearchParams(q ?? "").get("h"))), githubFileLink(url));
+    assert.deepEqual(githubFileLink(sharedUrl(parts.slice(1), new URLSearchParams(q ?? "").get("h"), new URLSearchParams(q ?? "").get("q"))), githubFileLink(url));
   }
 });
 

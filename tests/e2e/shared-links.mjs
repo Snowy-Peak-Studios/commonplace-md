@@ -11,6 +11,7 @@ const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "
 const hash = (text) => createHash("sha1").update(`blob ${Buffer.byteLength(text)}\0`).update(text).digest("hex");
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,PUT,POST,OPTIONS", "Access-Control-Allow-Headers": "Authorization,Content-Type,Accept,X-GitHub-Api-Version" };
 const json = (data, status = 200) => ({ status, contentType: "application/json", headers: CORS, body: JSON.stringify(data) });
+let offline = false;
 const errors = [], unexpected = [], failed = [];
 const check = (name, test) => { try { test(); console.log(`PASS ${name}`); } catch (e) { failed.push(name); console.log(`FAIL ${name}: ${e.message.split("\n").slice(0, 14).join(" ").slice(0, 700)}`); } };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -22,7 +23,7 @@ const LINKS = {
   nowhere: "https://github.com/someone/else/blob/main/README.md", refused: "https://github.com/example/closed/blob/main/Home.md", lines: AT + "Home.md#L2", commit: "https://github.com/example/notes/commit/0a1b2c3",
 };
 const repos = {
-  "example/notes": { "Home.md": `# Home\n\n${Object.entries(LINKS).map(([k, url]) => `- [${k}](${url})`).join("\n")}\n- bare ${LINKS.note}\n\n${LONG}## Last\n\n${LONG}`,
+  "example/notes": { "Home.md": `# Home\n\n${Object.entries(LINKS).map(([k, url]) => `- [${k}](${url})`).join("\n")}\n- bare ${LINKS.note}\n- <a href="https://example.com/" data-github="javascript:alert(1)">trap</a>\n\n${LONG}## Last\n\n${LONG}`,
     "Notes/A page #1.md": `# A page\n\n${LONG}## The second part\n\n${LONG}`, "Notes/Łąka.md": "# Meadow\n", "Notes/Moved.md": "# Moved\n", "Pictures/dot.png": PNG },
   "example/garden": { "README.md": "# Read me\n", "Wiki/Home.md": "# Garden\n", "Wiki/Roses.md": "# Roses\n" },
 };
@@ -36,6 +37,7 @@ page.on("request", async (r) => {
     const u = new URL(r.url());
     if (u.origin === new URL(BASE).origin || ["data:", "blob:"].includes(u.protocol)) return r.continue();
     if (u.origin !== "https://api.github.com") { unexpected.push(r.url()); return r.abort(); }
+    if (offline) return r.abort();
     if (r.method() === "OPTIONS") return r.respond({ status: 204, headers: CORS });
     const all = Object.values(repos).flatMap((d) => Object.values(d));
     if (u.pathname === "/graphql") {
@@ -73,7 +75,12 @@ const home = async () => { await page.evaluate(() => { location.hash = "#/my-own
 /** Presses the link of that name on Home, and gives the address and the main text once `done` is on the page. */
 const press = async (name, done, touch = false) => {
   await home();
-  const link = await page.evaluateHandle((name) => [...document.querySelectorAll(".note-body a")].find((a) => a.textContent.trim() === name), name);
+  let link;
+  for (let i = 0; i < 20; i++) { // the note can be drawn again just after it opened: wait for a link that stays
+    link = await page.evaluateHandle((name) => [...document.querySelectorAll(".note-body a")].find((a) => a.textContent.trim() === name), name);
+    await new Promise((r) => setTimeout(r, 250));
+    if (await link.evaluate((a) => !!a?.isConnected)) break;
+  }
   await link.evaluate((a) => a.scrollIntoView({ block: "center" }));
   if (touch) await link.tap(); else await link.click();
   await page.waitForFunction((done) => document.querySelector("#main").textContent.includes(done) && !document.querySelector("#main .skeleton"), {}, done).catch(() => {});
@@ -109,7 +116,7 @@ check("a link to a heading of the same note goes there", () => assert.ok(self > 
 repos["example/notes"]["Notes/New.md"] = "# Brand new\n";
 const newer = await press("newer", "Brand new");
 check("a file newer than the list here is found", () => assert.equal(newer.at, "#/my-own-id/Notes/New.md"));
-const keeps = async (url) => page.$eval(".empty a[target=_blank]", (a) => a.href).then((href) => assert.equal(href, url));
+const keeps = async (url) => { const href = await page.$eval(".empty a[target=_blank]", (a) => a.href).catch(() => ""); check(`the page keeps the link ${url}`, () => assert.equal(href, url)); };
 const gone = await press("gone", "isn't in the vault");
 check("a missing file is explained", () => assert.match(gone.text, /There's no Notes\/Gone\.md in My notes/));
 await keeps(LINKS.gone);
@@ -147,6 +154,45 @@ await home();
 await page.goto(copied, { waitUntil: "networkidle0" });
 await page.waitForFunction(() => document.querySelector(".preview h1")?.textContent.trim() === "Roses");
 check("the copied link opens the page", () => assert.ok(true));
+
+offline = true;
+const away = await press("gone", "GitHub can't be reached");
+offline = false;
+check("with no connection it doesn't say the file is gone", () => { assert.match(away.text, /GitHub can't be reached now/); assert.doesNotMatch(away.text, /deleted/); });
+await page.reload({ waitUntil: "networkidle0" });
+// Back skips the app's own address for the link; unsaved changes are asked about first.
+await press("note", "Text.");
+await page.goBack(); await page.waitForFunction(() => document.querySelector(".preview h1")?.textContent.trim() === "Home");
+await press("other", "Roses");
+await page.goBack(); await page.waitForFunction(() => document.querySelector(".preview h1")?.textContent.trim() === "Home");
+check("Back from a shared file goes to the note with the link", () => assert.ok(true));
+// A printed or exported copy keeps GitHub's address.
+const printed = await page.evaluate(async () => {
+  const { createPrintView, clearPrintView } = await import("./src/print.js");
+  createPrintView(document.querySelector(".preview"), "Home");
+  const href = (name) => [...document.querySelectorAll("#print-note a")].find((a) => a.textContent.trim() === name).getAttribute("href"), out = [href("note"), href("other"), href("trap")];
+  clearPrintView();
+  return out;
+});
+check("a printed copy has the link to GitHub", () => assert.deepEqual(printed, [LINKS.note, LINKS.other, "https://example.com/"]));
+
+// The link is the first page opened: the file list is there beside the message.
+for (const k of ["nowhere", "gone"]) {
+  await page.goto("about:blank");
+  await page.goto(`${BASE}#/open/${LINKS[k].slice(8)}`, { waitUntil: "networkidle0" });
+  await page.waitForSelector(".empty a[target=_blank]");
+  const list = await page.waitForFunction(() => document.querySelector("#tree").textContent.includes("Notes"), { timeout: 5000 }).then(() => true, () => false);
+  check(`${k}, opened first: the message, and the file list beside it`, () => assert.equal(list, true));
+}
+const fresh = await (await browser.createBrowserContext()).newPage();
+fresh.on("pageerror", (e) => errors.push(e.message));
+await fresh.setBypassServiceWorker(true);
+await fresh.setViewport({ width: 1280, height: 860 });
+await fresh.goto(`${BASE}#/open/${LINKS.note.slice(8)}`, { waitUntil: "networkidle0" });
+const first = await fresh.evaluate(() => ({ text: document.querySelector("#main").innerText, bar: document.body.classList.contains("no-token") }));
+await fresh.screenshot({ path: `${OUT}/not-set-up.png` });
+check("a device with nothing set up says so, with the link and a way to set up", () => { assert.equal(first.bar, true); assert.match(first.text, /no vault on this device reads that repo/); assert.ok(first.text.includes(LINKS.note)); assert.match(first.text, /Set up the app/); });
+await fresh.close();
 
 for (const [name, width, scheme] of [["desktop-light", 1280, "light"], ["desktop-dark", 1280, "dark"], ["phone-light", 390, "light"], ["phone-dark", 390, "dark"]]) {
   await page.setViewport({ width, height: 844, hasTouch: width < 700, isMobile: width < 700 });

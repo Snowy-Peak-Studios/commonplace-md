@@ -38,6 +38,7 @@ export function createPrintView(preview, title) {
     if (el.childElementCount) el.append(Object.assign(document.createElement("p"), { textContent: said })); else el.textContent = said;
   });
   root.querySelectorAll("[data-later]").forEach(el => { el.textContent = "Picture not loaded: " + el.dataset.later; });
+  root.querySelectorAll('a[data-github^="https://github.com/"]').forEach(el => { el.setAttribute("href", el.dataset.github); }); // a file on GitHub that opens in the app here; a note's own HTML can hold the mark too
   root.querySelectorAll("details").forEach(el => { el.open = true; });
   root.querySelectorAll(".folded").forEach(el => el.classList.remove("folded"));
   root.querySelectorAll(".heading-fold-hidden").forEach(el => el.classList.remove("heading-fold-hidden"));
