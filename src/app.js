@@ -2220,7 +2220,7 @@ const TASK_BOX_KINDS = ["subtasks", "relations", "commits", "task-history"];
 function otherTaskBox(f, setup, kind, input, ownProps) {
   if (!TASK_BOX_KINDS.includes(kind) || !input) return undefined;
   const entry = taskNotes(f.repo, setup);
-  if (!entry.notes) return h("div", { class: "subtasks none" }, h("span", { class: "muted" }, "Looking for the task…"));
+  if (!entry.notes) return h("div", { class: "subtasks none" }, h("span", { class: "muted", "data-waits": true }, "Looking for the task…"));
   const t = findTask(entry.notes, input);
   if (!t) return h("div", { class: "subtasks none" }, h("span", { class: "muted" }, `No task is called “${linkName(input)}”, so this ${kind} block shows nothing.`));
   if (kind === "task-history") return taskHistoryBox(f, t.path === f.path ? null : { path: t.path, props: t.props });
@@ -2622,6 +2622,7 @@ function taskHistoryBox(f, of = null) {
     const rows = mergeTaskHistory(entry.stored ?? stored, entry.rows);
     const error = entry.storedError || entry.error;
     list.replaceChildren(...rows.map(renderRow));
+    status.toggleAttribute("data-waits", !!entry.load && !error);
     status.textContent = error ? "History unavailable. " + error + " Check the connection and this repository's read access, then retry."
       : entry.load ? "Loading task history…" : local ? "Local vaults show saved work notes and commit links; local vaults have no GitHub commits or field history."
       : !entry.rows.length ? "No field or text changes available for this path."
@@ -2819,7 +2820,7 @@ function otherSprintBox(f, setup, input, opts = {}) {
   if (!sprintField(setup)) return none("Sprints are off in this repo's Task fields.");
   const tasks = taskNotes(f.repo, setup).notes;
   const all = sprintNotes(f.repo, setup).notes;
-  if (!tasks || !all) return h("div", { class: "subtasks none" }, h("span", { class: "muted" }, "Looking for the sprint…"));
+  if (!tasks || !all) return h("div", { class: "subtasks none" }, h("span", { class: "muted", "data-waits": true }, "Looking for the sprint…"));
   const tree = app.trees.get(f.repo.id);
   const pick = pickSprint(sprints(all, isoDate()), input, (t) => tree.index.resolve(t, f.path));
   if (!pick) {
@@ -4149,14 +4150,19 @@ function reviewShots(review, repo, path) {
     const image = imageAt(tree, target, path);
     if (!image || !tree.files.has(image)) return h("span", { class: "muted" }, `Missing image: ${target}`);
     const link = fullSizeLink(repo, image);
-    // Its <img> comes with the picture: an export waits for every image that has none yet.
-    const near = new IntersectionObserver((seen) => {
-      if (!seen.some((s) => s.isIntersecting)) return;
+    link.dataset.later = baseName(image); // until it's read: an export asks for it with "loadnow" and waits (src/print.js)
+    let asked = false;
+    const read = () => {
+      if (asked) return;
+      asked = true;
       near.disconnect();
       blobUrl(repo, tree.files.get(image), image).then((url) => link.append(h("img", { alt: "", src: url })),
-        () => { link.textContent = `Couldn't load ${baseName(image)}`; link.removeAttribute("aria-label"); });
-    }, { rootMargin: "300px" });
+        () => { link.textContent = `Couldn't load ${baseName(image)}`; link.removeAttribute("aria-label"); })
+        .then(() => link.removeAttribute("data-later"));
+    };
+    const near = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) read(); }, { rootMargin: "300px" });
     near.observe(link);
+    link.addEventListener("loadnow", read);
     return link;
   });
   return h("div", { class: "review-pictures" }, shots, all.length > REVIEW_SHOWN ? h("span", { class: "muted" }, `and ${all.length - REVIEW_SHOWN} more on the task`) : null);
@@ -4195,7 +4201,7 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
     showSet ? "" : "Questions and mentions (the block sets no show)",
   ].filter(Boolean);
   const head = h("small", { class: "muted" }, parts().join(" · "));
-  const list = h("ol", { class: "attention-list" }, h("li", { class: "muted" }, "Looking…"));
+  const list = h("ol", { class: "attention-list" }, h("li", { class: "muted", "data-waits": true }, "Looking…"));
   const box = h("section", { class: "attention", "aria-label": title },
     h("div", { class: "suggest-head" }, icon(iconName), h("strong", {}, title), head), list);
   const askQ = wantQ && owner, askM = wantM && login, askA = wantA && (owner || login), askR = wantR && (owner || login);
@@ -4334,7 +4340,7 @@ function suggestBox(repo, { areas = [], shown = [], who = "", waitDays = 7, coun
   fields = TOP_TASKS_FIELDS, fieldsSet = true }) {
   const tree = app.trees.get(repo.id);
   if (!tree || ![...tree.files.keys()].some(isTaskPath)) return null;
-  const list = h("ol", { class: "suggest-list" }, h("li", { class: "muted" }, "Looking for free tasks…"));
+  const list = h("ol", { class: "suggest-list" }, h("li", { class: "muted", "data-waits": true }, "Looking for free tasks…"));
   list.style.setProperty("--suggest-columns", `minmax(10rem, 1fr) ${fields.map(() => "minmax(0, max-content)").join(" ")} minmax(0, 12rem)`);
   const fieldsSaid = fields.length ? `Shows ${fields.join(", ")}` : "Shows the names only";
   const said = [areas.length ? `Areas: ${shown.join(", ")}` : "All areas", countSet ? `Top ${count}` : `Top ${count} (the block sets no range)`,

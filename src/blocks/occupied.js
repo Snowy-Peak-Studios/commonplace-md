@@ -31,7 +31,7 @@ function fillOccupied(root, f, context) {
   const all = setup ? taskAssetsOf(f.repo, setup).tasks : null;
   context.eachBlock(blocks, (el) => {
     if (el.parentElement.closest(".embed-page")) return;
-    if (!setup || !all) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for occupied assets…")); return; }
+    if (!setup || !all) { fill(el, h("p", { class: "muted", role: "status", "data-waits": true }, "Looking for occupied assets…")); return; }
     const onlyConflicts = /^\s*show\s*:\s*conflicts\s*$/im.test(el.querySelector("code")?.textContent ?? "");
     const rows = occupiedAssets(all, setup).filter((r) => !onlyConflicts || r.conflict);
     const conflicts = rows.filter((r) => r.conflict).length;

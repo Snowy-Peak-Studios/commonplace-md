@@ -214,7 +214,7 @@ function fillCalendars(root, f, ctx) {
     const setup = taskSetupOf(f.repo);
     const under = options.folder ? `${options.folder}/`.toLowerCase() : "";
     const notes = setup ? notesWithProps(f.repo, `calendar:${under}`, (p) => /\.md$/i.test(p) && p.toLowerCase().startsWith(under)).notes : null;
-    if (!notes) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for dates…")); return; }
+    if (!notes) { fill(el, h("p", { class: "muted", role: "status", "data-waits": true }, "Looking for dates…")); return; }
     if (under && !notes.length) { fill(el, h("p", { class: "muted", role: "status" }, `No notes in the folder ${options.folder}.`)); return; }
     const key = `${f.repo.id}\n${f.path}\n${n}`;
     let state = shown.get(key);

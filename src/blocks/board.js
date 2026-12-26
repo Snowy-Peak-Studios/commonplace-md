@@ -67,7 +67,7 @@ function fillBoards(root, f, context) {
     try { options = boardOptions(el.querySelector("code").textContent); } catch (e) { el.replaceWith(h("p", { class: "bad", role: "status" }, e.message)); return; }
     const sprintList = options.sprint ? sprintNotes(f.repo, setup).notes : [];
     if (!tasks.notes || !sprintList) {
-      fill(el, h("p", { class: "board-muted", role: "status" }, "Loading board…"));
+      fill(el, h("p", { class: "board-muted", role: "status", "data-waits": true }, "Loading board…"));
       return;
     }
     const sprint = options.sprint ? pickSprint(sprints(sprintList, isoDate()), options.sprint, (target) => resolve(target, f.path)) : null;

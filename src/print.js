@@ -31,6 +31,9 @@ export function createPrintView(preview, title) {
   root.id = "print-note";
   root.style.display = "none";
   root.querySelectorAll("img").forEach(image => { image.loading = "eager"; if (image.dataset.pixel) pixelArt(image); }); // one far down the note may not have loaded yet
+  // Boxes and pictures that aren't there yet (a slow connection, or the browser's own print, which can't wait) say so.
+  root.querySelectorAll("[data-waits]").forEach(el => { if (!el.childElementCount) el.textContent = "Not loaded yet."; });
+  root.querySelectorAll("[data-later]").forEach(el => { el.textContent = "Picture not loaded: " + el.dataset.later; });
   root.querySelectorAll("details").forEach(el => { el.open = true; });
   root.querySelectorAll(".folded").forEach(el => el.classList.remove("folded"));
   root.querySelectorAll(".heading-fold-hidden").forEach(el => el.classList.remove("heading-fold-hidden"));
@@ -55,12 +58,25 @@ export function createPrintView(preview, title) {
   return root;
 }
 
-/** Wait for the real render jobs rather than printing loading skeletons or incomplete embeds. */
+/** How long an export waits for the page, in ms. */
+const WAIT = 15000;
+/**
+ * Wait for the real render jobs rather than printing loading skeletons or incomplete embeds. A box that is still
+ * loading marks its line with `data-waits`, and a picture read only near the screen has `data-later`: it's asked for
+ * here. Neither stops the export when the time is up; the copy then says what is missing.
+ */
 async function ready(preview, isCurrent) {
-  const deadline = Date.now() + 15000;
-  while ([...preview.querySelectorAll(".sk, img:not([src]), .mermaid-diagram:not(.drawn):not(:has(.diagram-error))")].some(el => !el.closest("form, .cm-editor"))) {
+  const deadline = Date.now() + WAIT;
+  const some = selector => [...preview.querySelectorAll(selector)].some(el => !el.closest("form, .cm-editor"));
+  for (;;) {
+    preview.querySelectorAll("[data-later]").forEach(el => el.dispatchEvent(new Event("loadnow")));
+    const page = some(".sk, img:not([src]), .mermaid-diagram:not(.drawn):not(:has(.diagram-error))");
+    if (!page && !some("[data-waits], [data-later]")) break;
     if (!isCurrent()) throw Error("The page changed. Export the current page again.");
-    if (Date.now() > deadline) throw Error("The page is still loading. Wait for it to finish, then export again.");
+    if (Date.now() > deadline) {
+      if (page) throw Error("The page is still loading. Wait for it to finish, then export again.");
+      break;
+    }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   await document.fonts?.ready;

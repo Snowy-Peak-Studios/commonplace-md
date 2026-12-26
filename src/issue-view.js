@@ -22,7 +22,7 @@ export function githubIssueBox({ h, src, own, github, local, cache, current }) {
         h("dt", {}, "Assignees"), h("dd", {}, d.assignees.length ? d.assignees.join(", ") : "None"),
         h("dt", {}, "Labels"), h("dd", {}, d.labels.length ? d.labels.join(", ") : "None")));
     }
-    content.append(h("p", { role: "status", class: "muted" }, entry.error ? "Issue unavailable. " + entry.error + " Check the address and this repository's Issues read permission."
+    content.append(h("p", { role: "status", class: "muted", "data-waits": !!entry.load && !entry.error }, entry.error ? "Issue unavailable. " + entry.error + " Check the address and this repository's Issues read permission."
       : entry.load ? "Loading issue details…" : entry.data ? "Read-only details. Refresh to check for changes." : "Load read-only details using your token. No task text is sent to GitHub."));
     content.append(h("button", { class: "btn", type: "button", disabled: !!entry.load, onclick: load }, entry.error ? "Retry issue" : entry.data ? "Refresh issue" : "Load issue"));
   }

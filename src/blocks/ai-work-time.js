@@ -26,7 +26,7 @@ function fillAiTime(root, f, context) {
   context.eachBlock(blocks, (el) => {
     // Embedded pages retain their fence, as other app blocks do.
     if (el.parentElement.closest(".embed-page")) return;
-    if (!entry.notes) { fill(el, h("p", { class: "muted", role: "status" }, "Loading AI work history…")); return; }
+    if (!entry.notes) { fill(el, h("p", { class: "muted", role: "status", "data-waits": true }, "Loading AI work history…")); return; }
     let options;
     try { options = yamlLoad(el.querySelector("code").textContent) || {}; }
     catch { fill(el, h("p", { class: "muted" }, "Check this ai-work-time block: use group: area-type, area or type.")); return; }

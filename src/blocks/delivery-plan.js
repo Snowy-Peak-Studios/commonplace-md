@@ -37,7 +37,7 @@ function fillPlans(root, f, ctx) {
     try { options = deliveryPlanOptions(el.querySelector("code").textContent); } catch (e) { say(e.message); return; }
     if (!sprintField(setup)) { say("Sprints are off in this repo's Task fields. Turn on Sprint to plan by sprint."); return; }
     const tasks = taskNotes(f.repo, setup).notes, all = sprintNotes(f.repo, setup).notes;
-    if (!tasks || !all) { fill(el, h("p", { class: "dp-muted", role: "status" }, "Loading delivery plan…")); return; }
+    if (!tasks || !all) { fill(el, h("p", { class: "dp-muted", role: "status", "data-waits": true }, "Loading delivery plan…")); return; }
     const today = isoDate(), list = sprints(all, today);
     const plan = deliveryPlan(tasks, list, options, setup, { resolve, today });
     if (!plan.columns.some((c) => c.path)) { say("No sprints with dates yet. Give a sprint note a start and an end date to plan with it.", "dp-muted"); return; }

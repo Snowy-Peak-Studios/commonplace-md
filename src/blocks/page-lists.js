@@ -60,7 +60,7 @@ function subpagesBox(f, depth, page = "") {
   const tree = app.trees.get(f.repo.id);
   const entry = notesWithProps(f.repo, "pages", (p) => /\.md$/i.test(p));
   const head = h("strong", {}, "Subpages");
-  if (!tree || !entry.notes) return h("nav", { class: "page-list", "aria-label": "Subpages" }, head, h("p", { class: "muted", role: "status" }, "Looking for subpages…"));
+  if (!tree || !entry.notes) return h("nav", { class: "page-list", "aria-label": "Subpages" }, head, h("p", { class: "muted", role: "status", "data-waits": true }, "Looking for subpages…"));
   const of = page ? tree.index.resolve(page, f.path) : f.path;
   if (!of) return h("nav", { class: "page-list", "aria-label": "Subpages" }, head, h("p", { class: "muted" }, `No page is called “${page}”, so this subpages block shows nothing.`));
   const setup = taskSetupOf(f.repo);

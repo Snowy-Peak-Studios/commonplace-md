@@ -107,3 +107,15 @@ test("each block draws its elements one by one with ctx.eachBlock, so one that f
     assert.match(read(`src/blocks/${file}`), /\.eachBlock\(/, `${file} uses eachBlock`);
   }
 });
+
+test("a block's line shown while it loads is marked, so a PDF export waits for it", () => {
+  const files = [...readdirSync(new URL("../src/blocks/", import.meta.url)).filter((f) => f.endsWith(".js")).map((f) => `blocks/${f}`), "app.js"];
+  let seen = 0;
+  for (const file of files) {
+    for (const [line] of readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8").matchAll(/^.*h\("(?:p|li|span)", \{[^}]*class: "[\w-]*muted"[^}]*\}, "(?:Looking|Loading|Reading)[^"]*…"\).*$/gm)) {
+      seen++;
+      assert.match(line, /"data-waits": true/, `${file}: ${line.trim()}`);
+    }
+  }
+  assert.ok(seen >= 13, `found ${seen}`);
+});

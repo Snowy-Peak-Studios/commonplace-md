@@ -57,7 +57,7 @@ function fillLocalOnlyLinks(root, f, context) {
   const { links } = localOnlyLinksOf(f.repo);
   context.eachBlock(blocks, (el) => {
     if (el.parentElement.closest(".embed-page")) return;
-    if (!links) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for links into _local_only…")); return; }
+    if (!links) { fill(el, h("p", { class: "muted", role: "status", "data-waits": true }, "Looking for links into _local_only…")); return; }
     el.replaceWith(h("section", { class: "occupied local-only-links", "aria-label": "Links into _local_only" },
       h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Links into _local_only"),
         h("span", { class: "st-count" }, `${links.length} ${links.length === 1 ? "link" : "links"}`)),

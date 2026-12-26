@@ -77,7 +77,7 @@ function fillReminders(root, f, ctx) {
   ctx.eachBlock(blocks, (el) => {
     // Embedded pages keep their fence, as other task blocks do.
     if (el.parentElement.closest(".embed-page")) return;
-    if (!setup || !notes) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for due tasks…")); return; }
+    if (!setup || !notes) { fill(el, h("p", { class: "muted", role: "status", "data-waits": true }, "Looking for due tasks…")); return; }
     let options;
     try { options = dateRemindersOptions(el.querySelector("code")?.textContent); }
     catch (e) { fill(el, h("p", { class: "bad", role: "status" }, e.message)); return; }

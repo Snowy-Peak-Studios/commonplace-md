@@ -72,7 +72,7 @@ function fillReady(root, f, ctx) {
   ctx.eachBlock(blocks, (el) => {
     // Embedded pages keep their fence, as other task blocks do.
     if (el.parentElement.closest(".embed-page")) return;
-    if (!notes) { fill(el, h("p", { class: "muted", role: "status" }, "Looking for tasks…")); return; }
+    if (!notes) { fill(el, h("p", { class: "muted", role: "status", "data-waits": true }, "Looking for tasks…")); return; }
     const found = readyTasks(notes, { setup, unread, resolve: (target, from) => tree.index.resolve(target, from) });
     // Drawn in a part of its own: the app puts its fold arrow in the section, before the tasks are read too.
     const box = h("div", {});
@@ -100,7 +100,7 @@ function fillReady(root, f, ctx) {
     if (!missed.length) return draw();
     const asked = readStates(missed);
     if (asked.failed) return draw();
-    fill(box, h("p", { class: "muted", role: "status" }, "Looking for tasks…"));
+    fill(box, h("p", { class: "muted", role: "status", "data-waits": true }, "Looking for tasks…"));
     asked.load.then(() => drawPart(draw, (e) => fill(box, drawFailed("ready-tasks block", e))));
   });
 }

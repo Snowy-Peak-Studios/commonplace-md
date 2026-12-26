@@ -57,13 +57,13 @@ function fillSprintCharts(body, f, ctx) {
     const content = h("div", { class: "chart-content" });
     const box = h("section", { class: "sprint-chart", "aria-label": "Sprint chart" }, content);
     el.replaceWith(box);
-    const problem = text => fill(content, h("h3", {}, "Sprint chart"), h("p", { role: "status", class: "muted" }, text));
+    const problem = (text, waits = false) => fill(content, h("h3", {}, "Sprint chart"), h("p", { role: "status", class: "muted", "data-waits": waits }, text));
     if (isLocal(f.repo)) { problem("History unavailable: local vaults have no readable GitHub history. Connect a GitHub vault to draw sprint charts."); return; }
     if (!setup || !sprintField(setup)) { problem("Sprints are off in this repo's Task fields."); return; }
     let options;
     try { options = sprintChartOptions(el.querySelector("code")?.textContent ?? ""); } catch (e) { problem(e.message); return; }
     const notes = sprintNotes(f.repo, setup).notes;
-    if (!notes) { problem("Reading sprint dates…"); return; }
+    if (!notes) { problem("Reading sprint dates…", true); return; }
     const today = chartToday(), all = sprints(notes, today), tree = app.trees.get(f.repo.id), version = tree?.version, source = ctx.gh;
     const sprint = options.show === "burndown" ? options.sprint ? pickSprint(all, options.sprint, t => tree.index.resolve(t, f.path))
       : all.find(s => s.path === f.path) ?? pickSprint(all, "current") : null;
@@ -74,7 +74,7 @@ function fillSprintCharts(body, f, ctx) {
     const entry = cache.get(key), current = () => app.file === f && ctx.gh === source && app.trees.get(f.repo.id) === tree && tree?.version === version;
     function draw() {
       if (!entry.series) {
-        problem(entry.error ? "History unavailable. " + entry.error : "Loading sprint history…");
+        problem(entry.error ? "History unavailable. " + entry.error : "Loading sprint history…", !entry.error);
         if (entry.error) content.append(h("button", { class: "btn", type: "button", onclick: load }, "Retry chart"));
         return;
       }
