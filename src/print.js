@@ -32,7 +32,11 @@ export function createPrintView(preview, title) {
   root.style.display = "none";
   root.querySelectorAll("img").forEach(image => { image.loading = "eager"; if (image.dataset.pixel) pixelArt(image); }); // one far down the note may not have loaded yet
   // Boxes and pictures that aren't there yet (a slow connection, or the browser's own print, which can't wait) say so.
-  root.querySelectorAll("[data-waits]").forEach(el => { if (!el.childElementCount) el.textContent = "Not loaded yet."; });
+  root.querySelectorAll("[data-waits]").forEach(el => {
+    const said = el.dataset.waits ? el.dataset.waits + ": not loaded yet." : "Not loaded yet.";
+    el.hidden = false;
+    if (el.childElementCount) el.append(Object.assign(document.createElement("p"), { textContent: said })); else el.textContent = said;
+  });
   root.querySelectorAll("[data-later]").forEach(el => { el.textContent = "Picture not loaded: " + el.dataset.later; });
   root.querySelectorAll("details").forEach(el => { el.open = true; });
   root.querySelectorAll(".folded").forEach(el => el.classList.remove("folded"));
@@ -62,14 +66,14 @@ export function createPrintView(preview, title) {
 const WAIT = 15000;
 /**
  * Wait for the real render jobs rather than printing loading skeletons or incomplete embeds. A box that is still
- * loading marks its line with `data-waits`, and a picture read only near the screen has `data-later`: it's asked for
+ * loading marks its line with `data-waits` (its value, if any, is its name), and a picture read only near the screen has `data-later`: it's asked for
  * here. Neither stops the export when the time is up; the copy then says what is missing.
  */
 async function ready(preview, isCurrent) {
   const deadline = Date.now() + WAIT;
   const some = selector => [...preview.querySelectorAll(selector)].some(el => !el.closest("form, .cm-editor"));
   for (;;) {
-    preview.querySelectorAll("[data-later]").forEach(el => el.dispatchEvent(new Event("loadnow")));
+    [...preview.querySelectorAll("[data-later]")].slice(0, 6).forEach(el => el.dispatchEvent(new Event("loadnow"))); // six at a time
     const page = some(".sk, img:not([src]), .mermaid-diagram:not(.drawn):not(:has(.diagram-error))");
     if (!page && !some("[data-waits], [data-later]")) break;
     if (!isCurrent()) throw Error("The page changed. Export the current page again.");

@@ -78,7 +78,7 @@ export function mountOverview(el, optionsText, api) {
       }
       sections.push(h("section", { class: "overview-kind", "aria-label": LABELS[kind] }, h("h3", {}, LABELS[kind]), rows));
     }
-    list.toggleAttribute("data-waits", loading);
+    if (loading) list.dataset.waits = "Some sources"; else delete list.dataset.waits;
     fill(list, ...(sections.length ? sections : [h("p", { class: "muted" }, !entries.length ? "No sources selected. Use Settings to choose vaults." : loading ? "Reading the selected sources…" : entries.every((e) => e.state === "current") ? "Nothing waits on you in these sources." : "No items to show. Check each source's status above; unavailable is not empty.")]));
     api.folds?.(list);
   };

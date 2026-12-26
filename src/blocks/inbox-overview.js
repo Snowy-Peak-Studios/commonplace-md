@@ -38,7 +38,8 @@ function fillInboxOverview(root, f, context) {
     f.overview = { options, el };
     const current = () => app.file === f && !f.dirty && el.isConnected && overviewPrefs().enabled
       && overviewPrefs().repo === f.repo.id && overviewPrefs().path === f.path;
-    loadOverviewModule().then((mod) => {
+    el.dataset.waits = "Inbox overview"; // an export waits for it (src/print.js)
+    loadOverviewModule().finally(() => delete el.dataset.waits).then((mod) => {
       if (!current()) return;
       mod.mountOverview(el, options, { h, fill, icon, current, repos: () => app.repos, href: hrefFor, reviewSummary,
         folds: (list) => context.drawPart(() => fillFolds(list, f.repo, f.path, "overview:")),

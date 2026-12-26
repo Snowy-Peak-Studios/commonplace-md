@@ -201,7 +201,7 @@ function toast(message, type = "info", ms = 3200) {
 const sanitize = (html) => DOMPurify.sanitize(html, {
   ADD_ATTR: ["open"],
   FORBID_TAGS: ["style", "form", "button", "select", "option", "optgroup", "datalist", "textarea", "fieldset", "dialog"],
-  FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "command", "commandfor", "autofocus", "for", "overflow"],
+  FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "command", "commandfor", "autofocus", "for", "overflow", "data-waits", "data-later"],
 });
 // Text, boxes, columns, page breaks and the colours of drawings; not position, transform, z-index or pictures.
 const NOTE_STYLES = new RegExp("^(color|background-color|opacity|text-(align|transform|indent|anchor|decoration.*)|vertical-align|white-space.*|line-height"
@@ -2112,6 +2112,8 @@ function renderPreview() {
   else if (usable(f.repo)) {
     loadTaskSetup(f.repo).then(() => { if (app.file === f && f.dom?.preview.isConnected && f.kind === "md") renderPreview(); });
   }
+  // Without the setup the task blocks can't be drawn yet: they show their code until it's read.
+  const setupToCome = !setup && usable(f.repo) ? boxToCome("This vault's task fields") : null;
   const isTask = setup && isSetupTask(setup, f.path);
   let formFailed = null;
   const form = isTask && canEdit(f) ? drawPart(() => taskForm(f, setup), (e) => { formFailed = drawFailed("task's form", e); }) : null;
@@ -2143,7 +2145,7 @@ function renderPreview() {
   const propsOpen = startsClosed ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
   const pauseInfo = isTask && !form ? drawPart(() => taskPauseControls(f, setup, props ?? {})) : null;
   const properties = frontMatter ? drawPart(() => propertiesBox(frontMatter, env, inForm, f.repo, propsOpen), (e) => drawFailed("note's Properties box", e)) : "";
-  fill(f.dom.preview, title, formFailed ?? form, isTask && !form ? drawPart(() => parentTaskLink(f, setup, props)) : null, pauseInfo, aiEstimate, properties, body);
+  fill(f.dom.preview, title, formFailed ?? form, isTask && !form ? drawPart(() => parentTaskLink(f, setup, props)) : null, pauseInfo, aiEstimate, properties, body, setupToCome);
   for (const [at, scroller] of boards()) if (f.boardsAt.get(at)) scroller.scrollLeft = f.boardsAt.get(at);
   if (focusPlace) toPlace(f.dom.preview, focusPlace);
   commentFocus?.focus();
@@ -2475,10 +2477,13 @@ function redrawNote() {
   $("#main").scrollTop = scroll;
 }
 
+/** Stands, unseen, where a box with nothing to show yet will be: an export waits for it, and names it when it doesn't come. */
+const boxToCome = (name) => h("div", { hidden: true, "data-waits": name });
+
 /** A task's subtasks, each with its status, and a bar of how many are done; Add subtask makes a new one under it. */
 function subtasksBox(f, setup, of = null) {
   const entry = taskNotes(f.repo, setup);
-  if (!entry.notes) return null;
+  if (!entry.notes) return boxToCome("Subtasks");
   const tree = app.trees.get(f.repo.id);
   const { tasks, done, total } = subtasksOf(entry.notes, of?.path ?? f.path,
     { prop: fieldProp(setup, "part_of"), resolve: (t, from) => tree.index.resolve(t, from), setup });
@@ -2504,7 +2509,7 @@ function relationsBox(f, setup, of = null) {
   const fields = relationFields(setup);
   if (!fields.length) return null;
   const entry = taskNotes(f.repo, setup);
-  if (!entry.notes) return null;
+  if (!entry.notes) return boxToCome("Relations");
   const tree = app.trees.get(f.repo.id);
   const groups = taskRelations(entry.notes, of?.path ?? f.path, of ? of.props : noteProps(f.text), { setup, resolve: (t, from) => tree.index.resolve(t, from) });
   // On another page it only reads: adding and taking out are on the task's own page.
@@ -2618,13 +2623,14 @@ function taskHistoryBox(f, of = null) {
   const current = () => app.file === f && gh === source && app.trees.get(f.repo.id) === tree && tree?.version === version;
   const button = h("button", { class: "btn", type: "button", onclick: load }, "Load older");
   box.append(button);
+  const due = () => !entry.error && !entry.storedError && (!entry.loaded || of && entry.stored === null);
   function draw() {
     const rows = mergeTaskHistory(entry.stored ?? stored, entry.rows);
     const error = entry.storedError || entry.error;
     list.replaceChildren(...rows.map(renderRow));
-    status.toggleAttribute("data-waits", !!entry.load && !error);
+    status.toggleAttribute("data-waits", !!entry.load && !error || due());
     status.textContent = error ? "History unavailable. " + error + " Check the connection and this repository's read access, then retry."
-      : entry.load ? "Loading task history…" : local ? "Local vaults show saved work notes and commit links; local vaults have no GitHub commits or field history."
+      : entry.load || due() ? "Loading task history…" : local ? "Local vaults show saved work notes and commit links; local vaults have no GitHub commits or field history."
       : !entry.rows.length ? "No field or text changes available for this path."
         : entry.more ? "Newest changes first; more commits are available." : "All available changes for this path are shown.";
     button.disabled = !!entry.load; button.hidden = !error && (local || entry.loaded && !entry.more);
@@ -2660,7 +2666,7 @@ function taskHistoryBox(f, of = null) {
   }
   draw();
   // The preview attaches the box synchronously before this callback runs.
-  if (!entry.error && !entry.storedError && (!entry.loaded || of && entry.stored === null)) setTimeout(load, 0);
+  if (due()) setTimeout(load, 0);
   return box;
 }
 
@@ -2839,7 +2845,7 @@ function otherSprintBox(f, setup, input, opts = {}) {
 function sprintBox(f, setup, path = null, opts = {}) {
   const tasks = taskNotes(f.repo, setup).notes;
   const all = sprintNotes(f.repo, setup).notes;
-  if (!tasks || !all) return null;
+  if (!tasks || !all) return boxToCome("Sprint");
   const tree = app.trees.get(f.repo.id);
   const list = sprints(all, isoDate());
   // `path` is another sprint's, from a `sprint:` line: then the box names it, and only reads.
@@ -5507,6 +5513,7 @@ function baseView(repo, path, block = null) {
     }, x.name)));
     const left = body.querySelector(".base-scroll")?.scrollLeft || 0;
     count.textContent = "";
+    count.removeAttribute("data-waits");
     if (v.type !== "table") return fill(body, h("p", { class: "note" }, `“${v.name}” is a ${v.type} view. The app shows only table views.`));
     let result;
     try {
@@ -5520,7 +5527,7 @@ function baseView(repo, path, block = null) {
     // On a big screen, a view too wide for the note's column grows out of it now that its rows are in.
     if (view.isConnected && app.file?.kind === "md") fitWide(app.file);
     scroller.scrollLeft = left;
-    if (usesFileMtime(base, tab) && !loaded.dates) loadDates();
+    if (usesFileMtime(base, tab) && !loaded.dates) { count.dataset.waits = `${count.textContent}. Their dates`; loadDates(); }
   };
 
   // The table shows at once; the dates fill in when they come.
