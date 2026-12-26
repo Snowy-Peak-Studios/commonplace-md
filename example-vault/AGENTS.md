@@ -61,6 +61,18 @@ A rule for all their projects goes in your own user-level rules instead (such as
 3. Delete this *First run* section and keep *Our choices*. Commit as `Rules set up with <your person's name>` and push, or ask first if they chose that.
 4. Tell your person in a few lines what you set up, and that they can change it any time: by asking you, or by editing *Our choices*. If you're in the middle of a setup prompt or a move, go on with its next step. Otherwise stop: start no task until they ask.
 
+## Save what you learn, in every session
+
+**Do this before your last message, with or without a task.** The next agent sees only these files: not this chat, and not what your person told you in it.
+
+Keep one note per project in `Notes/`, linked from `Home.md`. Make it if there's none. Read it first when a session starts. Write in it:
+
+- **What your person told you:** wishes, limits, names, dates, results, things to remind them of. In their words, with the numbers and the date. When something changes, keep the old value next to the new one, with the reason.
+- **What you found and decided:** the facts, where each comes from, and why you chose what you chose. When something new overturns an earlier conclusion, correct it and say what it was before.
+- **What's still open:** questions and next steps.
+
+A report or page you make for someone else doesn't count as notes: it leaves out what the next agent needs. If a task or a page about the topic already holds something, link to it instead of writing it twice.
+
 ## The vault is the hub
 
 - Everything about the work lives here: plain Markdown with `[[wikilinks]]` and front matter properties. Edit the files directly.
@@ -77,6 +89,7 @@ Your person may switch agents, or start a new session, at any time. What isn't s
 | What you did, checked and found, step by step | The task's `work-history` |
 | Where to find the work, a screenshot, what changed and what to test, for review | The task's `review` block (`where:`, `screenshot:`, `changed:`, `test:`) |
 | A question, and its answer | The task, with a line in your person's inbox (see Questions) |
+| What your person tells you when there's no task for it | The project's note in `Notes/` (see *Save what you learn* above) |
 | A decision and its reason | The task's notes, and the page about that topic |
 | How something works, for good | The page about that topic (a how-to, a guide), not only the task |
 | Work you stop before it's done | A **handoff** in the task's `work-history` (below) |

@@ -13,7 +13,7 @@ AI agents that can run git (Claude Code, Codex and others) can work in your vaul
 - picks a free task and **claims** it (status and assignee, committed and pushed) before it changes anything, so two agents never work on the same task;
 - **works beside other agents** at the same time, each in its own git worktree, so no one's pull or commit touches another's work ([Several agents at once](#several-agents-at-once));
 - keeps the Task Board and the other notes up to date, and writes what it did and the commit into the task when it's done;
-- **saves its memory in the vault**: reports, decisions and checks on the task, and a handoff before it stops, so [another agent can carry on](#switch-agents) without its chat;
+- **saves its memory in the vault**: reports, decisions and checks on the task, what you told it in the project's note when there's no task, and a handoff before it stops, so [another agent can carry on](#switch-agents) without its chat;
 - asks you on the task when it needs a decision, with a line under **Needs attention** in your inbox that links to it, and works on something else while it waits.
 - when you say **run the work loop**, takes the tasks one after another and hands each to you for review, until you say stop ([The work loop](#the-work-loop)).
 - **uses fewer credits** on ordinary work: scripts and fixed commands first, searching instead of reading the whole vault, a code graph before changing code, and bookkeeping handed to a subagent on a smaller model, if your agent has one.
