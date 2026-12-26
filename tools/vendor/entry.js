@@ -16,7 +16,7 @@ export { yamlFrontmatter, yamlLanguage } from "@codemirror/lang-yaml";
 export { jsonLanguage } from "@codemirror/lang-json";
 export { javascriptLanguage, typescriptLanguage, jsxLanguage, tsxLanguage } from "@codemirror/lang-javascript";
 export { cssLanguage } from "@codemirror/lang-css";
-export { htmlLanguage } from "@codemirror/lang-html";
+export { htmlLanguage, html } from "@codemirror/lang-html";
 export { xmlLanguage } from "@codemirror/lang-xml";
 export { pythonLanguage } from "@codemirror/lang-python";
 export { shell } from "@codemirror/legacy-modes/mode/shell";

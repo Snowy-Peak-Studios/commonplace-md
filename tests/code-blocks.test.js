@@ -102,6 +102,29 @@ test("the note editor opens with hostile code in a block, and reads it as plain 
   }
 });
 
+test("raw HTML made to take the reader very long is read as plain text in time too, and the note after it as ever", () => {
+  for (const piece of ["a<", "<a ", "<a>", "<!-", "<script>`${"]) {
+    const text = `<div>\n${piece.repeat(MAX_COLOURED / piece.length)}\n</div>`, doc = `# T\n\n${text}\n\nEnd **bold**.\n`;
+    let start = performance.now();
+    stateOf(doc);
+    assert.ok(performance.now() - start < 1000, `${piece}: the note opens in ${Math.round(performance.now() - start)} ms`);
+    start = performance.now();
+    const parse = noteLanguage()[0].language.parser.startParse(doc);
+    let tree = null, longest = 0;
+    while (!tree) { const t = performance.now(); tree = parse.advance(); longest = Math.max(longest, performance.now() - t); }
+    assert.equal(tree.length, doc.length);
+    assert.equal(tree.resolveInner(doc.indexOf("bold") + 1).name, "StrongEmphasis", `${piece}: the text after it is read`);
+    assert.ok(performance.now() - start < EDIT_TIME * 4, `${piece}: read in ${Math.round(performance.now() - start)} ms`);
+    assert.ok(longest < EDIT_TIME, `${piece}: the longest step takes ${Math.round(longest)} ms`);
+  }
+});
+
+test("normal HTML in a note keeps its colours, as a block, inside a line and with a script", () => {
+  const doc = '# T\n\n<div class="x">\n<b>Some</b>\n</div>\n\nA <kbd title="y">key</kbd>.\n\n<script>\nconst a = 1;\n</script>\n';
+  const tree = noteLanguage()[0].language.parser.parse(doc), name = (text) => tree.resolveInner(doc.indexOf(text), 1).name;
+  assert.deepEqual(["div", "class", '"x"', "b>Some", "kbd", "title", "const"].map(name), ["TagName", "AttributeName", "AttributeValue", "TagName", "TagName", "AttributeName", "const"]);
+});
+
 test("the note editor finds the blocks with a known language, their fences included", () => {
   const doc = "---\nid: 1\n---\n# T\n\n```js\nconst a = 1;\n```\n\n```\nplain\n```\n\n```subtasks\n```\n\n- in a list\n\n  ~~~py\n  x = 1\n  ~~~\n";
   assert.deepEqual(codeBlocks(stateOf(doc)).map((b) => doc.slice(b.from, b.to)), ["```js\nconst a = 1;\n```", "~~~py\n  x = 1\n  ~~~"]);

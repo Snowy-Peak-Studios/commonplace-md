@@ -5,7 +5,7 @@ import {
   drawSelection, highlightActiveLine, placeholder, defaultKeymap, history, historyKeymap, indentWithTab,
   searchKeymap, highlightSelectionMatches, autocompletion, syntaxHighlighting, syntaxTree, HighlightStyle, markdown, markdownLanguage,
   MergeView, layer, RectangleMarker, tags as t, highlightTree, tagHighlighter, yamlFrontmatter, yamlLanguage, StreamLanguage, jsonLanguage, javascriptLanguage,
-  typescriptLanguage, jsxLanguage, tsxLanguage, cssLanguage, htmlLanguage, xmlLanguage, pythonLanguage, shell, toml,
+  typescriptLanguage, jsxLanguage, tsxLanguage, cssLanguage, htmlLanguage, html, xmlLanguage, pythonLanguage, shell, toml,
   properties, powerShell, standardSQL, diff, go, rust, lua, ruby, dockerFile, c, cpp, java, csharp, kotlin,
 } from "../vendor/vendor.js";
 import { findNavBlock, parseWikilink, matchTaskRefs, toLf } from "./vault.js";
@@ -262,10 +262,10 @@ function lineTooLong(text, language) {
 }
 
 const plainCode = StreamLanguage.define({ token(stream) { stream.skipToEnd(); return null; } });
-/** The time one code block may take to read in a note's editor, in ms; the editor spreads it over many short steps. */
+/** The time one code block, or one piece of raw HTML, may take to read in a note's editor, in ms; the editor spreads it over many short steps. */
 export const EDIT_TIME = 500;
 
-/** A language for the code blocks of a note's editor: code it can't read, or not in time, is read as plain text. */
+/** A language for the code blocks and the raw HTML of a note's editor: code it can't read, or not in time, is read as plain text. */
 function guarded(language) {
   const parser = Object.create(language.parser);
   parser.createParse = (input, fragments, ranges) => {
@@ -427,8 +427,12 @@ const codeBoxes = layer({
   },
 });
 
+// The reader Markdown takes for raw HTML unless told otherwise, behind the guard: some HTML makes it use gigabytes.
+const plainHtml = html({ matchClosingTags: false });
+const noteHtml = { language: guarded(plainHtml.language), support: plainHtml.support };
+
 /** Markdown for a note's editor, with the code in its fenced blocks coloured by its language. */
-export const noteLanguage = () => [yamlFrontmatter({ content: markdown({ base: markdownLanguage, codeLanguages: noteCode }) }), codeLines, codeBoxes];
+export const noteLanguage = () => [yamlFrontmatter({ content: markdown({ base: markdownLanguage, codeLanguages: noteCode, htmlTagLanguage: noteHtml }) }), codeLines, codeBoxes];
 
 /** Colours from the page's own light and dark tokens, so the editor follows the page. */
 const theme = EditorView.theme({
