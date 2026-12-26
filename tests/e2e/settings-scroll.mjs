@@ -7,6 +7,9 @@ const browser=await puppeteer.launch({executablePath:process.env.CHROME||'C:/Pro
 const page=await browser.newPage();await page.setBypassServiceWorker(true);const errors=[],remote=[];
 page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().startsWith('https://api.github.com'))remote.push(r.url());});
 const frame=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+// After the window changes, the app sets the sidebar's width again a moment later, the page behind the dialog wraps anew, and the browser moves its scroll
+// place to keep the same text in view. Wait until its size and place have stayed the same for 300 ms.
+const settled=()=>page.evaluate(()=>new Promise((done,fail)=>{const main=document.querySelector('#main'),end=performance.now()+10000;let last='',since=0;const look=()=>{const now=performance.now(),is=[main.scrollTop,main.scrollHeight,main.clientHeight].join();if(is!==last){last=is;since=now;}if(now-since>=300)return done();if(now>end)return fail(Error('The page behind the dialog kept moving'));requestAnimationFrame(look);};look();}));
 const visible=el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth;};
 try{
  await page.setViewport({width:1280,height:800});await page.goto(BASE,{waitUntil:'networkidle0'});
@@ -25,13 +28,13 @@ try{
   assert(await page.$eval('.modal-foot',visible),name+': action buttons remain in the viewport');
   assert(await page.$eval('.modal-body',e=>e.scrollHeight>e.clientHeight),name+': fields have their own bounded scroll area');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+': no horizontal page overflow');
-  const before=await page.$eval('#main',e=>e.scrollTop);
+  await settled();const before=await page.$eval('#main',e=>e.scrollTop);
   const box=await page.$eval('.modal-body',e=>{const r=e.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};});
   await page.mouse.move(box.x,box.y);await page.mouse.wheel({deltaY:16000});
   await page.waitForFunction(()=>{const e=document.querySelector('.modal-body');return e.scrollTop>0&&e.scrollTop+e.clientHeight>=e.scrollHeight-2;});
   assert(await page.$eval('.overview-source-choice:last-of-type .overview-source-fields label:nth-of-type(3) input',visible),name+': last source field is reachable');
   assert(await page.$eval('.modal-foot',visible),name+': footer stays visible after scrolling');
-  assert.equal(await page.$eval('#main',e=>e.scrollTop),before,name+': dialog scrolling leaves the background unchanged');
+  await settled();assert.equal(await page.$eval('#main',e=>e.scrollTop),before,name+': dialog scrolling leaves the background unchanged');
   assert.equal(await page.$eval('.overview-source-choice .overview-source-fields input',e=>e.value),'Person 1',name+': entered values survive scrolling and resize');
   await page.screenshot({path:OUT+'/'+name+'.png'});
   // Keyboard focus brings the first field and final field into view without moving the footer.

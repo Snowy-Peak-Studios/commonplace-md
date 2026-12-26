@@ -68,6 +68,17 @@ const browser = await puppeteer.launch({
 /** GitHub searches the app makes: a task's commits come from its own `commits` property, never a search. */
 const searches = [];
 const page = await browser.newPage();
+// The page may draw an element again between finding it and clicking it: then find it again. Any other error still stops here.
+const clickOnce = page.click.bind(page);
+page.click = async (selector, options) => {
+  for (let left = 5; ; left--) {
+    try { return await clickOnce(selector, options); } catch (e) {
+      if (!left || !/detached from document|not clickable/.test(e.message)) throw e;
+      console.log(`click again: ${selector} (${e.message})`);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+};
 page.on("dialog", (d) => d.accept());
 page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
 page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text() + (m.location().url ? " (" + m.location().url.replace(/[?#].*$/, "") + ")" : "")); });
