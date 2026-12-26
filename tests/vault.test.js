@@ -9,7 +9,7 @@ import {
   isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, sprintTasks, sprintSuggestions, taskCommitLinks,
   linkList, relationFields, taskRelations, blockedTasks, setProps, suggestTasks,
   pageListDepth, tocTree, subpagesOf,
-  hasBlock, withBlocks, withTaskLayout, addComment, commentReply, blockContents, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, relativeLink, linkCandidates, boardColumns, assigneeOptions, assigneeMatches, assignmentTasks, reviewTasks, reviewDoneProps, sortAssignments, withSeenAssignments,
+  hasBlock, withBlocks, withTaskLayout, addComment, commentReply, blockContents, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, relativeLink, githubFileLink, sharedFile, sharedHash, sharedUrl, linkCandidates, boardColumns, assigneeOptions, assigneeMatches, assignmentTasks, reviewTasks, reviewDoneProps, sortAssignments, withSeenAssignments,
 } from "../src/vault.js";
 
 const NOTE = [
@@ -1134,6 +1134,42 @@ test("@all, @allhumans and @allagents mean only the people and agents the vault'
   assert.ok(performance.now() - start < 3000, "a long comment is read in time");
   assert.equal(many.filter((m) => m.login === "bob-example" && m.answered).length, 20000);
   assert.equal(findMentions(comment.replaceAll("@all", "@cy")).some((m) => "by" in m), false, "other mentions are as before");
+});
+
+test("a GitHub link to a file is read: spaces, letters, headings, attachments; and nothing else is", () => {
+  const at = "https://github.com/ann/notes/blob/main/";
+  assert.deepEqual(githubFileLink(at + "Notes/A%20page.md#the-goals"), { owner: "ann", repo: "notes", rest: "main/Notes/A page.md", address: "the-goals", url: at + "Notes/A%20page.md#the-goals" });
+  assert.equal(githubFileLink("http://www.github.com/ann/notes/raw/main/Pictures/%C5%82%C4%85ka%20%231.png?raw=true").rest, "main/Pictures/łąka #1.png");
+  assert.equal(githubFileLink(at + "A%20page.md#%C5%82%C4%85ka").address, "łąka");
+  for (const href of ["", null, "A page.md", "https://github.com/ann/notes", "https://github.com/ann/notes/tree/main/Notes", "https://github.com/ann/notes/blob/main",
+    "https://github.com/ann/notes/commit/abc", "https://github.com/ann/notes/issues/1", at + "a.js#L10-L20", at + "a%ZZ.md", at + "a//b.md", at + "x/%2e%2e%2fsecret.md", at + "a%00.md", at + "a%5Cb.md",
+    "https://github.com.example/ann/notes/blob/main/a.md", "https://github.com@evil.example/ann/notes/blob/main/a.md", "https://ann@github.com/ann/notes/blob/main/a.md",
+    "https://github.com:8443/ann/notes/blob/main/a.md", "https://gist.github.com/ann/notes/blob/main/a.md", "javascript:alert(1)//github.com/ann/notes/blob/main/a.md"]) assert.equal(githubFileLink(href), null, String(href));
+});
+
+test("a shared file is found by its repo, branch and folder, not by the vault's ID", () => {
+  const at = "https://github.com/Ann/Notes/blob/", root = { id: "x1", owner: "ann", repo: "notes", branch: "main", folder: "" };
+  const wiki = { ...root, id: "x2", folder: "Wiki/" }, look = { ...root, id: "x3", branch: "feature/new look" }, other = { ...root, id: "x4", repo: "other" }, local = { ...root, id: "x5", local: "browser" };
+  const find = (rest, repos, current) => sharedFile(githubFileLink(at + rest), repos, current);
+  assert.deepEqual(find("main/Wiki/A%20page.md#top", [other, root]), { repo: root, path: "Wiki/A page.md", address: "top" });
+  assert.deepEqual(find("main/Wiki/A%20page.md", [root, wiki]), { repo: wiki, path: "A page.md", address: null }, "the deepest folder");
+  assert.equal(find("main/Wiki/A%20page.md", [root, wiki], root).repo, root, "the vault being read first");
+  assert.equal(find("main/Other.md", [root, wiki], wiki).repo, root);
+  assert.deepEqual(find("feature/new%20look/a.md", [root, look]), { repo: look, path: "a.md", address: null });
+  assert.equal(find("main/a.md", [{ ...root, branch: "" }]).path, "a.md", "no branch is main");
+  assert.deepEqual(find("main/a.md", [other, local]), { why: "repo" }, "a vault on this device is never what a GitHub link means");
+  assert.deepEqual(find("0a1b2c3/a.md", [root]), { why: "branch", repo: root });
+  assert.deepEqual(find("Main/a.md", [root]), { why: "branch", repo: root }, "branches have capitals");
+  assert.deepEqual(find("main/WikiOther/a.md", [wiki]), { why: "folder", repo: wiki });
+  assert.deepEqual(find("main/Notes/_local_only/a.md", [root]), { why: "local", repo: root });
+});
+
+test("the app's address for a shared file comes back as the same link", () => {
+  for (const url of ["https://github.com/ann/notes/blob/main/A%20page.md", "https://github.com/ann/notes/blob/feature/new%20look/%C5%82%C4%85ka%20%231%3F.md#%C5%82%C4%85ka", "https://github.com/ann/notes/raw/main/100%25.png#a+b"]) {
+    const [path, q] = sharedHash(url).replace(/^#\//, "").split("?"), parts = path.split("/").map(decodeURIComponent);
+    assert.equal(parts[0], "open");
+    assert.deepEqual(githubFileLink(sharedUrl(parts.slice(1), new URLSearchParams(q ?? "").get("h"))), githubFileLink(url));
+  }
 });
 
 test("a mention on a task note gets the task's ID; one on any other page, or on a task with no id, gets none", async () => {

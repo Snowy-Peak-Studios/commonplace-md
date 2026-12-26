@@ -15,7 +15,7 @@ import {
   isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
   sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, githubFileUrl, assetList, assetOptions,
   taskAssets, assetConflicts, occupies, boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList,
-  relationFields, taskRelations, blockedTasks, hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY,
+  relationFields, taskRelations, blockedTasks, hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, githubFileLink, sharedFile, sharedHash, sharedUrl, LOCAL_ONLY,
   localOnlyLinks, questionTasks, taskAnswer, findMentions, mentionsOf, vaultPeople, vaultAgents, vaultGroups, addComment, commentReply,
   blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, mentionTaskIds, pickSprint, NOTE_SECTIONS, fenceLanguage,
   withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview, reviewPictures,
@@ -831,6 +831,9 @@ function renderTree() {
   if (!tree) return fill(host);
   const q = $("#filter").value.trim().toLowerCase();
   document.body.classList.toggle("filtering", !!q);
+  const shared = q && githubFileLink($("#filter").value); // a pasted GitHub link: that file, here or in another vault
+  if (shared) return fill(host, h("div", { class: "side-label" }, "Shared link"),
+    h("a", { class: "row file", href: sharedHash(shared.url), title: shared.url }, icon("link"), h("span", { class: "name" }, `Open ${shownName(shared.rest)}`)));
   if (q) return renderMatches(host, repo, tree, q, run);
 
   const root = { dirs: new Map(), files: [], count: 0 };
@@ -1146,6 +1149,8 @@ async function route() {
   }
   // Help works before anything is set up: it's how to set it up.
   if (parts[0] === "help") return showHelp(parts[1], heading);
+  // #/open/github.com/<owner>/<repo>/blob/<branch>/<path>: a file on GitHub, in the vault here that has it.
+  if (parts[0] === "open" && parts[1] === "github.com") return openShared(sharedUrl(parts.slice(1), heading));
   if (!app.token && !app.repos.some(isLocal)) return showWelcome(store.get("join"));
   document.body.classList.remove("no-token");
   if (parts[0] === "settings") {
@@ -1325,6 +1330,59 @@ function showProblem(title, message, error, action = null) {
 // Opening a file
 // ================================================================
 
+/** The vault's list of files as it is now. With no connection it's only what this device keeps: the fuller list from before stays. */
+async function freshTree(repo, knownPath = "") {
+  const before = app.trees.get(repo.id), now = await loadTree(repo, true).catch(() => null);
+  if (now?.offline && before && !before.offline) {
+    app.trees.set(repo.id, before);
+    if (knownPath && now.files.has(knownPath)) treeChanged(repo, knownPath, now.files.get(knownPath));
+    return before;
+  }
+  return now;
+}
+
+/**
+ * A shared GitHub link to a file opens that file in the vault on this device that has it. When none has it, or it
+ * can't be opened, a page says why and keeps the link: nothing else is opened instead, and no vault or branch is changed.
+ */
+async function openShared(url) {
+  const nav = ++app.nav, link = githubFileLink(url);
+  closeFile();
+  app.pageTitle = "Shared link";
+  renderHeader();
+  markActive();
+  const said = (title, text, ...actions) => {
+    if (nav !== app.nav) return;
+    showMain(emptyState("link", title, text, link ? h("p", { class: "shared-link" }, link.url) : null, h("div", { class: "btn-row" }, ...actions,
+      link ? h("a", { class: "btn", href: link.url, target: "_blank", rel: "noopener noreferrer" }, icon("external"), "Open it on GitHub") : null)));
+  };
+  if (!link) return said("This link isn't to a file", "The app opens links to one file on GitHub. Check that the whole link was copied.", h("a", { class: "btn", href: "#/" }, icon("home"), "Go to Home"));
+  const found = sharedFile(link, app.repos, app.repo), { repo } = found, name = `${link.owner}/${link.repo}`;
+  if (found.why === "repo") return said("No vault here has this file", `It's in ${name} on GitHub, and no vault on this device reads that repo. Add it in Settings, or ask for an invite link.`,
+    h("a", { class: "btn primary", href: "#/settings?add=1" }, icon("plus"), "Add a repo in Settings"));
+  if (found.why === "branch") return said("The link is for another version", `${repo.label} reads the branch ${repo.branch || "main"} of ${name}. This link is for another branch, or for one older version.`);
+  if (found.why === "folder") return said("The file is outside the vault", `${repo.label} reads the folder ${repo.folder} of ${name}. This link is to a file outside it.`);
+  if (found.why === "local") return said("The file is kept on one device", `A file in a ${LOCAL_ONLY} folder stays on its own device, so it isn't in ${repo.label}.`);
+  showMain(skeleton());
+  const { path } = found, had = app.trees.has(repo.id), there = async (tree) => !!tree && (tree.files.has(path) || await outsideList(repo, tree, path));
+  let tree;
+  try {
+    tree = await loadTree(repo);
+    if (!(await there(tree)) && had && nav === app.nav) { // it may be newer than the list
+      tree = await freshTree(repo, path) ?? tree;
+      if (app.repo === repo) renderTree();
+      await there(tree);
+    }
+  } catch (e) {
+    return said(`Couldn't open ${repo.label}`, `${e.message} The file may still open on GitHub.`, h("a", { class: "btn", href: "#/settings" }, icon("settings"), "Check the token and repos"));
+  }
+  if (nav !== app.nav) return;
+  if (tree.files.has(path)) return redirect(hrefFor(repo, path, found.address ? `#${found.address}` : null));
+  const instead = pageInstead(repo, tree, path);
+  said("This file isn't in the vault", `There's no ${path} in ${repo.label}. It may have been moved, renamed or deleted.` + (instead ? ` A page called “${shownName(instead)}” is at ${instead}.` : ""),
+    instead ? h("a", { class: "btn primary", href: hrefFor(repo, instead) }, icon("file"), "Open that page") : null);
+}
+
 /** Whether a note can be made at this address: a .md file with a name New note would take, in a folder that's there or could be. */
 function canBeNote(tree, path) {
   if (!/\.md$/i.test(path) || HIDDEN_CHARS.test(path)) return false;
@@ -1385,14 +1443,7 @@ function showMissing(repo, tree, path) {
       sayProblem(said, "Creating…", true);
       // The list as it is now: the page may have been made or moved since. True once that's shown instead.
       const isThere = async () => {
-        const before = app.trees.get(repo.id), now = await loadTree(repo, true).catch(() => null);
-        // With no connection it's only what this device keeps: the fuller list from before stays.
-        if (now?.offline && before && !before.offline) {
-          app.trees.set(repo.id, before);
-          if (now.files.has(path)) treeChanged(repo, path, now.files.get(path));
-          tree = before;
-        }
-        else if (now) tree = now;
+        tree = await freshTree(repo, path) ?? tree;
         if (app.repo === repo) renderTree();
         if (!tree.files.has(path) && !pageInstead(repo, tree, path) && !(await outsideList(repo, tree, path))) return false;
         toast(`${title} is there already.`, "info");
@@ -4733,13 +4784,23 @@ function decorate(root, repo, fromPath) {
 /**
  * Plain Markdown links to other files in the repo, `[Add a vault](Add%20a%20vault.md)`, open that file in the
  * app, as they do on GitHub, and `[Goals](#goals)` goes to that heading of the same file. A link to a file the repo
- * doesn't have is left as it is.
+ * doesn't have is left as it is. A GitHub link to a file of a vault on this device opens in the app too, also when
+ * it's another vault or isn't there any more (`openShared` then says so, with the link).
  */
 function fillLinks(root, repo, fromPath) {
   const tree = app.trees.get(repo.id);
   if (!tree) return;
   for (const a of root.querySelectorAll("a[href]:not(.wikilink)")) {
     const link = relativeLink(a.getAttribute("href"), fromPath);
+    const shared = !link && !a.closest(".assets") && githubFileLink(a.getAttribute("href")), found = shared && sharedFile(shared, app.repos, repo);
+    if (found?.path) {
+      const here = found.repo === repo && tree.files.has(found.path);
+      a.setAttribute("href", here ? hrefFor(repo, found.path, found.address ? `#${found.address}` : null) : sharedHash(shared.url));
+      a.removeAttribute("target");
+      if (!a.title) a.title = `Opens in ${found.repo.label}: ${found.path}`;
+      if (here && found.path === fromPath) Object.assign(a.dataset, { path: fromPath, heading: found.address ? `#${found.address}` : "" });
+      continue;
+    }
     if (!link || !tree.files.has(link.path)) continue;
     const heading = link.address ? `#${link.address}` : "";
     a.setAttribute("href", hrefFor(repo, link.path, heading));
@@ -8461,7 +8522,8 @@ function fileAddresses(f) {
   const { repo, path } = f;
   const inRepo = fullPath(repo, path);
   return {
-    app: `${location.origin}${location.pathname}${hrefFor(repo, path)}`,
+    // On GitHub it names the repo, not this device's ID for the vault: it opens on any device that has the vault.
+    app: `${location.origin}${location.pathname}${isLocal(repo) ? hrefFor(repo, path) : sharedHash(githubFileUrl(repo, inRepo))}`,
     github: isLocal(repo) ? null : githubFileUrl(repo, inRepo),
     path: inRepo,
   };

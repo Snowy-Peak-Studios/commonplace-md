@@ -225,6 +225,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node setup-errors.mjs <screenshots-folder>` uses made-up vaults in the browser and refuses external requests. It checks that what stops Add a vault, Set up inbox overview and Task fields is said once, in red, right above the buttons and in sight without scrolling, on a computer and a phone, and that it's marked as an alert for screen readers. While a dialog works, a second press by mouse, touch or keyboard must start nothing (one vault, not two), Cancel must leave nothing half made, saving can't be left half way, and after a failure the button is ready again with the focus.
 
+## Shared GitHub links
+
+`node shared-links.mjs <screenshots-folder>` uses a made-up GitHub with several vaults, one with another ID than the sender's, and refuses other requests. It checks that a GitHub link to a note, a heading or an attachment opens in the vault that has it, from a note, from the search box and from a copied link, on a computer and a phone, in light and dark; that a file newer than the list is found; and that a missing file, another repo, branch or folder and a refused repo are explained, with the link kept.
+
 ## Missing notes
 
 `node missing-note.mjs <screenshots-folder>` uses a made-up GitHub and vaults in the browser, and refuses external requests. It checks that an address with no note behind it offers Create this note and Go to Home, on a computer and a phone, in light and dark; that a moved page, a name with other capitals, a file that isn't a note and a person who can only read get the right offer; that a folder in other capitals isn't made twice and a partial file list doesn't hide a note; and that on GitHub it's one save, an error can be tried again, and a note made or moved meanwhile isn't overwritten or made twice.

@@ -535,6 +535,66 @@ export function relativeLink(href, fromPath = "") {
   return path ? { path, address } : null;
 }
 
+/**
+ * A link to one file on GitHub, `https://github.com/owner/repo/blob/main/Notes/A%20page.md#goals`, as
+ * { owner, repo, rest: "main/Notes/A page.md", address: "goals", url }, or null for any other address. A branch's name
+ * can hold slashes, so where it ends only shows beside a vault (`sharedFile`). A link to lines of a file (`#L10`)
+ * is null too: the app shows a page, not its lines.
+ */
+export function githubFileLink(href) {
+  let u;
+  try { u = new URL(String(href ?? "").trim()); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || !/^(www\.)?github\.com$/.test(u.host) || u.username || u.password) return null;
+  const segs = [];
+  for (const seg of u.pathname.split("/").slice(1)) {
+    let s;
+    try { s = decodeURIComponent(seg); } catch { return null; }
+    if (!s || s === "." || s === ".." || /[\u0000-\u001f\u007f\\]/.test(s)) return null;
+    segs.push(s);
+  }
+  const [owner, repo, kind, ...rest] = segs;
+  if ((kind !== "blob" && kind !== "raw") || rest.length < 2 || rest.join("/").split("/").some((s) => !s || s === "." || s === "..")) return null;
+  let address = u.hash.slice(1);
+  try { address = decodeURIComponent(address); } catch { /* as written */ }
+  if (/^L\d+/.test(address)) return null;
+  return { owner, repo, rest: rest.join("/"), address: address || null, url: `https://github.com${u.pathname}${u.search}${u.hash}` };
+}
+
+/**
+ * The vault on this device that has the file of a `githubFileLink`: { repo, path, address }, the path inside the vault.
+ * Only one that reads the same repo and branch and whose folder holds the file; `current` first, then the one with the
+ * deepest folder. Without one, { why }: "repo" (no vault here reads that repo), "branch" (only on another branch, a
+ * version or a commit), "folder" (outside the vault's folder) or "local" (in a folder that stays on a device), with
+ * the `repo` that came nearest.
+ */
+export function sharedFile(link, repos, current = null) {
+  const same = (a, b) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
+  const mine = repos.filter((r) => !r.local && r.owner && same(r.owner, link.owner) && same(r.repo, link.repo));
+  if (!mine.length) return { why: "repo" };
+  mine.sort((a, b) => (b === current) - (a === current) || String(b.folder ?? "").length - String(a.folder ?? "").length);
+  const onBranch = mine.filter((r) => link.rest.startsWith(`${r.branch || "main"}/`));
+  if (!onBranch.length) return { why: "branch", repo: mine[0] };
+  for (const repo of onBranch) {
+    const full = link.rest.slice((repo.branch || "main").length + 1), folder = String(repo.folder ?? "").replace(/^\/+|\/+$/g, "");
+    if (folder && !full.startsWith(folder + "/")) continue;
+    const path = folder ? full.slice(folder.length + 1) : full;
+    return localOnlyRoot(path) ? { why: "local", repo } : { repo, path, address: link.address };
+  }
+  return { why: "folder", repo: onBranch[0] };
+}
+
+/**
+ * The app's address for a file on GitHub, the same on every device: `#/open/github.com/owner/repo/blob/main/A%20page.md`,
+ * with `?h=%23goals` for a heading. It names the repo and not a vault's ID, which can differ between devices.
+ */
+export function sharedHash(url) {
+  const u = new URL(url);
+  return `#/open/github.com${u.pathname}` + (u.hash.length > 1 ? `?h=${encodeURIComponent(u.hash)}` : "");
+}
+
+/** The GitHub address in such an address of the app: `parts` after `#/open/`, decoded, and its heading. */
+export const sharedUrl = (parts, heading = null) => `https://${parts.map(encodeURIComponent).join("/")}${heading?.startsWith("#") ? heading : heading ? `#${encodeURIComponent(heading)}` : ""}`;
+
 /** The path a relative `target` in the file at `fromPath` means, `.` and `..` worked out; null above the top, or for the top itself. */
 export function joinPath(fromPath, target) {
   const parts = target.startsWith("/") ? [] : String(fromPath).split("/").slice(0, -1);
