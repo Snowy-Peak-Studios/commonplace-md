@@ -1093,6 +1093,44 @@ test("a task with an open question needs a decision until it's answered and clea
   assert.equal(taskState(`---\nid: T-1\nready: yes\nquestion: "Still?"\n---\n${body}`).state, "ready", "ready: yes wins");
 });
 
+test("@all, @allhumans and @allagents mean only the people and agents the vault's inboxes declare", async () => {
+  const { findMentions, mentionsOf, vaultGroups, sortMentions, withSeenMentions, mentionKey } = await import("../src/vault.js");
+  const inboxes = [
+    { path: "Inboxes/Ann.md", props: { owner: "Ann Example", github: "ann-example", agent_mention: "anns-agent" } },
+    { path: "Inboxes/Bob.md", props: { owner: "Bob Example", github: "bob-example" } },
+    { path: "Inboxes/Cy.md", props: { owner: "Cy Example" } },
+  ];
+  const groups = vaultGroups(inboxes), who = (g) => g.members.map((m) => m.login);
+  assert.deepEqual(groups.map((g) => [g.login, who(g)]), [["all", ["ann-example", "bob-example", "anns-agent"]], ["allhumans", ["ann-example", "bob-example"]], ["allagents", ["anns-agent"]]]);
+  const texts = (login, text, from = groups) => mentionsOf(findMentions(text), login, from).map((m) => m.text);
+  const note = "@all one\n\n@AllHumans two\n\n@allagents three\n\n`@all` in code, all@all.example, @allies, @all-hands";
+  assert.deepEqual(texts("ann-example", note), ["@all one", "@AllHumans two"]);
+  assert.deepEqual(texts("anns-agent", note), ["@all one", "@allagents three"]);
+  assert.deepEqual(texts("someone-else", note), [], "not a collaborator without an inbox here");
+  assert.deepEqual(texts("", note), []);
+  assert.deepEqual(vaultGroups([]), [], "a vault without inboxes has no groups");
+  assert.deepEqual(vaultGroups([inboxes[1]]).map((g) => g.login), ["all", "allhumans"], "no agents, no @allagents");
+  // Someone really called "all" keeps the name.
+  const taken = vaultGroups([...inboxes, { path: "Inboxes/All.md", props: { owner: "Al L.", github: "All" } }]);
+  assert.deepEqual(taken.map((g) => g.login), ["allhumans", "allagents"]);
+  assert.deepEqual(texts("ann-example", "@all hi", taken), []);
+  assert.deepEqual(texts("all", "@all hi", taken), ["@all hi"]);
+  // A line with both counts once, by name; a reply answers that, but not a group's mention for the others.
+  const both = mentionsOf(findMentions("@all and @ann-example look\n@bob-example done"), "ann-example", groups);
+  assert.deepEqual(both.map((m) => [m.login, m.answered]), [["ann-example", true]]);
+  assert.equal(texts("ann-example", "@all and @allhumans look").length, 1);
+  const open = mentionsOf(findMentions("@all look\n@bob-example done"), "ann-example", groups).map((m) => ({ ...m, path: "A.md" }));
+  assert.equal(sortMentions(open).open.length, 1);
+  assert.equal(sortMentions(open, withSeenMentions([], open, open)).seen.length, 1);
+  assert.equal(mentionKey("A.md", open[0]), mentionKey("A.md", findMentions("@all look")[0]), "the key is the mention's own, the same for each member");
+  // Who writes it in a comment doesn't get it back.
+  const comment = "```comments\n- **ann-example** · 2026-01-02 10:00 UTC\n\n    @all please read\n\n- **bob-example** · 2026-01-02 11:00 UTC\n\n    @all me too\n```";
+  assert.deepEqual(texts("ann-example", comment), ["@all me too"]);
+  assert.deepEqual(texts("bob-example", comment), ["@all please read"]);
+  assert.deepEqual(texts("anns-agent", comment), ["@all please read", "@all me too"]);
+  assert.equal(findMentions(comment.replaceAll("@all", "@cy")).some((m) => "by" in m), false, "other mentions are as before");
+});
+
 test("a mention on a task note gets the task's ID; one on any other page, or on a task with no id, gets none", async () => {
   const { findMentions, mentionTaskIds } = await import("../src/vault.js");
   const on = (path, text) => findMentions(text).map((m) => ({ ...m, path }));

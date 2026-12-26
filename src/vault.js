@@ -1114,6 +1114,7 @@ function nextCommentReply(prose, at) {
  * One per login and line. `answered` when the very next line is a
  * reply: it starts (after a list mark, checkbox or `>`) with `@` and someone else's login. In a Comments block,
  * the first line of the next dated comment (`- **login** · date`, as Post comment writes it) counts the same.
+ * A group's name (`GROUP_MENTIONS`) in a dated comment also has its writer, as `by`.
  */
 export function findMentions(text) {
   const src = toLf(text);
@@ -1122,9 +1123,10 @@ export function findMentions(text) {
   const lines = (fm ? src.slice(fm.length) : src).split("\n");
   const prose = [...proseLines(lines)];
   const out = [];
-  let heading = "", questionId = "";
+  let heading = "", questionId = "", by = "";
   for (const [at, { line, text: saidLine, section }] of prose.entries()) {
-    if (section !== "comments" || /^ {0,3}- /.test(saidLine) && commentHeader(saidLine.trimStart().slice(2))) questionId = "";
+    const header = section === "comments" && /^ {0,3}- /.test(saidLine) ? commentHeader(saidLine.trimStart().slice(2)) : null;
+    if (section !== "comments" || header) { questionId = ""; by = header?.login ?? ""; }
     const association = section === "comments" && /^\s*<!-- answer-to: ([\w-]+ \S+) -->\s*$/.exec(saidLine);
     if (association) questionId = association[1];
     const h = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(saidLine);
@@ -1138,6 +1140,7 @@ export function findMentions(text) {
       const reply = REPLY.exec(lines[line + 1] ?? "") || (section === "comments" ? nextCommentReply(prose, at) : null);
       out.push({ login: m[2], line: skipped + line + 1, heading: section ? NOTE_SECTIONS[section] : heading,
         ...(questionId ? { questionId } : {}),
+        ...(by && isGroupName(m[2]) ? { by } : {}),
         text: said.length > 160 ? said.slice(0, 157).trimEnd() + "..." : said,
         answered: !!reply && reply[1].toLowerCase() !== m[2].toLowerCase() });
     }
@@ -1188,6 +1191,46 @@ export function vaultAgents(notes) {
     out.push({ login, name: `${owner}'s agent`, owner, path: n.path, agent: true });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name) || a.login.localeCompare(b.login));
+}
+
+/** The names `@` can mention for a group of a vault: everyone, all its people, all their agents. */
+export const GROUP_MENTIONS = [
+  { login: "all", name: "Everyone in this vault", people: true, agents: true },
+  { login: "allhumans", name: "All people in this vault", people: true },
+  { login: "allagents", name: "All agents in this vault", agents: true },
+];
+const isGroupName = (login) => GROUP_MENTIONS.some((g) => g.login === login.toLowerCase());
+
+/**
+ * The groups of a vault, from its inboxes ([{ path, props }]): each of `GROUP_MENTIONS` as { login, name, members,
+ * group: true }, `members` being the people (`vaultPeople`) and agents (`vaultAgents`) it means, so only those the
+ * vault's inboxes declare. A group with nobody in it is left out, and so is one whose name is a person's or an agent's.
+ */
+export function vaultGroups(notes) {
+  const people = vaultPeople(notes), agents = vaultAgents(notes);
+  const taken = new Set([...people, ...agents].map((p) => p.login.toLowerCase()));
+  return GROUP_MENTIONS.filter((g) => !taken.has(g.login))
+    .map((g) => ({ login: g.login, name: g.name, members: [...(g.people ? people : []), ...(g.agents ? agents : [])], group: true }))
+    .filter((g) => g.members.length);
+}
+
+/**
+ * One note's mentions (`findMentions`) that mean `login`, a person or an agent: by name, or as one of a group (`groups`,
+ * from `vaultGroups`). A line counts once, by name first. A reply answers a mention by name; under a group's it is one
+ * member's, so for the others it stays open until they mark it seen. A group's in a comment by `login` isn't for them.
+ */
+export function mentionsOf(found, login, groups = []) {
+  const me = String(login ?? "").toLowerCase();
+  if (!me) return [];
+  const mine = new Set(groups.filter((g) => g.members.some((p) => p.login.toLowerCase() === me)).map((g) => g.login.toLowerCase()));
+  const named = found.filter((m) => m.login.toLowerCase() === me);
+  const lines = new Set(named.map((m) => m.line));
+  const grouped = found.filter((m) => {
+    if (!mine.has(m.login.toLowerCase()) || m.by?.toLowerCase() === me || lines.has(m.line)) return false;
+    lines.add(m.line);
+    return true;
+  }).map((m) => ({ ...m, answered: false, group: true }));
+  return grouped.length ? [...named, ...grouped].sort((a, b) => a.line - b.line) : named;
 }
 
 /**

@@ -1,6 +1,6 @@
 // Private, selected-source inbox overview: parsing and row selection, without DOM or network.
 import { yamlLoad } from "../vendor/vendor.js";
-import { reviewTasks, assignmentTasks, sortAssignments, findMentions, sortMentions, assigneeMatches,
+import { reviewTasks, assignmentTasks, sortAssignments, findMentions, mentionsOf, vaultGroups, sortMentions, assigneeMatches,
   fieldProp, isSetupTask, isDoneStatus, taskAnswer, foldName, newTasksBlock, toLf,
   fencedBlocks, taskReview, vaultAgents } from "./vault.js";
 
@@ -150,7 +150,8 @@ export function overviewRows({ notes, setup, source, options, inboxProps = {} })
     if (!reviewPaths.has(t.path)) add("assignments", t.path, (t.id ? t.id + " " : "") + t.path.split("/").at(-1).replace(/\.md$/i, ""), "Assigned to you", { identity: t.key });
   }
   if (options.show.includes("mentions") && source.login) {
-    const mentions = notes.flatMap((n) => findMentions(n.text).filter((m) => m.login.toLowerCase() === source.login.toLowerCase()).map((m) => ({ ...m, path: n.path })));
+    const groups = vaultGroups([{ path: source.inbox, props: inboxProps }]);
+    const mentions = notes.flatMap((n) => mentionsOf(findMentions(n.text), source.login, groups).map((m) => ({ ...m, path: n.path })));
     for (const m of sortMentions(mentions, inboxProps.seen_mentions).open) add("mentions", m.path, m.path.split("/").at(-1).replace(/\.md$/i, ""), m.text, { heading: m.heading, identity: `${m.line}:${m.text}` });
   }
   if (options.show.includes("new-tasks")) for (const n of notes) for (const item of overviewCaptures(n.text, source.person)) {

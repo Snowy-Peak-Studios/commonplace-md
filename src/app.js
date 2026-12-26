@@ -16,7 +16,7 @@ import {
   sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, githubFileUrl, assetList, assetOptions,
   taskAssets, assetConflicts, occupies, boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList,
   relationFields, taskRelations, blockedTasks, hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, LOCAL_ONLY,
-  localOnlyLinks, questionTasks, taskAnswer, findMentions, vaultPeople, vaultAgents, addComment, commentReply,
+  localOnlyLinks, questionTasks, taskAnswer, findMentions, mentionsOf, vaultPeople, vaultAgents, vaultGroups, addComment, commentReply,
   blockContents, SEEN_MENTIONS, sortMentions, withSeenMentions, mentionTaskIds, pickSprint, NOTE_SECTIONS, fenceLanguage,
   withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview, reviewPictures,
   sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen,
@@ -3514,9 +3514,9 @@ function loadInboxNotes(repo) {
 function loadPeople(repo) {
   return loadInboxNotes(repo).then(vaultPeople);
 }
-/** Everyone `@` can mention: the people, then their agents (`agent_mention`). Not for assignees. */
+/** Everyone `@` can mention: the people, then their agents (`agent_mention`), then the groups (`@all`). Not for assignees. */
 function loadMentionable(repo) {
-  return loadInboxNotes(repo).then((notes) => [...vaultPeople(notes), ...vaultAgents(notes)]);
+  return loadInboxNotes(repo).then((notes) => [...vaultPeople(notes), ...vaultAgents(notes), ...vaultGroups(notes)]);
 }
 
 /** The repo's tasks that have an ID ([{ id, path, name }], `taskIds`), once they're read: for task links and the task picker. */
@@ -3545,7 +3545,8 @@ function fillTaskRefs(root, repo) {
 
 /**
  * Each `@login` of a person with an inbox becomes a link to that inbox, and each `@name` of their agent
- * (`agent_mention`) a link to the same inbox, which the agent sorts; any other stays plain text.
+ * (`agent_mention`) a link to the same inbox, which the agent sorts. A group (`@all`) has no page of its own: it
+ * says who is in it. Any other stays plain text.
  */
 function fillMentions(root, repo) {
   const spans = [...root.querySelectorAll("span.mention")];
@@ -3555,6 +3556,11 @@ function fillMentions(root, repo) {
     for (const span of spans) {
       const p = byLogin.get(String(span.dataset.login).toLowerCase());
       if (!p || !span.isConnected) continue;
+      if (p.group) {
+        span.classList.add("group");
+        span.title = `${p.name}: ${p.members.map((m) => m.name).join(", ")}`;
+        continue;
+      }
       const title = p.agent ? `${p.name}: it finds this when it sorts ${p.owner}'s inbox` : `${p.name}'s inbox`;
       span.replaceWith(h("a", { class: p.agent ? "mention agent" : "mention", href: hrefFor(repo, p.path), title }, `@${span.dataset.login}`));
     }
@@ -3563,14 +3569,14 @@ function fillMentions(root, repo) {
 
 /** Every mention in a note (`findMentions`), from its whole text: cached by blob sha, like `taskStates`. */
 async function noteMentions(repo, tree, paths) {
-  // Older scans missed mentions in named sections, then replies posted as dated comments: they're rebuilt.
-  for (const old of ["mentions", "mentions2", "mentions3"]) store.remove(`${old}:${repo.id}`);
-  const cache = baseCache("mentions4", repo);
+  // Older scans missed mentions in named sections, then replies posted as dated comments, then who wrote an `@all`: they're rebuilt.
+  for (const old of ["mentions", "mentions2", "mentions3", "mentions4"]) store.remove(`${old}:${repo.id}`);
+  const cache = baseCache("mentions5", repo);
   const missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
   if (missing.length) {
     for (const [p, text] of await readNotes(repo, tree, missing)) cache[tree.files.get(p)] = findMentions(text);
     const live = new Set(tree.files.values());
-    keepBaseCache("mentions4", repo, (sha) => live.has(sha));
+    keepBaseCache("mentions5", repo, (sha) => live.has(sha));
   }
   return new Map(paths.map((p) => [p, cache[tree.files.get(p)] ?? []]));
 }
@@ -3583,10 +3589,10 @@ function loadMentions(repo, login) {
   if (!mentionLoads.has(key)) {
     for (const k of mentionLoads.keys()) if (k.startsWith(`${repo.id}:`)) mentionLoads.delete(k);
     const paths = [...tree.files.keys()].filter((p) => /\.md$/i.test(p));
-    const load = noteMentions(repo, tree, paths).then(async (all) => {
-      const me = login.toLowerCase();
+    const load = Promise.all([noteMentions(repo, tree, paths), loadInboxNotes(repo)]).then(async ([all, inboxes]) => {
+      const groups = vaultGroups(inboxes);
       const found = [];
-      for (const [path, list] of all) for (const m of list) if (m.login.toLowerCase() === me) found.push({ ...m, path });
+      for (const [path, list] of all) for (const m of mentionsOf(list, login, groups)) found.push({ ...m, path });
       const dates = await lastCommitDates(repo, tree, [...new Set(found.map((m) => m.path))]).catch(() => new Map());
       for (const m of found) m.date = dates.get(m.path) ?? null;
       found.sort((a, b) => (b.date ?? 0) - (a.date ?? 0) || a.path.localeCompare(b.path) || a.line - b.line);

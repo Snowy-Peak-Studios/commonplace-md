@@ -66,7 +66,7 @@ Unassigned tasks form a shared backlog: give each person a `top-tasks` block wit
 
 ## needs-attention
 
-Shows items that wait on a person. Reviews appear first when selected, each with its task's [review](#review) summary; they remain until the task leaves its review status. Questions come from task `question` properties. Mentions use a GitHub login. Seen can dismiss mentions and assignments, but cannot approve a review.
+Shows items that wait on a person. Reviews appear first when selected, each with its task's [review](#review) summary; they remain until the task leaves its review status. Questions come from task `question` properties. Mentions use a GitHub login, and include `@all` and `@allhumans` when an inbox of the vault has that login. Seen can dismiss mentions and assignments, but cannot approve a review.
 
 ```needs-attention
 show: reviews, questions, mentions, assignments

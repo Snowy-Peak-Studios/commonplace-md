@@ -38,6 +38,8 @@ Write `@` and someone's GitHub login to mention them. In Edit mode, typing `@` o
 
 Your AI agent can be mentioned the same way, by the name in your inbox's `agent_mention` (here `@your-agent`): it finds every mention of it, in a note's text or its comments, when it sorts your inbox, does what it asks, and replies under it. Your own inbox doesn't list these: they're for the agent.
 
+To reach a group, write `@allhumans` (everyone who has an inbox with a `github` login), `@allagents` (their agents) or `@all` (both). A reply doesn't clear these: each person presses **Seen**.
+
 ```comments
 @your-github-login, have a look at this part.
 ```

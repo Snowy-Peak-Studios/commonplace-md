@@ -70,6 +70,13 @@ test('custom task fields, review precedence, questions, Seen and source-local id
  const revised=overviewRows({notes:notes.map(n=>({...n,sha:'2'})),setup,source,options:options()});assert.notEqual(revised.find(r=>r.kind==='new-tasks').key,overviewRows({notes,setup,source,options:options()}).find(r=>r.kind==='new-tasks').key);
 });
 
+test('a group mention reaches a source inbox that declares its login, once',()=>{
+ const notes=[{path:'Notes.md',text:'@all read this\n\n@allagents not for people',props:{},sha:'1'}],show={...options(),show:['mentions']};
+ const rows=(inboxProps)=>overviewRows({notes,setup:taskSetup(null),source,options:show,inboxProps}).map(r=>r.detail);
+ assert.deepEqual(rows({owner:source.person,github:source.login}),['@all read this']);
+ assert.deepEqual(rows({owner:source.person}),[]);
+});
+
 test('source workers have bounded concurrency and stop starting reads after invalidation',async()=>{
  let active=0,max=0,started=0,current=true;
  await overviewEach([1,2,3,4,5,6],3,async()=>{active++;started++;max=Math.max(max,active);await new Promise(r=>setTimeout(r,5));current=false;active--;},()=>current);
