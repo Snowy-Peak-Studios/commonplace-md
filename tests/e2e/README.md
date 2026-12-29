@@ -269,4 +269,6 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node empty-scenes.mjs <screenshots-folder>` opens an inbox with nothing waiting, a board with no tasks (with and without lanes), a search with no results, a vault that can't be reached and Settings, in a made-up vault, at three window sizes, light and dark. Each small scene must be sharp, move, fit the page and stand beside its words; stay still when the device asks for less motion; and go, without its words, when **Settings › Look › Art** hides it. **Add task** on the empty board must make a task that then shows on it.
 
+`node own-art.mjs <screenshots-folder>` picks a person's own pictures for the strip under the file list and for a loading note (Settings › Look › Art), and checks that they stay after a reload, fit at three window sizes, light and dark, belong to that person only, lose the file's hidden data, and go away with Back to the app's art.
+
 `node safe-folders.mjs <screenshots-folder>` checks that a folder with a `..` part, which could lead a save to another repo, is never used: from a vault's shared settings, typed in Settings or Task fields, or in an invite link. Each time the app says why.

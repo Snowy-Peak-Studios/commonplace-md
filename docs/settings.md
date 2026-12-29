@@ -105,15 +105,19 @@ Each scheme brings its own background, so its colours always read well. A few of
 
 ### Art
 
-**Settings › Look › Art** chooses which of the app's own pictures show:
+**Settings › Look › Art** chooses which of the app's pictures show, and lets you use your own for two of them:
 
-| Choice | Show (the default) | Other choice |
-|---|---|---|
-| **Night strip under the file list** | **Show**: the night sky at the foot of the file list | **Hide**: no picture there |
-| **While a note loads** | **The cabin**: the small cabin with smoke from its chimney | **Plain**: only the word *Loading…* |
-| **On empty screens and in Settings** | **Show**: a small moving picture where there is nothing to show (an inbox with nothing waiting, a board with no tasks, a search with no results, no connection) and above Settings | **Hide**: only the words |
+| Choice | The default | Your own | None |
+|---|---|---|---|
+| **Night strip under the file list** | **Show**: the night sky at the foot of the file list | Your picture fills the strip, 64 pixels high; a wide one fits best | **Hide**: no picture there |
+| **While a note loads** | **The cabin**: the small cabin with smoke from its chimney | Your picture, whole, up to 240 × 160 pixels | **Plain**: only the word *Loading…* |
+| **On empty screens and in Settings** | **Show**: a small moving picture where there is nothing to show (an inbox with nothing waiting, a board with no tasks, a search with no results, no connection) and above Settings | – | **Hide**: only the words |
 
 The page changes at once, in light and dark, on a computer and a phone. With nothing chosen, all of them show. If your device asks for less motion, the pictures stay still.
+
+**Your own** asks for a picture (PNG, JPEG, WebP, GIF or AVIF, up to 25 MB) the first time; **Change picture** picks another. The same picture shows in light and dark, on a computer and a phone, and always stands still, also a moving GIF. The app keeps a small copy of it in this browser, without the file's hidden data (such as where a photo was taken), and never uploads it. Small pixel art stays sharp. If the browser's data is cleared, the app's own picture is back.
+
+**Back to the app's art** brings back everything the app came with and removes your pictures from this browser; the files you picked stay where they are.
 
 Each person keeps their own: the choice is kept in this browser's storage for the GitHub account this device is signed in with, so two people who sign in with their own tokens in one browser each see their own art. With no token (only vaults on this device), it's kept for this device. The notes don't change.
 

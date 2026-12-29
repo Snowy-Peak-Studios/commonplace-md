@@ -28,7 +28,7 @@ import { createEditor, createCommentEditor, setEditorText, createMergeView, lang
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, scrollFor, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, carryProps, reviveDates } from "./bases.js";
-import { store, readDrafts, packDrafts, upgradeRepo, sameRepo, samePlace, joinRepos, upgradeInboxOverview, artFor, keepArt, keptTaskFields, keepTaskFields, pruneTaskFields } from "./store.js";
+import { store, readDrafts, packDrafts, upgradeRepo, sameRepo, samePlace, joinRepos, upgradeInboxOverview, artFor, keepArt, readArt, keptTaskFields, keepTaskFields, pruneTaskFields } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView } from "./print.js";
 import { exportPdf } from "./pdf-export.js";
@@ -41,6 +41,7 @@ import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
 import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength, NOTE_WIDTH, readNoteWidth } from "./fonts.js";
+import { ownPicture, readPicture, keepPicture, forgetPicture, shownAs } from "./own-art.js";
 import { APP_COLOURS, appColoursFor, keepAppColours, applyAppColours, pageIsDark } from "./app-colours.js";
 import { CODE_COLOURS, codeColoursId, applyCodeColours as putCodeColours } from "./code-colours.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
@@ -142,6 +143,31 @@ function applyArt(art = artFor(artLogin())) {
   root.classList.toggle("art-strip-hide", art.strip === "hide");
   root.classList.toggle("art-loading-plain", art.loading === "plain");
   root.classList.toggle("art-scenes-hide", art.scenes === "hide");
+  for (const name of OWN_ART) applyOwnArt(name, art[name] === "own");
+}
+
+/** The pictures someone can choose their own for (src/own-art.js). */
+const OWN_ART = ["strip", "loading"];
+const ownShown = new Map(); // name -> { login, url }: what is on the page now
+let ownTurn = 0;
+/** Puts the person's own picture on the page, or takes it off. When none is kept here (any more), the app's own shows. */
+async function applyOwnArt(name, on, again = false) {
+  const root = document.documentElement, login = artLogin(), had = ownShown.get(name);
+  root.classList.toggle(`art-${name}-own`, on);
+  if (on && had && had.login === login && !again) return;
+  const turn = { login, n: ++ownTurn };
+  ownShown.set(name, turn);
+  const props = [`--own-${name}`, `--own-${name}-as`, `--own-${name}-w`, `--own-${name}-h`];
+  const drop = () => { for (const p of props) root.style.removeProperty(p); if (had?.url) URL.revokeObjectURL(had.url); };
+  if (!on) { ownShown.delete(name); return drop(); }
+  if (had?.login !== login) drop(); // never someone else's, not even for a moment
+  const picture = await ownPicture(login, name);
+  if (ownShown.get(name) !== turn) return; // chosen again meanwhile
+  if (had?.login === login) drop();
+  if (!picture) { ownShown.delete(name); root.classList.remove(`art-${name}-own`); return; }
+  turn.url = URL.createObjectURL(picture.blob);
+  const as = shownAs(name, picture.w, picture.h);
+  [`url("${turn.url}")`, as.sharp ? "pixelated" : "auto", as.w && `${as.w}px`, `${as.h}px`].forEach((v, i) => { if (v) root.style.setProperty(props[i], v); });
 }
 
 /** Puts the signed-in person's colour scheme on the page (src/app-colours.js); diagrams are drawn again in its light or dark. */
@@ -3958,38 +3984,91 @@ function noteWidthSettings() {
 }
 
 /**
- * The night strip under the file list (Show or Hide), the picture while a note loads (the cabin, or only the
- * words) and the scenes on empty screens and above Settings (Show or Hide), kept for the person signed in on this device (src/store.js: artFor, keepArt).
+ * The night strip under the file list, the picture while a note loads (each the app's, the person's own, or none) and
+ * the scenes on empty screens and above Settings (Show or Hide), kept for the person signed in on this device
+ * (src/store.js: artFor, keepArt; src/own-art.js: their own pictures).
  */
 function artSettings() {
   const ROWS = [
-    ["strip", "Night strip under the file list", [["show", "Show"], ["hide", "Hide"]]],
-    ["loading", "While a note loads", [["cabin", "The cabin"], ["plain", "Plain"]]],
+    ["strip", "Night strip under the file list", [["show", "Show"], ["own", "Your own"], ["hide", "Hide"]]],
+    ["loading", "While a note loads", [["cabin", "The cabin"], ["own", "Your own"], ["plain", "Plain"]]],
     ["scenes", "On empty screens and in Settings", [["show", "Show"], ["hide", "Hide"]]],
   ];
   const login = artLogin();
+  const keep = (change) => {
+    const art = { ...artFor(login), ...change };
+    if (!keepArt(login, art)) { toast("Can't keep this setting in this browser.", "error"); return false; }
+    applyArt(art);
+    show(art);
+    return true;
+  };
   const groups = ROWS.map(([key, label, choices]) => {
     const id = `art-${key}-label`;
     const buttons = choices.map(([value, text]) => h("button", { type: "button", "data-value": value }, text));
-    return { key, buttons, row: h("div", { class: "art-row" }, h("b", { id }, label),
-      h("div", { class: `seg art-pick art-${key}-pick`, role: "group", "aria-labelledby": id }, ...buttons)) };
+    const row = h("div", { class: "art-row" }, h("b", { id }, label),
+      h("div", { class: `seg art-pick art-${key}-pick`, role: "group", "aria-labelledby": id }, ...buttons));
+    return { key, label, buttons, row, own: OWN_ART.includes(key) ? ownRow(key, label) : null };
   });
-  const show = (art) => {
-    for (const { key, buttons } of groups) {
+
+  /** The picture chosen, under its row, and the button to pick another. */
+  function ownRow(key, label) {
+    const input = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/avif", hidden: true, "aria-label": `Your own picture: ${label}` });
+    const img = h("img", { alt: "Your picture", class: key === "strip" ? "fills" : null });
+    const change = h("button", { class: "btn small", type: "button", onclick: () => input.click() }, icon("image"), "Change picture");
+    const box = h("div", { class: "art-own", hidden: true }, img, change,
+      h("small", { class: "hint" }, key === "strip" ? "It fills the strip, so a wide picture fits best." : "Shown whole, up to 240 × 160 pixels."));
+    let url = null;
+    const look = async (on) => {
+      const picture = on ? await ownPicture(login, key) : null;
+      if (url) URL.revokeObjectURL(url);
+      url = picture ? URL.createObjectURL(picture.blob) : null;
+      if (url) img.src = url; else img.removeAttribute("src");
+      img.hidden = !url;
+      box.hidden = !on;
+      change.lastChild.textContent = url ? "Change picture" : "Pick a picture";
+    };
+    input.addEventListener("change", async () => {
+      const file = input.files[0];
+      input.value = "";
+      if (!file) return;
+      change.disabled = true;
+      try {
+        await keepPicture(login, key, await readPicture(file, key));
+        store.set("artPictures", Date.now()); // other tabs show it too
+        if (artLogin() !== login) return;
+        if (keep({ [key]: "own" })) await applyOwnArt(key, true, true);
+      } catch (e) { toast(e.message, "error", 8000); } finally { change.disabled = false; }
+    });
+    return { row: h("div", {}, box, input), look, pick: () => input.click() };
+  }
+
+  const reset = h("button", { class: "btn small art-reset", type: "button", onclick: async () => {
+    reset.disabled = true;
+    try {
+      for (const name of OWN_ART) await forgetPicture(login, name);
+      if (keep(readArt(null))) toast("The app's own art is back. Your pictures were removed from this browser; your files stay.", "ok");
+      store.set("artPictures", Date.now());
+    } catch (e) { toast(e.message, "error"); } finally { reset.disabled = false; }
+  } }, "Back to the app's art");
+  const show = async (art) => {
+    for (const { key, buttons, own } of groups) {
       for (const b of buttons) { const on = b.dataset.value === art[key]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+      own?.look(art[key] === "own");
     }
+    const usual = readArt(null), changed = Object.keys(usual).some((k) => art[k] !== usual[k]);
+    reset.hidden = !changed && !(await Promise.all(OWN_ART.map((name) => ownPicture(login, name)))).some(Boolean);
   };
-  for (const { key, buttons } of groups) {
-    for (const b of buttons) b.addEventListener("click", () => {
-      const art = { ...artFor(login), [key]: b.dataset.value };
-      if (!keepArt(login, art)) { toast("Can't keep this setting in this browser.", "error"); return; }
-      applyArt(art);
-      show(art);
+  for (const { key, buttons, own } of groups) {
+    for (const b of buttons) b.addEventListener("click", async () => {
+      // With no picture yet, Your own asks for one first, and is chosen once there is one.
+      if (b.dataset.value === "own" && !(await ownPicture(login, key))) return own.pick();
+      keep({ [key]: b.dataset.value });
     });
   }
   show(artFor(login));
-  return h("div", { class: "field art-setting" }, h("span", {}, "Art"), ...groups.map((g) => g.row),
-    h("small", { class: "hint" }, "Plain shows only the word Loading. "
+  return h("div", { class: "field art-setting" }, h("span", {}, "Art"), ...groups.flatMap((g) => [g.row, g.own?.row]),
+    reset,
+    h("small", { class: "hint" }, "Plain shows only the word Loading. Your own picture stays in this browser and is never uploaded. "
       + (login ? `Kept for ${login} on this device only; someone else signed in here keeps their own.` : "Kept on this device only.")));
 }
 
@@ -4125,6 +4204,7 @@ window.addEventListener("storage", (event) => {
   if (event.key === "commonplace:codeColours") applyCodeColours();
   if (event.key === "commonplace:lineLength") applyLineLength();
   if (event.key === "commonplace:user" || event.key === "commonplace:art" || event.key?.startsWith("commonplace:art:")) applyArt();
+  if (event.key === "commonplace:artPictures") for (const name of OWN_ART) applyOwnArt(name, artFor(artLogin())[name] === "own", true); // another tab changed one
   if (event.key === "commonplace:user" || event.key?.startsWith("commonplace:appColours")) {
     applyColours();
     if ($("#app-colours")) $("#app-colours").value = appColoursFor(artLogin()); // Settings open here says so too

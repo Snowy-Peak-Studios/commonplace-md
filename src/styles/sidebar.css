@@ -192,3 +192,5 @@ details.fine > summary { cursor: pointer; color: var(--text-2); margin-bottom: 1
 }
 /* Settings › Look › Art: the person signed in chose to hide it. */
 html.art-strip-hide .side-sky { display: none; }
+/* Their own picture fills the strip; empty for the moment it's being read. */
+html.art-strip-own .side-sky { background: var(--own-strip, none) no-repeat center / cover; image-rendering: var(--own-strip-as, auto); }

@@ -80,6 +80,8 @@ test("two people on one browser each get their own art", () => {
   assert.deepEqual(artFor(null, s), { strip: "hide", loading: "cabin", scenes: "show" });
   assert.deepEqual(artFor("bob-example", s), { strip: "show", loading: "cabin", scenes: "show" }, "the device's choice isn't a person's");
   assert.deepEqual(s.keys().sort(), ["art", "art:ann-example"]);
+  keepArt("ann-example", { strip: "own", loading: "own", scenes: "own" }, s);
+  assert.deepEqual(artFor("ann-example", s), { strip: "own", loading: "own", scenes: "show" }, "their own strip and loading picture; the scenes have none");
 });
 
 test("unknown or broken saved art reads as the defaults", () => {

@@ -104,7 +104,7 @@ export function packDrafts([first, ...older]) {
  * the night strip under the file list, the cabin while a note loads (or only the words), and the small scenes on
  * empty screens and above Settings.
  */
-export const ART_CHOICES = Object.freeze({ strip: Object.freeze(["show", "hide"]), loading: Object.freeze(["cabin", "plain"]), scenes: Object.freeze(["show", "hide"]) });
+export const ART_CHOICES = Object.freeze({ strip: Object.freeze(["show", "own", "hide"]), loading: Object.freeze(["cabin", "own", "plain"]), scenes: Object.freeze(["show", "hide"]) });
 
 /**
  * The store key for one person's art: "art:<login>" for the GitHub login this device is signed in with (logins

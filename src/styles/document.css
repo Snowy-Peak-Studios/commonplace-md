@@ -123,3 +123,12 @@ a.btn[aria-disabled] { opacity: 0.5; pointer-events: none; }
 }
 /* Settings › Look › Art › Plain: only the words while a note loads. */
 html.art-loading-plain .loading-cabin { display: none; }
+/* Your own: a still picture, in at most 240 x 160 pixels. */
+html.art-loading-own .loading-cabin {
+  width: var(--own-loading-w, 96px);
+  height: var(--own-loading-h, 92px);
+  max-width: 100%;
+  background: var(--own-loading, none) no-repeat center / contain;
+  image-rendering: var(--own-loading-as, auto);
+  animation: none;
+}
