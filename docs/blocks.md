@@ -475,7 +475,7 @@ You can write these lines in **Edit**, or change the plan in **Read**: the plus 
 **What a recipe needs.** A recipe is an ordinary note:
 
 - Its ingredients are the list under a heading **Ingredients**; smaller headings, or a line such as "Sauce:" with a list under it, may divide it. A list under another heading counts when it's surely ingredients: the heading has the word "ingredients", or it stands before the steps and is called "For the sauce" or alike, or most of its lines start with an amount. Without a heading Ingredients, it's the first bulleted list before the steps.
-- When another list may hold ingredients, or something under Ingredients can't be read, the block and the written list say so. Notes, tips and the like are left out.
+- When another list may hold ingredients, or something under Ingredients can't be read, the block and the written list say so. That includes a note or a tip that names an amount, such as "50 g butter for the tin". Equipment, nutrition and the like are left out.
 - What is struck out (`~~200 g butter~~`) is gone.
 - What it makes is its `yield` or `servings` property, or a line such as "Serves 4" or "Makes two bowls". "Serves 4" goes with `for 4`, and "Makes two bowls" with `for 4 bowls`. "Makes 1 loaf" doesn't say for how many people, and "Serves 4–6" isn't one clear number: then the amounts stay as written with `for 4`, and the block says why.
 - Its `review` property and its part **Check against Preferences** show in the plan as they are.

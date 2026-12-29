@@ -166,7 +166,8 @@ test("ingredients are the list under Ingredients, with its small headings as gro
   assert.deepEqual(r.items.map((x) => [x.group, x.raw, x.clear]), [["Dough", "200 g flour", true], ["Dough", "1 egg", true], ["Filling", "2 apples, peeled", true], ["For the glaze", "1 tbsp honey", true]]);
   assert.equal(r.review, "needs-review");
   assert.deepEqual(r.preferences, ["Has egg", "<b>Nuts</b>: none"], "HTML stays letters");
-  assert.deepEqual(r.notes, []);
+  assert.equal(r.notes.length, 1);
+  assert.match(r.notes[0], /“Notes” isn't read: “3 notes”/);
 });
 
 test("without that heading it's the first bulleted list before the steps", () => {
@@ -300,7 +301,9 @@ test("ingredients beside the Ingredients heading are read when that's sure, and 
     assert.deepEqual(items, ["|200 g flour"]);
     assert.match(notes[0], new RegExp(`“${title}” isn't read`));
   }
-  assert.deepEqual(got(`${body}## Method\n\n- Chop 2 onions.\n- Bake 20 minutes.\n\n## Notes\n\n- 2 eggs work too\n`), [["|200 g flour"], []], "steps and notes aren't ingredients");
+  const [items, said] = got(`${body}## Method\n\n- Chop 2 onions.\n- Bake 20 minutes.\n\n## Notes\n\n- 2 eggs work too\n`);
+  assert.deepEqual([items, said.length], [["|200 g flour"], 1], "steps and notes aren't ingredients");
+  assert.match(said[0], /“Notes” isn't read: “2 eggs work too”/, "but a note that names an amount is mentioned");
   assert.deepEqual(got("## Ingredients\n\n> - 1 egg\n>   - 2 plums\n\n---\n\n- 3 figs\n")[0], ["|1 egg", "|2 plums", "|3 figs"], "a list in a quote is a list");
 });
 
@@ -352,4 +355,37 @@ test("very many different fractions add up quickly", () => {
   const recipes = Array.from({ length: 6 }, (_, i) => [primes.slice(i * 200, i * 200 + 200).map((p) => `1/${p} cup oats`)]);
   shop(recipes);
   assert.ok(Date.now() - from < 1000, `${Date.now() - from} ms`);
+});
+
+test("no ingredient goes missing without a word: numbered lists, text and tables, and parts after the steps", () => {
+  const raw = (text) => readRecipe(text).items.map((x) => x.raw), notes = (text) => readRecipe(text).notes.join("\n");
+  for (const head of ["**Ingredients**", "Ingredients:", "## Ingredients"]) {
+    assert.deepEqual(raw(`${head}\n\n1. 200 g flour\n2. Salt\n3. 2 eggs\n4. 100 g butter\n`), ["200 g flour", "Salt", "2 eggs", "100 g butter"], head);
+  }
+  assert.deepEqual(raw("**Ingredients**\n\n- 200 g flour\n- salt\n\n1. Mix.\n2. Bake for 20 minutes.\n"), ["200 g flour", "salt"], "steps with no heading still begin there");
+  assert.match(notes("**Ingredients**\n\n- 200 g flour\n\n1. Salt\n2. Pepper\n3. 2 eggs\n"), /2 eggs/, "a numbered list that isn't surely one or the other is named");
+  assert.deepEqual(raw("**Ingredients**\n\n1. 200 g flour\n2. Salt\n3. Pepper\n4. Oil\n\nMethod:\n1. Mix.\n"), ["200 g flour", "Salt", "Pepper", "Oil"], "the first list is the ingredients");
+  assert.deepEqual(raw("**Ingredients**\n\nflour and eggs\n\n1. Mix.\n2. Bake.\n"), [], "but steps after some text aren't");
+  const body = "## Ingredients\n\n- 200 g flour\n\n", method = "## Method\n\n1. Mix.\n\n";
+  for (const [text, named] of [
+    [`${body}## For the sauce\n\n200 ml cream, 1 egg\n\n${method}`, /For the sauce.*200 ml cream/],
+    [`${body}## For the sauce\n\n| Amount | What |\n| --- | --- |\n| 200 ml | cream |\n\n${method}`, /For the sauce/],
+    [`${body}${method}## To serve\n\n- Crusty bread\n`, /To serve.*Crusty bread/],
+    [`${body}${method}## For the sauce\n\n1. 200 ml cream\n2. 1 egg\n`, /For the sauce.*200 ml cream/],
+    [`${body}${method}## To serve\n\nCrusty bread\n`, /To serve.*Crusty bread/],
+    [`${body}${method}## Notes\n\n- 50 g butter for the tin\n`, /Notes.*50 g butter/],
+  ]) assert.match(notes(text), named, text);
+  for (const quiet of [
+    `${body}${method}## To serve\n\nPut it in bowls and serve hot.\n`,
+    `${body}${method}## For the sauce\n\n1. Melt the butter.\n2. Stir.\n`,
+    `${body}${method}## Notes\n\n- Keeps 2 days in the fridge.\n- 2 days in the fridge\n- Nice with rice.\n`,
+    `${body}${method}## Nutrition\n\n- 5 g fat\n\n## Equipment\n\n- 1 large pan\n`,
+  ]) assert.equal(notes(quiet), "", quiet);
+  assert.deepEqual(raw("## Ingredients\n\n- ~~200 g butter,\n  soft~~\n- 1 egg\n"), ["1 egg"], "an item struck out over two lines isn't bought");
+});
+
+test("“for 2 box” is a number of boxes, not a doubling", () => {
+  const m = parseMeal("[[A]] for 2 box");
+  assert.deepEqual([m.thing, m.multiply, m.why], ["box", null, ""]);
+  assert.notEqual(parseMeal("[[A]] for 2x").why, "");
 });

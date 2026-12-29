@@ -178,6 +178,7 @@ const INGREDIENTS = /\bingredients\b/iu, STEPS = /^[^\p{L}]*(?:method|steps|inst
 /** Headings beside "Ingredients" that surely hold ingredients too, and those that don't. */
 const MORE_INGREDIENTS = /^[^\p{L}]*(?:for (?:the|an?)|to serve|toppings?|sauces?|dressings?|fillings?|garnish|marinade|glaze|icing|frosting|dough|crust|base)\b/iu;
 const OTHER_PARTS = /^[^\p{L}]*(?:notes?|my notes|about|tips?|substitut\w*|variations?|equipment|tools|utensils|nutrition\w*|sources?|storage|storing|history|comments?|tags|links|unsure|times?)\b/iu;
+const NOTES = /^[^\p{L}]*(?:my )?(?:notes?|tips?)\b/iu;
 const PEOPLE = "people|persons?|servings?|portions?|adults?|guests?";
 const NOT_INGREDIENTS = new RegExp(`^(?:${PEOPLE}|kcal|calories|kj|stars?|cm|mm)\\b`, "i");
 const YIELD_LINE = /^(?:makes|serves|yields?|servings?|portions?)\b/i;
@@ -253,7 +254,7 @@ function ingredientItems(lines) {
   });
   return {
     other: other.filter(Boolean),
-    items: items.slice(0, MOST_INGREDIENTS).map(({ text, group: inGroup, under }) => {
+    items: items.filter((x) => plainText(x.text)).slice(0, MOST_INGREDIENTS).map(({ text, group: inGroup, under }) => {
       const item = parseIngredient(text);
       return { ...(under ? { raw: item.raw, clear: false, why: `it stands under “${plainText(under).slice(0, 80)}”` } : item), group: inGroup };
     }),
@@ -284,16 +285,24 @@ export function readRecipe(text, heading = "") {
   const listAt = lines.map((l) => { const m = l.title === undefined && (BULLET.exec(l.text.replace(/^\s*(?:>\s*)+/, "")) ?? NUMBERED.exec(l.text)); return m ? plainText(m[2]) : ""; });
   const amounts = (item) => { const x = parseIngredient(item); return x.clear ? !NOT_INGREDIENTS.test(x.name) : /^\d/.test(item) && !/time/.test(x.why) && !NOT_INGREDIENTS.test(item.replace(/^[\d\s.,–-]+/, "")); };
   const listUnder = (i) => { const end = lines.findIndex((l, j) => j > i && l.title !== undefined); return listAt.slice(i + 1, end < 0 ? undefined : end).filter(Boolean); };
+  // A numbered list may be the ingredients or the steps: all its items decide together.
+  const numberedFrom = (i) => { const end = lines.findIndex((l, j) => j > i && (l.title !== undefined || BULLET.test(l.text))); return lines.slice(i, end < 0 ? undefined : end).map((l, j) => (NUMBERED.test(l.text) ? listAt[i + j] : "")).filter(Boolean); };
   const mostly = (i) => { const list = listUnder(i); return list.length > 0 && list.filter(amounts).length * 2 >= list.length; };
 
   // Each line's part: the ingredients, the preferences, or neither.
-  let part = "", level = 0, headed = false, steps = false, bullets = false;
+  let part = "", level = 0, headed = false, steps = false, bullets = false, counted = false, words = false;
   const parts = lines.map((l, i) => {
     if (l.title === undefined) {
       if (part === "ingredients") {
-        bullets ||= BULLET.test(l.text);
+        if (BULLET.test(l.text)) { bullets = true; counted = false; }
         const number = NUMBERED.exec(l.text);
-        if (number && !number[1] && (level === 7 || bullets) && !amounts(listAt[i])) { part = ""; steps = true; } // the steps begin with no heading
+        words ||= !number && !BULLET.test(l.text) && !!l.text.trim();
+        if (number && !number[1] && (level === 7 || bullets) && !counted) {
+          const run = numberedFrom(i);
+          // The first list under "Ingredients" is the ingredients, whatever it says.
+          if ((!bullets && !words) || run.filter(amounts).length * 2 >= run.length) counted = true;
+          else { part = ""; steps = true; } // the steps begin with no heading
+        }
       } else if (NUMBERED.test(l.text)) steps = true;
       return part;
     }
@@ -303,7 +312,7 @@ export function readRecipe(text, heading = "") {
     if (inside) return part;
     const named = INGREDIENTS.test(l.title) && !OTHER_PARTS.test(l.title);
     if (named || (headed && !steps && !OTHER_PARTS.test(l.title) && (mostly(i) || (MORE_INGREDIENTS.test(l.title) && listUnder(i).length)))) {
-      part = "ingredients"; level = l.level; headed = true; bullets = false;
+      part = "ingredients"; level = l.level; headed = true; bullets = counted = words = false;
       return /^\P{L}*ingredients\P{L}*$/iu.test(l.title) ? "heading" : part; // "Sauce ingredients" names its group
     }
     if (part && !deeper) part = "";
@@ -332,10 +341,17 @@ export function readRecipe(text, heading = "") {
   lines.forEach((l, i) => {
     if (l.title !== undefined) under = i;
     done ||= !read.has(l) && (NUMBERED.test(l.text) || (l.title !== undefined && STEPS.test(l.title)));
-    if (!listAt[i] || read.has(l) || parts[i] === "preferences" || (!headed && !done)) return;
-    const title = under < 0 ? "" : lines[under].title;
-    if (OTHER_PARTS.test(title)) return; // notes, tips and the like may name amounts that nobody buys
-    const maybe = STEPS.test(title) ? mostly(under) : NUMBERED.test(l.text) ? false : amounts(listAt[i]) || (headed && !done && i > parts.indexOf("ingredients") && under >= 0);
+    if (l.title !== undefined || read.has(l) || parts[i] === "preferences" || (!headed && !done)) return;
+    const title = under < 0 ? "" : lines[under].title, more = MORE_INGREDIENTS.test(title);
+    if (!listAt[i]) { // text or a table under "For the sauce"
+      const piece = more && l.text.split(/[|,;]/).map(plainText).find((x) => x && amounts(x));
+      const said = more ? plainText(l.text.replace(/\|/g, " ")) : ""; // "Crusty bread" is named, a sentence about serving isn't
+      if (said && (piece || (said.length <= 60 && !/[.!:]$/.test(said))) && !left.has(title)) left.set(title, said);
+      return;
+    }
+    // Equipment, nutrition and the like name amounts that nobody buys; a note or a tip may name butter for the tin.
+    if (OTHER_PARTS.test(title) && !(NOTES.test(title) && amounts(listAt[i]))) return;
+    const maybe = STEPS.test(title) ? mostly(under) : amounts(listAt[i]) || (!NUMBERED.test(l.text) && more) || (!NUMBERED.test(l.text) && (headed && !done && i > parts.indexOf("ingredients") && under >= 0));
     if (maybe && !left.has(title)) left.set(title, listAt[i]);
   });
   for (const [title, item] of [...left].slice(0, 5)) recipe.notes.push(`A list ${title ? `under “${title.slice(0, 80)}”` : "outside Ingredients"} isn't read: “${item.slice(0, 80)}”… If you need it, put it under “Ingredients”.`);
@@ -376,7 +392,7 @@ const decoded = (path) => { try { return decodeURIComponent(path); } catch { ret
 /** "for 4", "for 4 jars", "x2" or "2x": { servings, thing } or { multiply }; null when it's anything else. */
 function mealAmount(text) {
   const people = /^for\s+(\S.*)$/i.exec(text), by = /^[x×]\s*(\S.*)$/i.exec(text) ?? /^(\S.*?)\s*[x×]$/i.exec(text);
-  if (by) { const multiply = wholeNumber(by[1]); return multiply && { multiply }; }
+  if (by && !(people && !/[\d\s][x×]$/i.test(text))) { const multiply = wholeNumber(by[1]); return multiply && { multiply }; }
   const read = people && readNumber(people[1]), rest = read?.rest.trim() ?? "";
   if (!read || compare(read.value, frac(1000)) > 0 || (rest && (!/^\p{L}[\p{L}\s'-]*$/u.test(rest) || OTHER_NUMBER.test(rest) || UNSURE_WORDS.test(rest)))) return null;
   return { servings: read.value, thing: thingOf(rest) };
