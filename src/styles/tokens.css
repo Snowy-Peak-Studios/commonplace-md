@@ -69,6 +69,8 @@
   --toast-text: #eef2fb;
   --cabin: url("../../icons/chimney-smoke-light.png");
   --night-strip: url("../../icons/night-strip-light.png");
+  --banner-light: block; /* which of a ready-made banner's two pictures shows (page-banner.css) */
+  --banner-dark: none;
   /* A callout's own colour behind it and around it, and how much brighter its title is */
   --callout-fill: 0.075;
   --callout-line: 0.14;
@@ -131,6 +133,8 @@
     --toast-text: #eef2fb;
     --cabin: url("../../icons/chimney-smoke-dark.png");
     --night-strip: url("../../icons/night-strip-dark.png");
+    --banner-light: none;
+    --banner-dark: block;
     --callout-fill: 0.1;
     --callout-line: 0.2;
     --callout-filter: brightness(1.35);

@@ -3012,16 +3012,29 @@ export function noteRating(props) {
   return Number.isInteger(n) && n >= 0 && n <= RATING_MAX ? n : null;
 }
 
+/** The note without this property; the rest stays as it is. */
+function withoutProp(text, key) {
+  const src = toLf(text), fm = splitFrontMatter(src);
+  const old = fm && findProperty(propertyLines(fm.raw), key);
+  if (!old) return src;
+  const raw = (fm.raw.slice(0, old.from) + fm.raw.slice(old.to + 1)).replace(/\n$/, "");
+  return `---\n${raw}${src.slice(4 + fm.raw.length)}`;
+}
+
+/**
+ * The note with its `banner` property set (src/banner.js), or taken out with `null`. Properties that held nothing else go
+ * too, so that a note with none before is again as it was.
+ */
+export function withBanner(text, value) {
+  if (value !== null) return withProps(text, [["banner", value]]);
+  const next = withoutProp(text, "banner"), fm = splitFrontMatter(next);
+  return next !== toLf(text) && fm && !fm.raw.trim() ? next.slice(fm.length) : next;
+}
+
 /** The note with `rating: n` in its front matter (made when it has none); `null` takes the rating out. */
 export function withRating(text, n) {
   const src = toLf(text);
-  if (n == null) {
-    const fm = splitFrontMatter(src);
-    if (!fm) return src;
-    const old = findProperty(propertyLines(fm.raw), "rating");
-    const raw = old ? (fm.raw.slice(0, old.from) + fm.raw.slice(old.to + 1)).replace(/\n$/, "") : fm.raw;
-    return raw === fm.raw ? src : `---\n${raw}${src.slice(4 + fm.raw.length)}`;
-  }
+  if (n == null) return withoutProp(src, "rating");
   if (!Number.isInteger(n) || n < 0 || n > RATING_MAX) throw new Error(`A rating is 0 to ${RATING_MAX} stars.`);
   return withProps(src, [["rating", String(n)]]);
 }

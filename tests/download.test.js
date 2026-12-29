@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { downloadIndex, packedScript, readMe } from "../tools/download/pack.mjs";
+import { BANNERS_FILE, fetchBanners } from "../src/banner.js";
 import { EXAMPLE_VAULTS, fetchExample } from "../src/local.js";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
@@ -22,6 +23,14 @@ test("the download holds every file its page asks for", () => {
   const asked = [...downloadIndex(html).matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((f) => !/^https?:/.test(f));
   assert.ok(asked.length > 15);
   for (const f of asked) assert.ok(/^(src\/styles|icons)\//.test(f) || build.includes(`"${f}"`), `tools/download/build.mjs copies or makes ${f}`);
+});
+
+test("the download packs the list of ready-made banners, and reads it from there", async () => {
+  const build = readFileSync(new URL("../tools/download/build.mjs", import.meta.url), "utf8");
+  assert.ok(build.includes("files.push({ path: BANNERS_FILE,"));
+  const sandbox = {};
+  vm.runInNewContext(packedScript([{ path: BANNERS_FILE, bytes: readFileSync(new URL(`../${BANNERS_FILE}`, import.meta.url)) }]).replace("globalThis.", "this."), sandbox);
+  assert.ok((await fetchBanners({ packed: sandbox.COMMONPLACE_PACKED, fetchFn: () => assert.fail("no fetch") })).length > 0);
 });
 
 test("the page build stops when index.html changes under it", () => {

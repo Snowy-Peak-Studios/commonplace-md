@@ -1,0 +1,76 @@
+/* ================================================================
+   A note's banner, and its chooser (src/banner.js)
+   ================================================================ */
+/* The page's name stands on the picture. A ready-made one is pixel art of 480 x 72, shown at a whole number of times its
+   size: 3x, and 2x where there's less room (a phone, the reading view beside the editor, paper). It keeps to the right
+   and the bottom, where its motif is: about 110 of its own pixels wide. */
+.preview > .page-banner { container-type: inline-size; margin-bottom: 14px; }
+.banner-box { --art: 216px; --motif: 330px; --pad: 32px; position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: var(--art); padding-top: 52px; box-sizing: border-box; overflow: hidden; background: var(--bg); }
+/* From edge to edge in Read mode, right under the top bar or the app's messages. */
+.doc:not(.editing):has(> .panes > .preview > .page-banner) { padding-top: 0; }
+.doc:not(.editing) .preview:has(> .page-banner) { padding-top: 0; }
+.doc:not(.editing):has(> .panes > .preview > .page-banner) > .banners:not(:has(> :not([hidden]))) { display: none; }
+.doc:not(.editing) > .banners + .panes > .preview > .page-banner { margin-inline: -32px; }
+.doc:not(.editing) > .banners:has(> :not([hidden])) + .panes > .preview > .page-banner { margin-top: 14px; }
+
+.banner-art { position: absolute; z-index: 0; inset: 0; pointer-events: none; }
+.preview .page-banner .banner-art img { position: absolute; max-width: none; border-radius: 0; }
+.preview .page-banner .banner-art .pixel-art { right: 0; bottom: 0; width: calc(var(--art) * 480 / 72); height: var(--art); }
+.preview .page-banner .banner-art .banner-photo { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.preview .page-banner .banner-light, .banner-thumb .banner-light { display: var(--banner-light); }
+.preview .page-banner .banner-dark, .banner-thumb .banner-dark { display: var(--banner-dark); }
+/* A window wider than the picture, or a name so long that it needs a higher banner: the picture's edge fades into the
+   page. Both are 0 wide or high when the picture fills the banner. */
+.page-banner:not(.photo) .banner-art::before, .page-banner:not(.photo) .banner-art::after { content: ""; position: absolute; z-index: 1; top: 0; left: 0; }
+.page-banner:not(.photo) .banner-art::before { bottom: 0; width: calc((100% - var(--art) * 480 / 72) * 2); background: linear-gradient(to right, var(--bg) 50%, transparent); }
+.page-banner:not(.photo) .banner-art::after { right: 0; height: calc((100% - var(--art)) * 2); background: linear-gradient(to bottom, var(--bg) 50%, transparent); }
+
+/* The name keeps left of the motif, on the quiet part. A note's own HTML in it can't get out of the banner (transform). */
+.banner-name { position: relative; z-index: 1; transform: translate(0); box-sizing: border-box; max-width: calc(100% - var(--motif)); padding: 14px var(--pad) 18px; font-size: 40px; }
+.banner-name.long { font-size: 30px; }
+.banner-name.longest { font-size: 22px; }
+.preview .page-banner .banner-name h1 { position: relative; margin: 0; font-size: 1em; line-height: 1.2; letter-spacing: -0.01em; color: var(--text) !important; overflow-wrap: anywhere; scroll-margin-top: 400px; }
+/* The page's colour under the name: a soft corner on the quiet part; over a photo, and where the name reaches the motif,
+   from side to side, as high as the name is, fading out above it. */
+.banner-name::before { content: ""; position: absolute; inset: -40px -70px 0 0; opacity: 0.7; background: radial-gradient(farthest-side at left bottom, var(--bg) 60%, transparent); }
+.page-banner.photo .banner-name { max-width: none; }
+.page-banner.photo .banner-name::before { inset: -34px 0 0; opacity: 0.92; background: linear-gradient(to top, var(--bg) calc(100% - 52px), transparent); }
+.banner-change { position: absolute; z-index: 2; top: 12px; right: 20px; background: var(--bg); }
+@container (max-width: 700px) {
+  .banner-box { --art: 144px; --motif: 0px; --pad: 18px; }
+  .banner-name { padding-block: 10px 10px; font-size: 28px; }
+  .banner-name.long { font-size: 23px; }
+  .banner-name.longest { font-size: 18px; }
+  .banner-name::before { inset: -34px 0 0; opacity: 0.92; background: linear-gradient(to top, var(--bg) calc(100% - 52px), transparent); }
+  .banner-change { top: 8px; right: 8px; padding: 0; min-width: 34px; justify-content: center; } /* its icon alone, so the picture shows */
+  .banner-change .label { display: none; }
+}
+@media (max-width: 860px) {
+  .doc:not(.editing) > .banners + .panes > .preview > .page-banner { margin-inline: -18px; }
+  .banner-change { min-height: 44px; min-width: 44px; }
+}
+
+/* The chooser: each banner's motif at its own size. */
+dialog.modal.banner-modal { width: min(640px, calc(100vw - 32px)); }
+.banner-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.banner-choices:empty { display: none; }
+.banner-choice { display: flex; flex-direction: column; min-width: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--bg); color: var(--text); font-size: 13.5px; text-align: left; }
+.banner-choice:hover { border-color: var(--accent); }
+.banner-choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.banner-choice[aria-pressed="true"] .banner-label { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.banner-thumb { position: relative; display: block; height: 72px; overflow: hidden; }
+.banner-thumb img { position: absolute; right: 0; bottom: 0; width: 480px; max-width: none; height: 72px; }
+.banner-label { padding: 7px 10px; border-top: 1px solid var(--line); }
+
+@media (max-width: 860px) { .banner-modal .modal-foot .btn { min-height: 44px; } }
+@media (max-width: 480px) { .banner-modal .modal-foot:has(.btn:nth-of-type(3)) .primary { grid-column: 1 / -1; } }
+
+/* On paper (src/print.css): the light picture whatever the screen shows, also with "background graphics" off. */
+:is(#print-note, .pdf-copy) .page-banner .banner-art .banner-light { display: block; }
+:is(#print-note, .pdf-copy) .page-banner .banner-art .banner-dark { display: none; }
+:is(#print-note, .pdf-copy) > .page-banner { break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+:is(#print-note, .pdf-copy) .page-banner .banner-art .pixel-art { max-width: none !important; height: var(--art); }
+:is(#print-note, .pdf-copy) .page-banner .banner-art .banner-photo { max-width: none !important; height: 100%; }
+/* The PDF library reads no calc() in a gradient, and mixes "transparent" as black: both are written out. */
+:is(#print-note, .pdf-copy) .page-banner .banner-name::before { inset: -34px -2px -2px; opacity: 0.92; background: linear-gradient(to top, rgba(255, 255, 255, 1) 75%, rgba(255, 255, 255, 0) 100%); }
+:is(#print-note, .pdf-copy) .banner-box { padding-top: 0; }

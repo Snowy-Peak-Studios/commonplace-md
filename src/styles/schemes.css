@@ -52,6 +52,8 @@
     --toast-text: #dfe2e8;
     --cabin: url("../../icons/chimney-smoke-dark.png");
     --night-strip: url("../../icons/night-strip-dark.png");
+    --banner-light: none;
+    --banner-dark: block;
     --callout-fill: 0.1;
     --callout-line: 0.2;
     --callout-filter: brightness(1.35);
@@ -103,6 +105,8 @@
     --toast-text: #f8f8f2;
     --cabin: url("../../icons/chimney-smoke-dark.png");
     --night-strip: url("../../icons/night-strip-dark.png");
+    --banner-light: none;
+    --banner-dark: block;
     --callout-fill: 0.1;
     --callout-line: 0.2;
     --callout-filter: brightness(1.35);
@@ -154,6 +158,8 @@
     --toast-text: #eceff4;
     --cabin: url("../../icons/chimney-smoke-dark.png");
     --night-strip: url("../../icons/night-strip-dark.png");
+    --banner-light: none;
+    --banner-dark: block;
     --callout-fill: 0.1;
     --callout-line: 0.2;
     --callout-filter: brightness(1.35);
@@ -205,6 +211,8 @@
     --toast-text: #eee8d5;
     --cabin: url("../../icons/chimney-smoke-dark.png");
     --night-strip: url("../../icons/night-strip-dark.png");
+    --banner-light: none;
+    --banner-dark: block;
     --callout-fill: 0.1;
     --callout-line: 0.2;
     --callout-filter: brightness(1.35);
@@ -256,6 +264,8 @@
     --toast-text: #ffffff;
     --cabin: url("../../icons/chimney-smoke-light.png");
     --night-strip: url("../../icons/night-strip-light.png");
+    --banner-light: block;
+    --banner-dark: none;
     --callout-fill: 0.075;
     --callout-line: 0.14;
     --callout-filter: none;
@@ -307,6 +317,8 @@
     --toast-text: #fdf6e3;
     --cabin: url("../../icons/chimney-smoke-light.png");
     --night-strip: url("../../icons/night-strip-light.png");
+    --banner-light: block;
+    --banner-dark: none;
     --callout-fill: 0.075;
     --callout-line: 0.14;
     --callout-filter: none;
@@ -358,6 +370,8 @@
     --toast-text: #faf7f0;
     --cabin: url("../../icons/chimney-smoke-light.png");
     --night-strip: url("../../icons/night-strip-light.png");
+    --banner-light: block;
+    --banner-dark: none;
     --callout-fill: 0.075;
     --callout-line: 0.14;
     --callout-filter: none;

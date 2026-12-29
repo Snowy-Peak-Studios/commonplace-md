@@ -4,6 +4,7 @@ tags:
   - guide
   - writing
 rating: 4
+banner: wiki-library
 ---
 
 %% nav: made by a script, don't edit it by hand %%
@@ -12,6 +13,7 @@ rating: 4
 > **On this page**
 > - [[#Links|Links]]
 > - [[#Embeds|Embeds]]
+> - [[#Banner|Banner]]
 > - [[#Callouts|Callouts]]
 > - [[#Checkboxes|Checkboxes]]
 > - [[#Lists with subpoints|Lists with subpoints]]
@@ -65,6 +67,10 @@ An image from `Attachments/`, 120 pixels wide:
 A section of another page:
 
 ![[Home#Where things are]]
+
+## Banner
+
+The picture at the top of this page is its banner: the `banner: wiki-library` line in the properties. Choose another one with **More (⋯) > Page banner**, or upload a picture of your own there.
 
 ## Callouts
 

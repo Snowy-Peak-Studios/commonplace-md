@@ -1,5 +1,6 @@
 // Locally bundled HTML-to-PDF rendering; no note text or images are uploaded.
 import { preparePrintView, clearPrintView } from "./print.js";
+import { fitBanner } from "./banner.js";
 import { drawPixelArt } from "./markdown.js";
 import { fitPages, unfitPages, splitWrappedInlines, innerRatio, pageHeight, pdfScale, copyWidth } from "./pdf-pages.js";
 
@@ -108,6 +109,7 @@ export async function exportPdf({ preview, title, isCurrent, drawDiagram }) {
     document.body.append(wrapper); wrapper.append(root);
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     root.querySelectorAll("img[data-pixel]").forEach(drawPixelArt); // now that the copy has the paper's width
+    fitBanner(root);
     // A code chip or highlight that wraps would be painted as one box over both lines' text: one box per line instead.
     splitWrappedInlines(root);
     const width = wrapper.getBoundingClientRect().width, tooLong = () => Error("This note is too long for direct PDF export. Export smaller sections instead.");

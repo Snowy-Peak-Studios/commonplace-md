@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { downloadIndex, packedScript, readMe } from "./pack.mjs";
 import { EXAMPLE_VAULTS, zipFiles } from "../../src/local.js";
 import { BLOCK_STYLESHEETS } from "../../src/blocks/index.js";
+import { BANNERS_FILE } from "../../src/banner.js";
 import { HELP_TOPICS, helpFile, helpImages } from "../../src/help.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -48,6 +49,8 @@ for (const example of EXAMPLE_VAULTS) {
 }
 // The help: its guides go in the same packed script, and their pictures beside it.
 for (const { name } of HELP_TOPICS) files.push({ path: helpFile(name), bytes: await readFile(join(root, helpFile(name))) });
+// The list of ready-made page banners; their pictures are in icons/.
+files.push({ path: BANNERS_FILE, bytes: await readFile(join(root, BANNERS_FILE)) });
 await writeFile(join(out, "vault-data.js"), packedScript(files));
 
 // The page and what it loads as it is.

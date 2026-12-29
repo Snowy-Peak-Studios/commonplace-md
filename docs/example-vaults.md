@@ -38,7 +38,7 @@ Already have notes or tasks? The [move-in skill](../example-vault/.agents/skills
 ```text
 example-vault/
 ├── Home.md                      start page: links, a table, a callout, an embedded section, the top tasks, a Mermaid diagram, an image
-├── Guide.md                     the navigation box, wikilinks with headings and aliases, embeds, callouts, checkboxes, folding lists, diagrams
+├── Guide.md                     a page banner, the navigation box, wikilinks with headings and aliases, embeds, callouts, checkboxes, folding lists, diagrams
 ├── Boards/                      the board, one page per view, each short to open
 │   ├── Task Board.md            current goals, the tasks' base embedded with ![[Tasks.base]], the cards, the sprints, and an optional Areas table
 │   ├── Backlog.md               every open task, in a base with its own filters

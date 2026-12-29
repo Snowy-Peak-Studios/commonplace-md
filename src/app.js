@@ -49,6 +49,7 @@ import { CODE_COLOURS, codeColoursId, applyCodeColours as putCodeColours } from 
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 import { focusIn, followFocus, placeOf, putBack, toPlace } from "./keep-focus.js";
 import { SETTINGS_TABS, settingsTab, tabForKey } from "./settings-tabs.js";
+import { createBanners } from "./banner.js";
 import { HELP_TOPICS, SOURCE_URL, helpFile, helpTopic, helpHref, helpLink, helpAsset, helpSlug, helpMarkdown, loadHelp } from "./help.js";
 
 // ================================================================
@@ -1086,6 +1087,7 @@ function renderHeader() {
   const writable = canWrite();
   $("#new-btn").hidden = !writable;
   $("#export-note-btn").hidden = f?.kind !== "md";
+  $("#banner-btn").hidden = f?.kind !== "md" || !canEdit(f);
   $("#move-note-btn").hidden = !writable || f?.kind !== "md";
   $("#side-new").hidden = !writable;
   $("#side-new-folder").hidden = !writable;
@@ -1985,6 +1987,16 @@ function setupImageTools(f) {
 
 const upper = (word) => word[0].toUpperCase() + word.slice(1);
 
+/** Saves a picked file in the vault, for a note; `named` (from src/vault.js) checks it and gives its name, path and link. */
+async function saveAttachment(f, file, named) {
+  const made = named(file, f.path, f.repo.attachments, app.trees.get(f.repo.id)?.files.keys() ?? []);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const saved = await gh.writeBytes(f.repo, fullPath(f.repo, made.path), bytes, `Add ${made.path} from ${APP_NAME}`);
+  wroteCommit(f.repo, saved);
+  treeChanged(f.repo, made.path, saved.sha);
+  return made;
+}
+
 async function addImage(f, file, at = f.editor?.state.selection.main.head) {
   if (app.file !== f || app.mode !== "edit" || !canEdit(f) || at == null) return;
   if (f.imageUpload || app.saving) return toast("Wait for the current save or upload to finish.", "info");
@@ -1996,15 +2008,10 @@ async function addImage(f, file, at = f.editor?.state.selection.main.head) {
   const nav = f.repo.vault && findNavBlock(f.text);
   if (nav && at >= nav.from && at <= nav.to) return toast(`Move the cursor outside the navigation box to add ${a}.`, "info");
 
-  const tree = app.trees.get(f.repo.id);
   f.imageUpload = { at };
   renderHeader();
   try {
-    const image = (what === "image" ? imageAttachment : what === "PDF" ? captureAttachment : mediaAttachment)(file, f.path, f.repo.attachments, tree?.files.keys() ?? []);
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const saved = await gh.writeBytes(f.repo, fullPath(f.repo, image.path), bytes, `Add ${image.path} from ${APP_NAME}`);
-    wroteCommit(f.repo, saved);
-    treeChanged(f.repo, image.path, saved.sha);
+    const image = await saveAttachment(f, file, what === "image" ? imageAttachment : what === "PDF" ? captureAttachment : mediaAttachment);
     if (app.file !== f) return toast(`${upper(what)} saved to ${image.path}.`, "ok");
     const gap = what === "PDF" && /[^\s([{*_~"'>|]/.test(f.text[f.imageUpload.at - 1] ?? "") ? " " : ""; // a link in the line's text, not glued to the word before it
     // In a table's row, the | before the shown name would start a new cell.
@@ -2292,14 +2299,15 @@ function renderPreview() {
   for (const [at, scroller] of boards()) if (scroller.getClientRects().length) f.boardsAt.set(at, scroller.scrollLeft);
   // A task opens with its title, then its fields, the AI estimate and its Properties, closed until opened.
   // An inbox's Properties (owner, github, what was seen) start closed too, so its tasks come first.
-  const title = isTask ? taskTitle(body) : null;
+  const banner = drawPart(() => banners.draw(f, body));
+  const title = isTask && !banner ? taskTitle(body) : null;
   drawPart(() => fillFolds(body, f.repo, f.path));
   const aiEstimate = isTask ? drawPart(() => aiEstimateField(f, setup)) : null;
   const startsClosed = isTask || isInboxPath(f.path, f.repo.inbox, f.repo.inboxes || "");
   const propsOpen = startsClosed ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
   const pauseInfo = isTask && !form ? drawPart(() => taskPauseControls(f, setup, props ?? {})) : null;
-  const properties = frontMatter ? drawPart(() => propertiesBox(frontMatter, env, inForm, f.repo, propsOpen), (e) => drawFailed("note's Properties box", e)) : "";
-  fill(f.dom.preview, title, formFailed ?? form, isTask && !form ? drawPart(() => parentTaskLink(f, setup, props)) : null, pauseInfo, aiEstimate, properties, body, setupToCome);
+  const properties = frontMatter ? drawPart(() => propertiesBox(frontMatter, env, banner ? new Set([...(inForm ?? []), "banner"]) : inForm, f.repo, propsOpen), (e) => drawFailed("note's Properties box", e)) : "";
+  fill(f.dom.preview, banner, title, formFailed ?? form, isTask && !form ? drawPart(() => parentTaskLink(f, setup, props)) : null, pauseInfo, aiEstimate, properties, body, setupToCome);
   for (const [at, scroller] of boards()) if (f.boardsAt.get(at)) scroller.scrollLeft = f.boardsAt.get(at);
   if (focusPlace) toPlace(f.dom.preview, focusPlace);
   commentFocus?.focus();
@@ -3332,7 +3340,7 @@ async function pauseTask(f, setup, control, action, targetStatus = null) {
     wroteCommit(f.repo, result);
     baseCache("baseProps", f.repo)[result.sha] = noteProps(next);
     treeChanged(f.repo, f.path, result.sha);
-    keepWritten(f, result.sha, next, entries);
+    keepWritten(f, result.sha, next, (text) => withProps(text, entries));
     if (app.file === f) {
       if (f.editor) setEditorText(f.editor, f.text);
       updateDirty();
@@ -3369,11 +3377,11 @@ function parentList(f, field, setup, paths, lists) {
 const saidValue = (v, none) => (Array.isArray(v) ? (v.length ? v.map(linkName).join(", ") : none) : v ? linkName(v) : none);
 
 /** What was just written is the saved version now, also of a note left meanwhile: the next change waiting for it starts from there. */
-function keepWritten(f, sha, next, entries) {
+function keepWritten(f, sha, next, change) {
   f.sha = sha;
   f.saved = next;
   // Typed into the editor meanwhile: those edits stay, with the new properties in them.
-  f.text = f.dirty ? withProps(f.text, entries) : next;
+  f.text = f.dirty ? change(f.text) : next;
 }
 
 /**
@@ -3422,9 +3430,18 @@ async function saveTaskField(f, field, input, control) {
     }
   } catch (e) { return toast(`Not changed: ${e.message}`, "error"); }
   if (next === toLf(before)) return;
-  // Typed, or left, while the sprint was looked up.
-  if (!left && app.file !== f) next = withProps(f.saved, entries);
-  else if (!left && f.text !== before) next = withProps(f.text, entries);
+  return writeProperty(f, { label, next, before, left, control, change: (text) => withProps(text, entries), said: saidValue(value, "cleared"),
+    message: field.key === "assignee" ? field.prop + " updated" : field.prop + " set to " + saidValue(value, "nothing"), written: () => { if (assigned) checkInboxDot(f.repo); } });
+}
+
+/**
+ * Keeps a changed property of a note (`next`, made by `change` from the text `before`): in one commit of its own, or in
+ * the text when it has other unsaved edits. `left`: the note was closed already when the change began.
+ */
+async function writeProperty(f, { label, said, message, next, before, left, change, control, written = null }) {
+  // Typed, or left, meanwhile.
+  if (!left && app.file !== f) next = change(f.saved);
+  else if (!left && f.text !== before) next = change(f.text);
   if (app.file !== f && !f.sha) return toast(`Not changed: ${shownName(f.path)} was closed before it was saved.`, "error");
   // Now, unless another field is being typed in or waits for its turn: then after that.
   const redraw = () => {
@@ -3442,25 +3459,25 @@ async function saveTaskField(f, field, input, control) {
     if (f.editor) setEditorText(f.editor, next);
     updateDirty();
     redraw();
-    return toast(`${field.label} changed. Save keeps it with your other changes.`);
+    return toast(`${label} changed. Save keeps it with your other changes.`);
   }
   control.disabled = true;
   try {
     const id = String(noteProps(next).id ?? "").trim();
     const res = await gh.writeText(f.repo, fullPath(f.repo, f.path), next, f.sha,
-      `${id ? id + ": " : ""}${field.key === "assignee" ? field.prop + " updated" : field.prop + " set to " + saidValue(value, "nothing")} from ${APP_NAME}`);
+      `${id ? id + ": " : ""}${message} from ${APP_NAME}`);
     wroteCommit(f.repo, res);
     baseCache("baseProps", f.repo)[res.sha] = noteProps(next);
     treeChanged(f.repo, f.path, res.sha);
-    if (assigned) checkInboxDot(f.repo);
-    keepWritten(f, res.sha, next, entries);
+    written?.();
+    keepWritten(f, res.sha, next, change);
     if (app.file === f) {
       if (f.editor) setEditorText(f.editor, f.text);
       updateDirty();
       if (!f.dirty) flushDraft();
       redraw();
     }
-    toast(`${field.label}: ${saidValue(value, "cleared")}`, "ok");
+    toast(`${label}: ${said}`, "ok");
   } catch (e) {
     toast(e.isConflict ? `Not changed: ${shownName(f.path)} changed on ${savedOn(f.repo)}. Reload it first.` : `Not changed: ${e.message}`, "error");
     if (control.isConnected) {
@@ -3469,6 +3486,14 @@ async function saveTaskField(f, field, input, control) {
     }
   }
 }
+
+/** Changes one property that isn't a task's field, saved in the same way; `right` says whether the new text's properties are as meant. */
+const setProperty = (f, { change, right, ...rest }, control = h("button")) => whileSaving(() => inTurn(f.repo, f.path, control, async () => {
+  if (!canEdit(f)) return;
+  const left = app.file !== f, before = left ? toLf(f.saved) : f.text, next = change(before);
+  if (!right(next)) return toast("Not changed: this note's properties can't be read. Correct them in Edit mode first.", "error");
+  if (next !== toLf(before)) await writeProperty(f, { ...rest, change, next, before, left, control });
+}));
 
 /** Save the current source, including unsaved edits, as a separate file. */
 async function exportNote() {
@@ -5275,6 +5300,10 @@ function blobUrl(repo, sha, path = "") {
 
 /** The path of a picture named in a note: beside the note first, then as a link finds it. */
 const imageAt = (tree, rel, fromPath) => pictureTarget(tree.index, rel, fromPath);
+
+/** The note's banner, with its name on it, and its chooser (src/banner.js). */
+const banners = createBanners({ app, h, fill, icon, modal, problemLine, sayProblem, canEdit, isLocal, shownName, imageAt, blobUrl, saveAttachment,
+  setProperty, redrawNote, renderHeader, packed: packedFiles() });
 
 /** A small picture as a link to its own page, where it's in full size. */
 const fullSizeLink = (repo, path, img = null) => h("a", { class: "review-picture", href: hrefFor(repo, path), title: "Open in full size", "aria-label": `Screenshot ${baseName(path)}: open in full size` }, img);
@@ -9108,6 +9137,7 @@ function start() {
   versionBtn.addEventListener("click", () => { closeMenu(); switchVersion(!DEV_BUILD); });
   versionBtn.hidden = DOWNLOAD;
   $("#export-note-btn").addEventListener("click", () => { closeMenu(); exportNote(); });
+  $("#banner-btn").addEventListener("click", () => { closeMenu(); if (app.file) banners.choose(app.file); });
   $("#move-note-btn").addEventListener("click", () => { closeMenu(); if (app.file) moveNote(app.file.repo, app.file.path); });
   dragNotes();
   followFocus();

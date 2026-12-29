@@ -39,6 +39,12 @@ test("every picture the app's code names is cached", () => {
   for (const f of named) assert.ok(shell.includes(f), `${f} is missing from SHELL in sw.js`);
 });
 
+test("every ready-made banner is cached, with its list", () => {
+  const files = readdirSync(new URL("icons/banners/", root));
+  assert.ok(files.includes("banners.json"));
+  for (const f of files) assert.ok(shell.includes(`icons/banners/${f}`), `icons/banners/${f} is missing from SHELL in sw.js`);
+});
+
 test("VERSION is the placeholder the Pages workflow stamps", () => {
   const found = sw.match(/^const VERSION = "([^"]*)";$/gm) || [];
   assert.equal(found.length, 1, "exactly one VERSION line, in the form the workflow's sed matches");
