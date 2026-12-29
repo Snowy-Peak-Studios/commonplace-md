@@ -149,6 +149,15 @@ try {
   await page.goto(BASE + "#/settings?tab=github", { waitUntil: "networkidle0" });
   assert.match(await page.evaluate(() => window.__early), /art-strip-own/, "chosen before the page is drawn, so the night sky doesn't flash");
   await page.removeScriptToEvaluateOnNewDocument(early.identifier);
+  // A browser that refuses to delete the picture still disconnects, and says what stayed.
+  await page.evaluate(() => { localStorage.setItem("commonplace:token", '"made-up"'); const was = IDBObjectStore.prototype.delete; IDBObjectStore.prototype.delete = () => { throw new Error("refused"); }; window.__allow = () => { IDBObjectStore.prototype.delete = was; }; });
+  await press("Disconnect");
+  await press("Disconnect", "dialog[open]");
+  await page.waitForFunction(() => /couldn't remove your own pictures/.test(document.querySelector("#toast")?.textContent));
+  assert.deepEqual(await page.evaluate(() => [localStorage.getItem("commonplace:token"), localStorage.getItem("commonplace:user")]), [null, null], "the tokens are gone all the same");
+  await page.evaluate(() => { window.__allow(); localStorage.setItem("commonplace:user", JSON.stringify({ login: "ann-example" })); });
+  await page.goto("about:blank");
+  await page.goto(BASE + "#/settings?tab=github", { waitUntil: "networkidle0" });
   await press("Disconnect");
   await page.waitForSelector("dialog[open]");
   assert.match(await page.$eval("dialog[open]", (d) => d.innerText), /and your own pictures/);

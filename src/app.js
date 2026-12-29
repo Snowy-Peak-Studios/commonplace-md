@@ -4050,14 +4050,15 @@ function artSettings() {
     return mine;
   }
 
-  const anyKept = () => groups.some((g) => g.own?.kept);
   const reset = h("button", { class: "btn small art-reset", type: "button", onclick: async () => {
-    const had = anyKept();
+    const kept = []; // read again: another tab may have added one
+    for (const name of OWN_ART) if (await ownPicture(login, name)) kept.push(name);
+    const had = kept.length > 0;
     if (had && !(await modal({ title: "Go back to the app's art?",
       text: "Your pictures are removed from this browser, and all the app's own art shows again. The files you picked them from stay.",
       buttons: [{ label: "Cancel", value: false }, { label: "Remove my pictures", kind: "danger", value: true }] }))) return;
     try {
-      for (const name of OWN_ART) await forgetPicture(login, name);
+      for (const name of kept) await forgetPicture(login, name);
       if (!keep(readArt(null))) return;
       store.set("artPictures", Date.now());
       toast(had ? "The app's art is back, and your pictures are removed from this browser." : "The app's art is back.", "ok", 6000);
@@ -4070,7 +4071,7 @@ function artSettings() {
     }
     await Promise.all(groups.map(({ key, own }) => own?.look(art[key] === "own")));
     const usual = readArt(null), now = artFor(login);
-    reset.hidden = !anyKept() && Object.keys(usual).every((k) => now[k] === usual[k]);
+    reset.hidden = !groups.some((g) => g.own?.kept) && Object.keys(usual).every((k) => now[k] === usual[k]);
   };
   for (const { key, buttons, own } of groups) {
     for (const b of buttons) b.addEventListener("click", () => {
@@ -8317,9 +8318,8 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         });
         if (!answer || (answer === "delete" && !(await deleteCopies(kept)))) return;
         if (answer === "delete") forgetValues(app.repos.filter((r) => !isLocal(r)));
-        for (const name of pictures) {
-          try { await forgetPicture(login, name); } catch (e) { return toast(`Not disconnected. ${e.message}`, "error", 8000); }
-        }
+        let left = false; // the tokens go in any case
+        for (const name of pictures) await forgetPicture(login, name).catch(() => { left = true; });
         app.token = "";
         store.remove("token");
         store.remove("tokens");
@@ -8332,6 +8332,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         renderWho();
         location.hash = "#/";
         route();
+        if (left) toast("Disconnected, but this browser couldn't remove your own pictures. Clear this site's data to remove them.", "error", 10000);
       } }, "Disconnect")),
     out,
     h("details", { class: "fine" }, h("summary", {}, "How to make a new token"), tokenSteps()),
