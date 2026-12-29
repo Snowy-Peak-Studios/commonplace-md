@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readVaultFolders, folderNameProblem, addFolder, renameFolder, removeFolder, moveVault, groupVaults } from "../src/vault-folders.js";
+import { readVaultFolders, folderNameProblem, addFolder, renameFolder, removeFolder, moveVault, forgetVaults, groupVaults } from "../src/vault-folders.js";
 
 const repos = ["home", "work", "team"].map((id) => ({ id, label: id }));
 const ids = (state) => { const g = groupVaults(repos, state); return [g.loose.map((r) => r.id), ...g.folders.map((f) => [f.name, ...f.repos.map((r) => r.id)])]; };
@@ -18,6 +18,11 @@ test("folders are made, renamed and removed, and the vaults stay", () => {
   s = removeFolder(s, "Jobs");
   assert.deepEqual(s, { folders: [], of: {} });
   assert.deepEqual(ids(s), [["home", "work", "team"]]);
+});
+
+test("a removed vault's folder is forgotten, the others stay", () => {
+  const s = moveVault(moveVault(addFolder(readVaultFolders(), "Jobs"), "work", "Jobs"), "team", "Jobs");
+  assert.deepEqual(forgetVaults(s, ["work", "other"]), { folders: ["Jobs"], of: { team: "Jobs" } });
 });
 
 test("a folder needs a name of its own", () => {

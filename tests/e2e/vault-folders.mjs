@@ -45,7 +45,7 @@ const put = (page, id, folder) => page.select(`.vault-place [data-at="vault ${id
 const kept = (page) => page.evaluate(async () => {
   const { LocalSource } = await import("./src/local.js");
   const src = new LocalSource(), repos = JSON.parse(localStorage.getItem("commonplace:repos"));
-  return { repos: localStorage.getItem("commonplace:repos"), notes: await Promise.all(repos.map(async (r) => (await src.tree(r)).tree.map((f) => [f.path, f.sha]))) };
+  return { repos: localStorage.getItem("commonplace:repos"), notes: await Promise.all(repos.map(async (r) => Promise.all((await src.tree(r)).tree.map(async (f) => [f.path, (await src.readText(r, f.path)).text])))) };
 });
 try {
   const page = await open();
@@ -128,9 +128,29 @@ try {
   await reads(page, ["Garden", "Work notes", "Team", ["At home", COOK]]);
   await put(page, "recipes", "");
   await reads(page, ["Garden", "Work notes", "Team", COOK]);
+  // A vault added while Settings is open shows here; one removed is forgotten, also by a new one with its id.
+  await put(page, "recipes", "At home");
+  await page.evaluate(() => { document.querySelector('.repo-card[data-id="recipes"]').open = true; });
+  const removeIt = await page.waitForFunction(() => [...document.querySelectorAll('.repo-card[data-id="recipes"] button')].find((b) => /Remove this vault/.test(b.textContent)));
+  await removeIt.click();
+  await press(page, "Remove", "dialog[open]");
+  await reads(page, ["Garden", "Work notes", "Team"]);
+  await reads(other, ["Garden", "Work notes", "Team"]);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("commonplace:vaultFolders"))), { folders: ["At home"], of: {} });
+  await other.bringToFront();
+  await other.evaluate(async () => {
+    const { LocalSource } = await import("./src/local.js");
+    const repos = JSON.parse(localStorage.getItem("commonplace:repos")), r = { ...repos[0], id: "recipes", label: "Recipes, soups and everything else we cook at home" };
+    await new LocalSource().create(r, { seed: [{ path: "Home.md", bytes: new TextEncoder().encode(`# ${r.label}\n`) }] });
+    localStorage.setItem("commonplace:repos", JSON.stringify([...repos, r]));
+  });
+  await page.bringToFront();
+  await reads(page, ["Garden", "Work notes", "Team", COOK]);
+  await holds(async () => assert.equal(await page.$eval('.vault-place [data-at="vault recipes"]', (e) => e.value), "/"));
   await press(page, "Remove At home"); // empty: nothing to ask
   await holds(async () => assert.equal(await page.$eval(".vault-places", (e) => e.hidden), true));
   const after = await kept(page);
+  assert.equal(after.notes.flat().length, 4);
   assert.deepEqual(after.notes, before.notes, "every note is the same");
   assert.deepEqual(JSON.parse(after.repos).map((r) => [r.id, r.label, r.local, r.home]), JSON.parse(before.repos).map((r) => [r.id, r.label, r.local, r.home]));
   assert.deepEqual(errors, []);

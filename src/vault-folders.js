@@ -36,6 +36,8 @@ export const renameFolder = (state, old, name) => ({
 export const removeFolder = (state, name) => readVaultFolders({ ...state, folders: state.folders.filter((f) => f !== name) });
 /** Puts a vault in a folder, or in none (""). */
 export const moveVault = (state, id, name) => readVaultFolders({ ...state, of: { ...state.of, [id]: name } });
+/** Forgets where removed vaults were, so a new vault that gets the same id starts without a folder. */
+export const forgetVaults = (state, ids) => ({ ...state, of: Object.fromEntries(Object.entries(state.of).filter(([id]) => !ids.includes(id))) });
 
 /** The vaults as the list shows them, each in its own order: those without a folder, then each folder with its vaults. */
 export function groupVaults(repos, state) {

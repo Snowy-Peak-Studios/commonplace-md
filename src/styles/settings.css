@@ -23,6 +23,7 @@
 .vault-folders .checks { margin: 0; }
 .folder-said { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .vault-places { display: grid; gap: 8px; margin-top: 16px; }
+.vault-places .fine { margin: 0; }
 .vault-place { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(220px, 50%)); align-items: center; gap: 12px; font-size: 14px; }
 .vault-place > span { overflow-wrap: anywhere; }
 .inline-form { display: flex; flex-wrap: wrap; gap: 8px; }

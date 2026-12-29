@@ -53,7 +53,7 @@
   .edit-tools .format-separator { display: none; }
 
   .seg button { padding: 0 7px; }
-  .seg button, .modal .choice button, .menu button, .art-own .btn, .art-reset, .vault-folders .btn { height: 40px; } /* big enough to tap */
+  .seg button, .modal .choice button, .menu button, .art-own .btn, .art-reset, .vault-folders .btn, .vault-folders .input { height: 40px; } /* big enough to tap */
   .btn.save { min-width: 0; padding: 0 12px; }
   .save .label { display: inline; }
   /* Saved needs no word on a phone: the tick says it, and the title keeps its room. */

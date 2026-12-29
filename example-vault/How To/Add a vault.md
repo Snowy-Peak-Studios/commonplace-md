@@ -68,3 +68,5 @@ With no connection, **Save** keeps the note on the device, marked **Waiting to u
 ## What you see
 
 The repo is in the list at the top of the files. Pick it there to switch between vaults; the last one opens next time.
+
+With many vaults, put them in folders in **Settings › Vaults › Vault folders**: the list then shows each folder's name with its vaults under it. Only the list on your device changes, not the vaults.
