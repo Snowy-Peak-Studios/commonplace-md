@@ -891,7 +891,8 @@ test("taking GitHub's version doesn't replace an edit made after the choice was 
   const opened = await m.readText(gh, repo, HOME);
   await gh.set(HOME, "theirs\n");
   const latest = await m.readText(gh, repo, HOME, { fresh: true });
-  await new Promise((done) => setTimeout(done, 20)); // that read is kept in the copy
+  for (let turn = 0; textOf(mem) !== "theirs\n" && turn < 500; turn++) await new Promise((done) => setTimeout(done, 10)); // that read is kept in the copy
+  await m.saveBases(repo);
   mem.edit(HOME, "edited elsewhere\n");
   assert.equal(await m.settle(repo, HOME, latest.text, latest.sha, opened.sha), false);
   assert.equal(textOf(mem), "edited elsewhere\n");
@@ -1122,13 +1123,14 @@ test("an offline save whose write ends too late waits all the same, and saving a
   for (const online of [false, true]) {
     const { gh, mem, m } = await synced({ [HOME]: "home\n" });
     const { sha } = await m.readText(gh, repo, HOME), { write } = mem;
-    let answer, kept = 0;
-    const waits = new Promise((resolve) => { answer = resolve; });
-    mem.write = async (...args) => { await waits; return write.apply(mem, args); };
+    let answer, began, kept = 0;
+    const waits = new Promise((resolve) => { answer = resolve; }), writing = new Promise((resolve) => { began = resolve; });
+    mem.write = async (...args) => { began(); await waits; return write.apply(mem, args); };
     m.saveBases = async () => { kept++; };
-    m.diskWait = 20;
+    m.inTime = (step, late) => Promise.race([step, writing.then(() => late)]); // the time is up once the write has begun
     gh.online = false;
     await assert.rejects(m.writeText(gh, repo, HOME, "one\n", sha, "Edit"), (e) => e.status === 423);
+    delete m.inTime;
     answer();
     await new Promise((done) => setTimeout(done, 20));
     assert.equal(m.status(repo, HOME), "waiting");
@@ -1697,6 +1699,26 @@ test(`a text saved again as it was before isn't taken for one GitHub has, whiche
   await two.flush(repo);
   await openCopy(two, gh);
   assert.deepEqual([gh.files.get(A).text, textOf(mem, A)], ["m1\n", "m1\n"]);
+});
+
+test("a save that began before another tab's saves is still the newest when the clock goes back meanwhile", async (t) => {
+  let time = 1e12;
+  t.mock.method(Date, "now", () => time++);
+  const { gh, mem, one, two, offline } = await twoTabs();
+  await offline(() => saveCopy(one, gh, A, "v2\n"));
+  await openCopy(two, gh);
+  const { writeText } = gh;
+  gh.writeText = async (...args) => { // this tab waits for GitHub's answer; the other one saves, and the clock is set back
+    gh.writeText = writeText;
+    await saveCopy(two, gh, A, "v3\n");
+    await saveCopy(two, gh, A, "v2\n");
+    time -= 5000;
+    return writeText.apply(gh, args);
+  };
+  await offline(() => saveCopy(one, gh, A, "v4\n"));
+  await one.flush(repo);
+  await two.flush(repo);
+  assert.deepEqual([gh.files.get(A).text, textOf(mem, A), one.status(repo, A), two.status(repo, A)], ["v4\n", "v4\n", "", ""]);
 });
 
 test("a note another tab made is not called gone, and a reload that began earlier doesn't undo that tab's saves", async () => {

@@ -7,7 +7,8 @@ const browser=await puppeteer.launch({executablePath:'C:/Program Files/Google/Ch
 const page=await browser.newPage();page.setDefaultTimeout(8000);await page.setBypassServiceWorker(true);const errors=[],remote=[];
 page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().startsWith('https://api.github.com'))remote.push(r.url());});
 const field='.newtasks:first-of-type .newtasks-add textarea';
-const fill=async(selector,text)=>page.$eval(selector,(el,text)=>{el.value=text;el.dispatchEvent(new Event('input',{bubbles:true}));},text);
+// Found and typed in one step: a note may draw itself again just after it opens, and $eval could type in the box that's gone.
+const fill=async(selector,text)=>page.evaluate((selector,text)=>{const el=document.querySelector(selector);el.value=text;el.dispatchEvent(new Event('input',{bubbles:true}));},selector,text);
 const submit=()=>page.$eval('.newtasks .newtasks-add',e=>e.requestSubmit());
 const items=()=>page.$$eval('.newtasks .newtasks-list',els=>els.map(e=>[...e.querySelectorAll('li[data-item]')].map(li=>li.dataset.item)));
 const settled=()=>page.waitForFunction(()=>{const b=document.querySelector('#save-btn');return b.disabled&&!b.classList.contains('busy');});

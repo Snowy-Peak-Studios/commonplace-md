@@ -41,7 +41,8 @@ test("the coloured parts come in order, never overlap and have a known kind", ()
   }
 });
 
-test("outside code, a part of a note with more than one colour takes the same one as ever", () => {
+test("outside code, a part of a note with more than one colour takes the same one as ever", (t) => {
+  t.mock.method(Date, "now", () => 0); // the reader stops early when its time is up, on a busy computer: here no time goes by
   const doc = "- item `code` [link](http://x \"t\")\n1. one\n\n[a `mono` b](http://u)\n\n> quote [inner](http://q)\n\n- a\n  > listed\n\n![[Embed]]\n";
   // The last rule in the style sheet wins, as in the browser.
   const rules = [...highlight.module.rules.join("\n").matchAll(/\.([^\s{]+)\s*\{([^}]*)\}/g)].map((m) => [m[1], /color: var\((--[a-z-]+)/.exec(m[2])?.[1]]);

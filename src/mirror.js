@@ -844,6 +844,8 @@ export class Mirror {
     // All in one turn: an upload of an earlier save that ends meanwhile sees the file and what waits together.
     const step = this.turn(r, path, async () => {
       inPlace();
+      await this.catchUp(r); // another tab may have saved while GitHub was asked
+      inPlace();
       this.notHeld(r, path);
       const wroteLate = this.lateSave(st, path, revision);
       await this.checkLocal(r, files, path, revision, combined ? base : revision, wroteLate);
