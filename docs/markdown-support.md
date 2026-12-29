@@ -46,9 +46,11 @@ The page is treated as if a stranger made it. It's shown in a locked frame that 
 
 | Works | Doesn't |
 |---|---|
-| Text, tables, folds (`<details>`), drawings in the file (SVG) | Scripts, and buttons or charts made by them |
-| Styles written in the file (`<style>`, `style="…"`) | Style files and web fonts |
-| Pictures and fonts kept inside the file (`data:`) | Pictures from other files or sites |
-| Links to a place in the same page (`#part`) | Links to other pages and sites; point at one to see its address |
+| Text, tables, folds (`<details>`) and simple drawings (SVG) in the file | Scripts, and buttons or charts made by them |
+| Styles written in the file (`<style>`, `style="…"`) | Style files, and fonts of its own: the page uses your device's |
+| Pictures kept inside the file (`data:`) | Pictures from other files or sites, sound and video |
+| Links to a place in the same page (`#part`) | Links to other pages and sites; their addresses are in the source |
 
-A line above the page says when it misses scripts or files from outside. The page always has a light sheet, also in the app's dark colours.
+A line above the page says when some of these are missing. The page always has a light sheet, also in the app's dark colours. A very big page (more than 40,000 tags) shows only its source. A file that isn't saved as UTF-8 can be read but not changed, so it has **Source** too.
+
+After a click in the page, the keys belong to it. Click outside it to use the app's shortcuts again.

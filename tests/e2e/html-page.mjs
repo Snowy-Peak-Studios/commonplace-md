@@ -99,11 +99,44 @@ try {
   assert.match(await frame.$eval("#out", (a) => a.title), /Links don't open here: https:\/\/evil\.example\/link/);
   assert.notEqual(await page.title(), "taken");
   assert.equal(page.url(), BASE + "#/pages/Hostile.html");
-  assert.match(await misses(page), /scripts don't run here, and it can't load/);
+  assert.match(await misses(page), /don't work on this page: scripts, its own fonts and files from outside it, links to other pages/);
   await page.screenshot({ path: `${OUT}/hostile.png` });
   assert.equal(visits, 0, "connections to the other site");
   assert.equal((await context.pages()).length, 1, "no new tab");
   console.log("PASS a hostile page shows its words; no script, form, link or address of its gets anywhere");
+
+  // Pages made to change while they are written out and read again, to bring a link back later, or to hold up the app.
+  const cases = {
+    mutation: `<!doctype html><form><math><mtext></form><form><mglyph><style><p></form><form><mglyph><style><p><link rel=preconnect href=${E}></style>`,
+    frame: `<!doctype html><form><math><mtext></form><form><mglyph><style><p></form><form><mglyph><style><p><iframe src=${E}/f></iframe></style>`,
+    returning: `<svg width=300 height=60><a id="back"><set attributeName="href" to="${E}/x" fill="freeze"/><animate attributeName="href" values="${E}/y" fill="freeze"/><text y=30>click</text></a></svg>`,
+    noDoctype: `<p><table><p><link rel=preconnect href=${E}><a id="back" href="${E}">x</a></table>`,
+    spaces: `<style>a{b:url(${" ".repeat(200000)}data:)}</style><p>x</p>`,
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    const ms = await page.evaluate(async (t) => {
+      const { readHtmlPage } = await import("./src/html-page.js"), at = performance.now(), { html } = readHtmlPage(t), took = performance.now() - at;
+      const f = document.createElement("iframe"); f.setAttribute("sandbox", ""); f.id = "case"; f.srcdoc = html ?? ""; f.style.cssText = "position:fixed;inset:0;width:600px;height:400px;z-index:9";
+      document.body.append(f); return took;
+    }, text);
+    assert.ok(ms < 2000, `${name} took ${ms} ms`);
+    await rest(400);
+    const inner = await (await page.$("#case")).contentFrame(), back = await inner.$("#back");
+    if (back) await back.click();
+    await rest(400);
+    assert.equal(visits, 0, `${name} opened a connection`);
+    await page.$eval("#case", (e) => e.remove());
+  }
+  const sizes = await page.evaluate(async () => {
+    const { readHtmlPage } = await import("./src/html-page.js");
+    const time = (t) => { const at = performance.now(), r = readHtmlPage(t); return [Math.round(performance.now() - at), r.html === null, !!r.big]; };
+    return { deep: time("<div>".repeat(200000)), limit: time("<div>".repeat(39000)), rows: time(`<table>${"<tr><td>1</td></tr>".repeat(9000)}</table>`),
+      pre: readHtmlPage(`<pre>${"\n".repeat(9)}x</pre>`).html.includes(`<pre>${"\n".repeat(9)}x</pre>`), css: readHtmlPage("<style>a{background:url('data:image/svg+xml,<svg></svg>')}</style>").html.includes("\\3c svg>") };
+  });
+  console.log("sizes", JSON.stringify(sizes));
+  assert.deepEqual([sizes.deep[2], sizes.limit[1], sizes.rows[1], sizes.pre, sizes.css], [true, false, false, true, true]);
+  assert.ok(sizes.deep[0] < 200 && sizes.limit[0] < 5000 && sizes.rows[0] < 3000, "a big page doesn't hold up the app");
+  console.log("PASS pages made to slip through the cleaning, or to be slow to read, don't");
 
   // The sandbox and the policy hold by themselves too, should the cleaning ever miss something.
   const walls = await page.evaluate((text) => {
@@ -154,7 +187,7 @@ try {
   await rest(500);
   await page.screenshot({ path: `${OUT}/phone-dark.png` });
   await show(page, "pages", "Fonts.htm", "Plain");
-  assert.match(await misses(page), /can't load fonts, styles or pictures/);
+  assert.match(await misses(page), /don't work on this page: its own fonts and files from outside it\./);
   await page.screenshot({ path: `${OUT}/phone-misses.png` });
   assert.equal(visits, 0);
   await page.close();
@@ -202,6 +235,7 @@ try {
   await git.screenshot({ path: `${OUT}/read-only-source.png` });
   await mode(git, "Read");
   await inFrame(git, "Still readable");
+  assert.equal(await git.evaluate(() => localStorage.getItem("commonplace:mode")), '"read"', "Edit isn't turned on for other files");
   await rest(500);
   assert.equal(visits, 0);
   console.log("PASS a repo that can only be read shows the page and its source, and nothing can be typed in it");

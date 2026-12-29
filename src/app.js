@@ -1108,8 +1108,8 @@ function renderHeader() {
   seg.hidden = !modes || (!canEdit(f) && f.kind !== "html");
   if (modes) {
     [...seg.children].forEach((b, i) => {
-      fill(b, icon(modes[i][0]), h("span", { class: "label" }, modes[i][1]));
-      const on = (app.mode === "edit") === (i === 1);
+      fill(b, icon(modes[i][1] === "Source" ? "code" : modes[i][0]), h("span", { class: "label" }, modes[i][1]));
+      const on = (f.kind === "html" ? inEdit(f) : app.mode === "edit") === (i === 1);
       b.classList.toggle("on", on);
       b.setAttribute("aria-pressed", String(on));
       b.title = modes[i][1];
@@ -1796,7 +1796,7 @@ function noteWidthHandle(f) {
 function applyMode(focus = false, draw = renderPreview) {
   const f = app.file;
   if (!f?.dom) return;
-  const editing = f.kind === "text" || (app.mode === "edit" && f.kind !== "base" && (canEdit(f) || f.kind === "html")); // a page's source shows in a read-only repo too
+  const editing = f.kind === "text" || (f.kind !== "base" && inEdit(f));
   f.dom.view.classList.toggle("editing", editing);
   if (editing && !f.editor) {
     const tree = app.trees.get(f.repo.id);
@@ -1823,6 +1823,9 @@ function applyMode(focus = false, draw = renderPreview) {
   alignPanes(f);
 }
 
+/** Whether a file shows its text. A page's source can be read in a read-only repo too, without turning Edit on for the other files. */
+const inEdit = (f) => (canEdit(f) ? app.mode === "edit" : f.kind === "html" && !!f.source);
+
 /** An HTML file as a page, in a frame that can do nothing but show it (src/html-page.js). Never a blob address: that would be the app's own. */
 function renderHtmlPage(f) {
   if (f.dom.pageText === f.text) return; // drawn already: it keeps its place
@@ -1834,9 +1837,12 @@ function renderHtmlPage(f) {
 }
 
 function setMode(mode) {
-  const guarded = mode === "edit" && app.file?.kind !== "html"; // a page's source can always be read
-  if (guarded && !canWrite()) return toast("You can read this repo but not change it.");
-  if (guarded && !canEdit(app.file)) return toast("This file isn't saved as UTF-8, so it can't be changed here.");
+  if (app.file?.kind === "html" && !canEdit(app.file)) {
+    app.file.source = mode === "edit";
+    return applyMode(true);
+  }
+  if (mode === "edit" && !canWrite()) return toast("You can read this repo but not change it.");
+  if (mode === "edit" && !canEdit(app.file)) return toast("This file isn't saved as UTF-8, so it can't be changed here.");
   const line = topLine(app.file);
   app.mode = mode;
   store.set("mode", mode);
@@ -9111,7 +9117,7 @@ function start() {
     if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
     else if (mod && e.key.toLowerCase() === "e" && (app.file?.kind === "html" || ((app.file?.kind === "md" || app.file?.kind === "csv") && canEdit(app.file)))) {
       e.preventDefault();
-      setMode(app.mode === "edit" ? "read" : "edit");
+      setMode(inEdit(app.file) ? "read" : "edit");
     } else if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
       if (isPhone()) document.body.classList.add("side-open");
