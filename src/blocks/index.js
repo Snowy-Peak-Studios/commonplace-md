@@ -34,6 +34,7 @@ import aiWorkTime from "./ai-work-time.js";
 import dateReminders from "./date-reminders.js";
 import calendar from "./calendar.js";
 import readyTasks from "./ready-tasks.js";
+import mealPlan from "./meal-plan.js";
 
 /** In this order they fill a note, and their entries show in the Insert menu (within each group). */
 export const BLOCKS = [
@@ -54,6 +55,7 @@ export const BLOCKS = [
   dateReminders,
   calendar,
   readyTasks,
+  mealPlan,
 ];
 
 /** The block for a fence name, if one of these draws it. */

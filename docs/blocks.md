@@ -25,6 +25,7 @@ In **Edit**, **Insert** in the editing row beside the formatting controls, lists
 | [board](#board) | Task cards in status columns |
 | [delivery-plan](#delivery-plan) | Tasks on a timeline of sprints, one row per epic or area |
 | [calendar](#calendar) | Notes and tasks on their dates, by day, week or month |
+| [meal-plan](#meal-plan) | A week's meals from your recipe notes, and one shopping list for them |
 | [ready-tasks](#ready-tasks) | Tasks that can start now, what each unblocks, and what waits |
 | [date-reminders](#date-reminders) | Open tasks due today or overdue, from their due dates |
 | [ai-work-time](#ai-work-time) | Recorded AI work time grouped as a chart |
@@ -443,6 +444,52 @@ Tasks have their own colour. A done task has a green edge and a ✓, and an open
 With a keyboard, Tab goes to the buttons and to one day of the month. There, the arrow keys move between days, Page Up and Page Down between months, and Enter opens the day.
 
 The block only reads: it changes no note, and it sends no reminders. Today is the device's own day. Write times without a time zone: they show as written. A time with one (`2026-12-10T14:30:00+01:00`) shows in UTC, unless you put it in quotes. The app remembers the view and date you moved to until you close it. Put the block directly in a note, outside embeds.
+
+## meal-plan
+
+Plans a week's meals, Monday to Sunday, from your own recipe notes, and adds up their ingredients in one shopping list. Each line of the list opens to show its sum, with the recipes it comes from.
+
+```meal-plan
+week: 2026-12-07
+Mon: [[Lemon chickpea bowls]] for 4
+Tue: Breakfast: [[Apple oat jars]] x2
+Wed: Leftovers
+have: 200 g rolled oats
+checked: 2026-12-06
+same: scallion = spring onion
+```
+
+| Line | What it means |
+| --- | --- |
+| `week` | Any day of the planned week, as `2026-12-07`. Without it, the block shows the present week. |
+| `Mon` to `Sun` | One meal: a link to its recipe, or plain words for a meal with nothing to buy. Repeat the day for a second meal. Words before the link, such as `Breakfast:`, show before it. A link to a heading (`[[Soups#Leek soup]]`) uses only that part of the note. |
+| `for 4` | After the link: cook for that many. The amounts change only when the recipe says what it makes with one clear number. |
+| `x2` | After the link: the recipe that many times, also `x1½`. This always works. |
+| `have` | One thing you have at home, with its amount. Repeat the line for more. |
+| `checked` | The day you last looked at what you have at home. |
+| `same` | Names for the same ingredient, with `=` between them. |
+
+You can write these lines in **Edit**, or change the plan in **Read**: the plus on a day adds a meal, and each meal has Change and Remove. The arrows and the date move the plan to another week, and the meals stay on their days; use a second block to keep two weeks. Changes wait for **Save**, as in the editor. A vault you can only read, or a locked note, shows the plan and the list without buttons.
+
+**What a recipe needs.** A recipe is an ordinary note:
+
+- Its ingredients are the list under a heading **Ingredients**; smaller headings may divide it. Without that heading, it's the first bulleted list before the numbered steps.
+- What it makes is its `yield` or `servings` property, or a line such as "Makes two bowls" or "Serves 4". "Serves 4–6" and "Makes 1 dozen" aren't one clear number, so with `for 4` the amounts stay as written, and the block says why.
+- Its `review` property and its part **Check against Preferences** show in the plan as they are.
+
+**How amounts are added up.** Fractions are exact: three times 1/3 cup is 1 cup.
+
+- An amount counts when the line starts with one clear number: `2`, `1½`, `1 1/2`, `0.5`, `0,5`, `two`, `half a`. A unit may follow, then the ingredient.
+- Two amounts are added only when the ingredient's words **and** the unit are the same. Capital letters, extra spaces, "of" and a last full stop don't matter. g and kg count as one unit, and so do ml and l; teaspoons, tablespoons, cups, tins and all others stay apart. A weight never becomes a volume.
+- Words for how it's prepared are part of the name: "1 onion" and "1 onion, chopped" stay two lines, and each names the other when you open it. To add them up, write `same: onion = onion, chopped`.
+- For things you count, one and many are the same: 1 onion and 2 onions are 3 onions.
+- Everything else stays as the recipe says it, marked **check this**, and is never changed by `for` or `x2`: "a pinch of salt", "to taste", "1–2 onions", "about 200 g", "1,000 g" (a thousand, or one?), a line with two numbers, and packs such as "2 x 400 g tins".
+
+**What you have at home.** Only the block's own `have` lines come off the list, by the same rules, and never below zero. They count only when `checked` is a day in the planned week or the week before it; otherwise the list stays whole and the block says why. Open **At home already** to correct them, and press **I checked these today** after you looked. No other note, such as a pantry page, is used.
+
+**Take it shopping.** Look through the list, tick **I've checked it** and press **Write the list under the plan**. It becomes an ordinary checklist under the block that you can change. A list that is there already stays: the new one goes above it. What you have at home is in it too, ticked, and lines to check say so.
+
+The list isn't a check for allergies or diets, and the block picks no meals and buys nothing: read each recipe and label yourself. The recipes themselves are only read, never changed. In print and in a PDF every line is open. Put the block directly in a note, outside embeds.
 
 ## rating
 

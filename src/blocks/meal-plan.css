@@ -1,0 +1,104 @@
+/* The ```meal-plan block: a week's meals, their recipes and the shopping list. */
+.meal-plan { container-type: inline-size; margin: 0 0 14px; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raise); font-size: 15px; line-height: 1.5; }
+.preview :where(.meal-plan) ul { margin: 0; padding: 0; list-style: none; }
+.preview :where(.meal-plan) li, .preview :where(.meal-plan) p { margin: 0; }
+.meal-plan small { color: var(--text-2); font-size: 13px; }
+.meal-plan .chip { white-space: normal; }
+.meal-plan .btn { max-width: 100%; }
+.preview .mp-title { font-size: 16px; font-weight: 650; }
+.preview .mp-hint, .preview .mp-none { color: var(--muted); font-size: 13px; }
+.preview .mp-sub { padding-top: 12px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.preview .mp-warn { display: flex; gap: 6px; padding: 3px 0; color: var(--warn); font-size: 13px; overflow-wrap: anywhere; }
+.mp-warn > span { min-width: 0; }
+.mp-warn .icon { width: 15px; height: 15px; margin-top: 2px; }
+.mp-warn .btn { margin: 2px 0; color: var(--text); vertical-align: middle; }
+.mp-warn:has(.btn) { align-items: center; }
+.preview .mp-bad { color: var(--danger); font-size: 13px; }
+.mp-why { color: var(--warn); }
+.preview .mp-bad:empty, .mp-hint:empty { display: none; }
+/* Read out after a change; the page shows it already. */
+.mp-said { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.mp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-bottom: 8px; }
+.mp-week { display: flex; align-items: center; gap: 4px; }
+.mp-week .input { width: auto; height: 34px; padding: 0 8px; font-size: 14px; }
+.mp-step { width: 34px; height: 34px; padding: 0; border: 1px solid var(--line-strong); border-radius: 7px; background: none; color: var(--text-2); font-size: 18px; line-height: 1; }
+.mp-step:hover { background: var(--bg-hover); color: var(--text); }
+.preview .mp-wrong { margin-bottom: 8px; }
+
+/* The days: the date, its meals, and the button that adds one. */
+.mp-day { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: start; gap: 0 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.mp-date { padding: 5px 0; color: var(--text-2); font-size: 14px; white-space: nowrap; }
+.mp-date strong { color: var(--text); }
+.mp-today .mp-date strong { color: var(--accent); }
+.mp-meals { min-width: 0; }
+.mp-meals > .mp-none { display: block; padding: 6px 0; }
+.mp-meal { display: flex; align-items: start; gap: 8px; }
+.mp-what { flex: 1; min-width: 0; padding: 5px 0; overflow-wrap: anywhere; }
+.mp-what .chip { margin-left: 6px; }
+.mp-what small { display: block; }
+.mp-tools { display: flex; flex: none; }
+.mp-day .icon-btn .icon, .mp-have .icon-btn .icon { width: 16px; height: 16px; }
+
+.mp-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; margin: 4px 0 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); }
+.mp-form label { color: var(--text-2); font-size: 13px; }
+.mp-form .input { display: block; margin-top: 2px; }
+.mp-form :is(.mp-wide, .mp-hint, .mp-bad, .mp-actions) { grid-column: 1 / -1; }
+.mp-actions { display: flex; gap: 8px; }
+
+.mp-part { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-strong); }
+.mp-recipes > li { padding: 6px 0; overflow-wrap: anywhere; }
+.mp-recipes > li + li { border-top: 1px solid var(--line); }
+.mp-recipe { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.mp-recipe > * { min-width: 0; }
+.mp-line { display: block; }
+.meal-plan .chip:is(.mp-check, .mp-review) { border-color: transparent; background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.meal-plan summary { cursor: pointer; }
+.mp-prefs summary { padding: 4px 0; color: var(--text-2); font-size: 13px; }
+.preview .mp-prefs li { margin-left: 18px; font-size: 14px; list-style: disc; }
+
+/* A line of the list opens to show its sum. */
+.preview .mp-list { padding-top: 6px; }
+.mp-list > li { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.mp-list > li:first-child { border-top: 0; }
+.mp-item summary, .mp-raw { padding: 6px 0; }
+.mp-item .chip, .mp-raw .chip { margin-left: 8px; }
+.mp-raw small { display: block; }
+.mp-home .mp-name { color: var(--muted); text-decoration: line-through; }
+.preview .mp-sum { margin: 0 0 8px 16px; padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--text-2); font-size: 14px; }
+
+.mp-pantry { margin-top: 12px; padding: 4px 0; border-top: 1px solid var(--line); }
+.preview .mp-pantry > .mp-hint { padding: 2px 0 6px; }
+.mp-pantry > summary { padding: 6px 0; font-weight: 600; }
+.mp-have li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 4px 0; overflow-wrap: anywhere; }
+.mp-have small { grid-column: 1 / -1; }
+.mp-add-home { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.mp-add-home .input { flex: 1; min-width: 0; }
+.mp-write { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-strong); }
+.mp-write label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.mp-write input { width: 18px; height: 18px; accent-color: var(--accent-fill); }
+.mp-write .btn:disabled { opacity: 0.5; }
+.mp-write .mp-hint { flex-basis: 100%; }
+
+/* On paper: every line open, and nothing that only works on the screen. */
+:is(#print-note, .pdf-copy) :is(.mp-screen, .mp-week, .mp-pantry > .mp-hint:first-of-type) { display: none; }
+:is(#print-note, .pdf-copy) .mp-list > li { break-inside: avoid; }
+
+@container (max-width: 460px) {
+  .mp-day { grid-template-columns: minmax(0, 1fr) auto; }
+  .mp-day > .mp-date { align-self: center; }
+  .mp-meals { grid-column: 1 / -1; grid-row: 2; }
+  .mp-meals > .mp-none { display: none; }
+  .mp-form { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 860px) {
+  .mp-step, .meal-plan .icon-btn { width: 44px; height: 44px; }
+  .mp-week .input, .meal-plan :is(.input, .btn) { height: 44px; }
+  .meal-plan .input { font-size: 16px; } /* smaller, and a phone zooms the page in */
+  .meal-plan summary { display: flex; flex-wrap: wrap; align-items: center; min-height: 44px; }
+  .meal-plan summary::before { content: "›"; width: 16px; color: var(--muted); font-size: 18px; }
+  .meal-plan details[open] > summary::before { content: "⌄"; }
+  .mp-write label { min-height: 44px; }
+  .mp-write .btn { white-space: normal; line-height: 1.2; }
+  .mp-what { padding: 10px 0; }
+}

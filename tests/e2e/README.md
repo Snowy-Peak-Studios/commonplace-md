@@ -277,4 +277,6 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node safe-folders.mjs <screenshots-folder>` checks that a folder with a `..` part, which could lead a save to another repo, is never used: from a vault's shared settings, typed in Settings or Task fields, or in an invite link. Each time the app says why.
 
+`node meal-plan.mjs <screenshots-folder>` plans a week from made-up recipes in a ```meal-plan block: exact sums, amounts left as written, what's at home, a meal added, changed and removed by mouse, touch and keyboard, and the checklist written under the block, twice. Every saved note is compared as a whole, so only the block's own lines may change. It also opens a lost and an unreadable recipe, one with HTML in it, a vault that can only be read, the print copy, and 390 and 320 px phones, light and dark.
+
 `node page-banner.mjs <screenshots-folder>` gives notes in a made-up GitHub vault a banner: chosen, changed, removed and uploaded, by mouse, touch and keyboard. Only the `banner` line of the saved note may change. The name must be at least 4.5:1 on every ready-made banner, in every colour scheme, and on an all white or black picture, also a long name at 320 px. Wrong and hostile values must show no banner and fetch nothing. It also checks unsaved edits, a refused save, no connection, a read-only vault, print and the PDF.

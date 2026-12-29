@@ -4,16 +4,12 @@ parent: "[[Home]]"
 
 # This week's meals
 
-| When | Meal |
-| --- | --- |
-| Monday dinner | [[Lemon chickpea bowls]] |
-| Tuesday breakfast | [[Apple oat jars]] |
-| Wednesday lunch | Leftover chickpea bowls |
+```meal-plan
+Mon: Dinner: [[Lemon chickpea bowls]] for 4
+Tue: Breakfast: [[Apple oat jars]]
+Wed: Leftover chickpea bowls
+Thu: Breakfast: [[Apple oat jars]]
+have: 1 cup rolled oats
+```
 
-## Shopping list
-
-- [ ] One lemon
-- [ ] Two apples
-- [ ] Plain yoghurt
-
-Check the [[Pantry]] before shopping.
+Look in the [[Pantry]] first, and correct what you have under **At home already**. Then check the shopping list and press **Write the list under the plan**: it becomes a list you can tick in the shop.

@@ -286,6 +286,42 @@ views:
 
 To use a shared file, write `![[Bases/Tasks.base]]`. The [Task Board](../Boards/Task%20Board.md) shows that full view with its tabs.
 
+### Meal plan and shopping list
+
+A `meal-plan` block holds a week's meals with links to your recipe notes, and adds up what they need. `for 4` fits a recipe to that many people when it says how many it serves, and `x2` makes it twice. Open a line of the list to see its sum. A line that isn't one clear amount, like the pinch of salt here, stays as it's written.
+
+~~~markdown
+```meal-plan
+Mon: [[Markdown and blocks#Tomato soup]] for 4
+Thu: Soup from Monday
+have: 1 tbsp olive oil
+```
+~~~
+
+```meal-plan
+Mon: [[Markdown and blocks#Tomato soup]] for 4
+Thu: Soup from Monday
+have: 1 tbsp olive oil
+```
+
+The recipe can be a note of its own, or a part of one, as here:
+
+#### Tomato soup
+
+Serves 2.
+
+##### Ingredients
+
+- 500 g tomatoes
+- 1 onion, chopped
+- 2 tbsp olive oil
+- A pinch of salt
+
+##### Method
+
+1. Fry the onion in the oil until it's soft.
+2. Add the tomatoes and the salt, and cook for 20 minutes.
+
 ## Contents and subpages
 
 ### A table of contents
