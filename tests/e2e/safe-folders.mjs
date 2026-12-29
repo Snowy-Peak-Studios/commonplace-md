@@ -62,14 +62,19 @@ try {
   await page.$eval("details.repo-card [name=notes]", (e) => { e.value = "Notes/../../x"; });
   assert.equal(await page.$eval("details.repo-card[data-id=old] .refused-folder", (e) => e.textContent), "../../shared/contents and ../Else aren't used: a path with .. in it can lead out of the vault. Correct it below, then press Save repos.");
   assert.equal(await page.$("details.repo-card[data-id=garden] .refused-folder"), null);
+  assert.deepEqual(await page.$$eval("details.repo-card", (all) => all.map((d) => d.open)), [false, true], "the card with something to correct is open");
+  const [said, plain] = await page.$eval("details.repo-card[data-id=old]", (e) => [e.querySelector(".refused-folder"), e.querySelector(".local-about")].map((x) => getComputedStyle(x).color));
+  assert.notEqual(said, plain, "it stands out");
+  await page.$eval("details.repo-card[data-id=old] .refused-folder", (e) => e.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: `${OUT}/card.png` });
   await page.$$eval("button", (all) => all.find((b) => b.innerText.trim() === "Save repos").click());
   await shows("#toast", "Notes/../../x isn't used");
   assert.equal(await page.evaluate(() => document.activeElement.name), "notes", "the field to correct is in focus");
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("commonplace:repos"))[0].notes), "Notes");
   await page.screenshot({ path: `${OUT}/settings.png` });
   await page.$eval("details.repo-card [name=notes]", (e) => { e.value = "./v1..2/Notes/"; });
-  await page.$eval("details.repo-card[data-id=old] [name=notes]", (e) => { e.closest("details").open = true; e.value = "Notes"; });
-  await page.screenshot({ path: `${OUT}/kept.png` });
+  await page.$eval("details.repo-card[data-id=old] [name=notes]", (e) => { e.value = "Notes"; });
+
   await page.$$eval("button", (all) => all.find((b) => b.innerText.trim() === "Save repos").click());
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("commonplace:repos"))[0].notes === "v1..2/Notes");
   assert.equal(await page.evaluate(() => "refused" in JSON.parse(localStorage.getItem("commonplace:repos"))[1]), false, "saved, so there's nothing to say any more");

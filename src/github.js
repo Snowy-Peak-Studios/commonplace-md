@@ -142,6 +142,12 @@ export function newTokenUrl({ owner = "", name = "Commonplace.md", write = true,
   return `https://github.com/settings/personal-access-tokens/new?${p}`;
 }
 
+/** Where a repo's addresses start. Any other character in its owner or name would make it another address. */
+function at(r) {
+  if (![r.owner, r.repo].every((name) => /^[\w.-]+$/.test(name))) throw new GitHubError(400, "The vault's owner or repo in Settings isn't a name GitHub can have.");
+  return `/repos/${r.owner}/${r.repo}`;
+}
+
 export class GitHub {
   /**
    * `token` is the device's main token; `tokens` ({ owner in lower case: token }) are its tokens for other
@@ -236,24 +242,24 @@ export class GitHub {
   async collaborators(r) {
     const all = [];
     for (let page = 1; ; page++) {
-      const batch = await this.request("GET", "/repos/" + r.owner + "/" + r.repo
+      const batch = await this.request("GET", at(r)
         + "/collaborators?affiliation=all&per_page=100&page=" + page);
       all.push(...batch);
       if (batch.length < 100) return all;
     }
   }
 
-  repo(r) {
-    return this.request("GET", `/repos/${r.owner}/${r.repo}`);
+  async repo(r) {
+    return this.request("GET", at(r));
   }
 
-  branch(r) {
-    return this.request("GET", `/repos/${r.owner}/${r.repo}/branches/${encodeURIComponent(r.branch)}`);
+  async branch(r) {
+    return this.request("GET", `${at(r)}/branches/${encodeURIComponent(r.branch)}`);
   }
 
   /** Every file of the branch (or of one commit, by its sha) in one request. */
-  tree(r, ref = r.branch) {
-    return this.request("GET", `/repos/${r.owner}/${r.repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
+  async tree(r, ref = r.branch) {
+    return this.request("GET", `${at(r)}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
   }
 
   /**
@@ -262,7 +268,7 @@ export class GitHub {
    * Resolves to { sha, etag }, with `sha` null when nothing changed since that ETag.
    */
   async headSha(r, etag = null) {
-    const res = await this.fetch(`${API}/repos/${r.owner}/${r.repo}/commits/${encodeURIComponent(r.branch)}`, {
+    const res = await this.fetch(`${API}${at(r)}/commits/${encodeURIComponent(r.branch)}`, {
       cache: "no-store",
       headers: {
         Authorization: `Bearer ${this.tokenFor(r.owner)}`,
@@ -277,23 +283,23 @@ export class GitHub {
   }
 
   async readText(r, path) {
-    const data = await this.request("GET", `/repos/${r.owner}/${r.repo}/contents/${encodePath(path)}?ref=${encodeURIComponent(r.branch)}`);
+    const data = await this.request("GET", `${at(r)}/contents/${encodePath(path)}?ref=${encodeURIComponent(r.branch)}`);
     if (Array.isArray(data)) throw new GitHubError(400, `${path} is a folder.`);
     // Files over 1 MB come without their content; the blob API serves them.
-    const b64 = data.content || (data.size ? (await this.request("GET", `/repos/${r.owner}/${r.repo}/git/blobs/${data.sha}`)).content : "");
+    const b64 = data.content || (data.size ? (await this.request("GET", `${at(r)}/git/blobs/${data.sha}`)).content : "");
     return { text: decodeBase64(b64, data.sha), sha: data.sha };
   }
 
   /** Commits touching this exact path, newest first, pinned to a branch or commit. */
-  fileCommits(r, path, { ref = r.branch, page = 1, perPage = 10 } = {}) {
+  async fileCommits(r, path, { ref = r.branch, page = 1, perPage = 10 } = {}) {
     const query = new URLSearchParams({ sha: ref, path, per_page: String(perPage), page: String(page) });
-    return this.request("GET", `/repos/${r.owner}/${r.repo}/commits?${query}`);
+    return this.request("GET", `${at(r)}/commits?${query}`);
   }
 
   /** Latest reachable commit before a UTC boundary, pinned to the loaded branch revision. */
   async commitBefore(r, until, ref = r.branch) {
     const query = new URLSearchParams({ sha: ref, until, per_page: "1" });
-    const commits = await this.request("GET", "/repos/" + r.owner + "/" + r.repo + "/commits?" + query);
+    const commits = await this.request("GET", at(r) + "/commits?" + query);
     return commits[0]?.sha ?? null;
   }
 
@@ -329,13 +335,13 @@ export class GitHub {
   }
 
   /** A file's bytes by its blob sha (images in a private repo need the token, so no raw URL). */
-  readBlob(r, sha) {
-    return this.request("GET", `/repos/${r.owner}/${r.repo}/git/blobs/${sha}`, { accept: "application/vnd.github.raw+json", as: "blob" });
+  async readBlob(r, sha) {
+    return this.request("GET", `${at(r)}/git/blobs/${sha}`, { accept: "application/vnd.github.raw+json", as: "blob" });
   }
 
   /** A text file by its blob sha. */
   async readBlobText(r, sha) {
-    const data = await this.request("GET", `/repos/${r.owner}/${r.repo}/git/blobs/${sha}`);
+    const data = await this.request("GET", `${at(r)}/git/blobs/${sha}`);
     return decodeBase64(data.content || "", sha);
   }
 
@@ -362,7 +368,7 @@ export class GitHub {
   async writeContents(r, path, content, message, sha, slowest) {
     const body = { message, content, branch: r.branch };
     if (sha) body.sha = sha;
-    const data = await this.request("PUT", `/repos/${r.owner}/${r.repo}/contents/${encodePath(path)}`, { body, slowest });
+    const data = await this.request("PUT", `${at(r)}/contents/${encodePath(path)}`, { body, slowest });
     return { sha: data.content.sha, commit: data.commit.sha, parent: data.commit.parents?.[0]?.sha ?? null };
   }
 
@@ -400,7 +406,7 @@ export class GitHub {
   /** One commit of these tree `entries`, on the branch's latest one, if every file of `known` is still its version there. */
   async commitTree(r, known, entries, message, seenHead = null) {
     for (const { path } of [...known, ...entries]) inVault(path);
-    const base = `/repos/${r.owner}/${r.repo}/git`;
+    const base = `${at(r)}/git`;
     const ref = await this.request("GET", `${base}/ref/heads/${encodePath(r.branch)}`);
     const parent = ref.object.sha;
     if (seenHead && parent !== seenHead) throw new GitHubError(409, "GitHub has a newer commit.");

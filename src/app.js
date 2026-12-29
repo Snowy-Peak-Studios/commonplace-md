@@ -7296,7 +7296,7 @@ async function editTaskFields(r) {
       : `${r.repo || r.label} has no task setup yet, so its tasks have status, priority, area, assignee and requested by. Saving keeps the fields ticked below in its ${MARKER}, for everyone on the project.`,
     body: [
       h("label", { class: "field" }, h("span", {}, "Tasks folder"), folder, h("small", {}, "The folder the tasks are in, inside the repo's folder.")),
-      setup.refused ? h("p", { class: "bad refused-folder", role: "status" }, notUsed(setup.refused), " The usual folder is used instead.", canWrite(r) ? " Save to correct it." : "") : null,
+      setup.refused ? h("p", { class: "error refused-folder", role: "status" }, notUsed(setup.refused), " The usual folder is used instead.", canWrite(r) ? " Save to correct it." : "") : null,
       list,
       h("button", { class: "btn small", type: "button", onclick: addField }, icon("plus"), "Add a field"),
     ],
@@ -8298,12 +8298,12 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     const whereText = h("span", { class: "repo-where" }, loc ? `On this device · ${r.local === "folder" ? "a folder" : "in this browser"}`
       : r.repo ? `${r.owner}/${r.repo} · ${r.branch}${r.folder ? ` · ${r.folder}/` : ""}` : "Fill in the fields below");
     if (r.local === "folder") local.folderName(r).then((n) => { if (n) whereText.textContent = `On this device · the folder ${n}`; });
-    return h("details", { class: "repo-card", "data-id": r.id || "", "data-local": r.local || null, open },
+    return h("details", { class: "repo-card", "data-id": r.id || "", "data-local": r.local || null, open: open || refused.length > 0 },
     h("summary", {}, icon(loc ? "device" : r.vault ? "home" : "folder"),
       h("span", {}, h("span", { class: "repo-name" }, r.label || "New repo"), h("br"), whereText),
       icon("chevron", "chev")),
     h("div", { class: "repo-fields" },
-      refused.length ? h("p", { class: "full bad refused-folder" }, notUsed(refused), " Correct it below, then press Save repos.") : null,
+      refused.length ? h("p", { class: "full error refused-folder" }, notUsed(refused), " Correct it below, then press Save repos.") : null,
       loc ? h("p", { class: "full fine local-about" }, r.local === "folder"
         ? "Only on this device: not on GitHub, not on your other devices. The notes are the files in the folder you picked: your agent and other tools can read and change them, and Reload shows their changes. Each time the browser is opened again, it asks once before it lets the app into the folder."
         : "Only on this device, kept in this browser: not on GitHub, not on your other devices. It's lost if the browser's data is cleared (clearing the site's data, some private windows, or the browser making room), so download a copy now and then.") : null,

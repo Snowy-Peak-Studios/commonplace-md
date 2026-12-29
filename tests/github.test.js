@@ -49,7 +49,7 @@ test("a path never leads out of its repo", async () => {
       assert.match(error.message, /can lead out of the vault/);
     }
   }
-  for (const other of [{ ...r, repo: ".." }, { ...r, owner: "ann/.." }, { ...r, owner: "%2e%2E" }, { ...r, repo: ".\t." }, { ...r, repo: "other/contents/a.md#" }, { ...r, repo: "x\\..\\.." }]) {
+  for (const other of [{ ...r, repo: ".." }, { ...r, owner: "ann/.." }, { ...r, owner: "%2e%2E" }, { ...r, repo: ".\t." }, { ...r, repo: "other/contents/a.md#" }, { ...r, repo: "x\\..\\.." }, { ...r, repo: "other/contents/a.md?" }, { ...r, repo: "" }]) {
     for (const work of [(gh) => gh.readText(other, "a.md"), (gh) => gh.repo(other), (gh) => gh.headSha(other)]) {
       const { urls, error } = await asked(work);
       assert.deepEqual([urls, error?.status], [[], 400], JSON.stringify(other));

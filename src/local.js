@@ -429,7 +429,7 @@ export class LocalSource {
    * others are there; when a step fails, what was written is put back, so the note is where it was.
    */
   async moveFile(r, { from, to, sha, text = null, files: list = [] }) {
-    inVault(to);
+    for (const path of [from, to, ...list.map((f) => f.path)]) inVault(path);
     const files = await this.files(r);
     const was = await this.unchanged(files, [{ path: from, sha }, { path: to, sha: null }, ...list]);
     const next = [{ path: to, bytes: text === null ? was.get(from) : encode(text) }, ...list.map((f) => ({ path: f.path, bytes: encode(f.text) }))];

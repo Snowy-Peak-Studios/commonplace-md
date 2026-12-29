@@ -329,3 +329,18 @@ test("a failed move leaves a note alone that can't be read just then: another pr
   assert.equal(new TextDecoder().decode(mem.files.get("A/N.md").bytes), "theirs");
   assert.ok(mem.files.has("B/N.md"));
 });
+
+test("a vault on this device keeps every save inside it too", async () => {
+  const { src, mem } = source({ "Home.md": "hello\n" });
+  const sha = await blobSha("hello\n"), before = (await mem.list()).length;
+  for (const save of [
+    () => src.writeText(vault, "../Out.md", "x", null),
+    () => src.writeBytes(vault, "Notes/../../Out.png", new Uint8Array(1)),
+    () => src.commitFiles(vault, [{ path: "Ok.md", text: "x", sha: null }, { path: "../Out.md", text: "x", sha: null }]),
+    () => src.moveFile(vault, { from: "Home.md", to: "../Home.md", sha }),
+    () => src.moveFile(vault, { from: "Home.md", to: "New.md", sha, files: [{ path: "../Out.md", text: "x", sha: null }] }),
+  ]) await assert.rejects(save, (e) => e.status === 400 && /can lead out of the vault/.test(e.message));
+  assert.equal((await mem.list()).length, before, "nothing is written");
+  await src.writeText(vault, "Notes/v1..2.md", "x", null);
+  assert.equal((await mem.list()).length, before + 1);
+});
