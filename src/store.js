@@ -101,9 +101,10 @@ export function packDrafts([first, ...older]) {
 
 /**
  * Settings › Look › Art: which of the app's own pictures show. Each choice lists its values, the default first:
- * the night strip under the file list, and the cabin while a note loads (or only the words).
+ * the night strip under the file list, the cabin while a note loads (or only the words), and the small scenes on
+ * empty screens and above Settings.
  */
-export const ART_CHOICES = Object.freeze({ strip: Object.freeze(["show", "hide"]), loading: Object.freeze(["cabin", "plain"]) });
+export const ART_CHOICES = Object.freeze({ strip: Object.freeze(["show", "hide"]), loading: Object.freeze(["cabin", "plain"]), scenes: Object.freeze(["show", "hide"]) });
 
 /**
  * The store key for one person's art: "art:<login>" for the GitHub login this device is signed in with (logins

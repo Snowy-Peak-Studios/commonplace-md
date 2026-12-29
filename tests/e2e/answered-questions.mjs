@@ -108,7 +108,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.note-body .attention .attention-answered summary')?.textContent.includes('(2)'), { timeout: 20000 });
   seen = await box();
   assert.deepEqual(seen.open, [], 'no open rows: ' + JSON.stringify(seen));
-  assert.equal(await page.$eval('.note-body .attention > .attention-list > li.muted', (li) => li.textContent), 'Nothing waits on you.');
+  assert.equal(await page.$eval('.note-body .attention > .attention-list > li.attention-done', (li) => li.textContent), 'All done.Nothing needs you right now.');
   assert.deepEqual(seen.answered.sort(), ['X-001 Open one', 'X-002 Answered one']);
   assert.match(seen.head, /^0 questions for Ann Example · Answer on the task, 2 answered/);
   await page.waitForFunction(() => !document.querySelector('#inbox-btn')?.classList.contains('has-dot'), { timeout: 10000 });

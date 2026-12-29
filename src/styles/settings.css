@@ -3,6 +3,11 @@
    ================================================================ */
 .page { max-width: 680px; margin: 0 auto; padding: 24px 24px 100px; }
 .page-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 18px; }
+/* Settings: the workbench in the middle, with Back beside it at the left. */
+.settings-head { position: relative; justify-content: center; }
+.settings-head > .icon-btn { position: absolute; left: 0; top: 0; }
+.settings-title { text-align: center; }
+.settings-title h1 { padding-top: 10px; }
 .page-head h1 { margin: 0; font-family: var(--pixel-font); font-size: 24px; font-weight: 500; font-synthesis: none; }
 .card {
   background: var(--bg-raise);

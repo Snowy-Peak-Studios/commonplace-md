@@ -70,7 +70,7 @@ try {
   await page.waitForSelector("#tree .task-id mark");
   assert.deepEqual(await page.$eval("#tree .task-id", (e) => [e.textContent, e.querySelector("mark").textContent]), ["T-12 ", "T-1"]);
   await search("(");
-  assert.equal(await page.$eval(".search-progress", (e) => e.textContent), "No text matches.");
+  assert.equal(await page.$eval(".search-progress", (e) => e.innerText.replace(/\s+/g, " ").trim()), "Nothing found. Try another word.");
   await page.evaluate(() => { const i = document.querySelector("#filter"); i.focus(); i.select(); });
   await page.keyboard.press("Backspace");
   await page.waitForSelector("#tree details");

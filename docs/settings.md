@@ -111,8 +111,9 @@ Each scheme brings its own background, so its colours always read well. A few of
 |---|---|---|
 | **Night strip under the file list** | **Show**: the night sky at the foot of the file list | **Hide**: no picture there |
 | **While a note loads** | **The cabin**: the small cabin with smoke from its chimney | **Plain**: only the word *Loading…* |
+| **On empty screens and in Settings** | **Show**: a small moving picture where there is nothing to show (an inbox with nothing waiting, a board with no tasks, a search with no results, no connection) and above Settings | **Hide**: only the words |
 
-The page changes at once, in light and dark, on a computer and a phone. With nothing chosen, both show. If your device asks for less motion, the cabin's smoke stays still.
+The page changes at once, in light and dark, on a computer and a phone. With nothing chosen, all of them show. If your device asks for less motion, the pictures stay still.
 
 Each person keeps their own: the choice is kept in this browser's storage for the GitHub account this device is signed in with, so two people who sign in with their own tokens in one browser each see their own art. With no token (only vaults on this device), it's kept for this device. The notes don't change.
 

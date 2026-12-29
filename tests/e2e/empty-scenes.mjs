@@ -1,0 +1,135 @@
+// The small scenes where there is nothing to show: an inbox with nothing waiting, a board with no tasks, a search with
+// no results and no connection; and the one above Settings. Fictional notes, no token; GitHub is never reached.
+// Usage: BASE=http://127.0.0.1:<port>/ node empty-scenes.mjs <screenshot folder>
+import puppeteer from "puppeteer-core";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+const BASE = process.env.BASE || "http://127.0.0.1:8765/", OUT = process.argv[2];
+if (!OUT) throw Error("Give a screenshot folder.");
+fs.mkdirSync(OUT, { recursive: true });
+const FILES = {
+  "Home.md": "# Garden\n\nWelcome.\n",
+  "Inbox.md": "# Inbox\n\n```needs-attention\nshow: questions, mentions\nowner: Ann Example\nlogin: ann-example\n```\n",
+  "Board.md": "# Board\n\n```board\ncolumns: To Do, In Progress, Done\n```\n",
+  "Lanes.md": "# Lanes\n\n```board\ncolumns: To Do, Done\nswimlanes: assignee\nlimits: To Do 3\n```\n",
+};
+const errors = [], browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true });
+const page = await browser.newPage();
+const flat = (s) => s.replace(/\s+/g, " ").trim();
+const box = (sel) => page.$eval(sel, (e) => {
+  const s = getComputedStyle(e), r = e.getBoundingClientRect();
+  return { w: r.width, h: r.height, image: s.backgroundImage, size: s.backgroundSize, sharp: s.imageRendering, moves: s.animationName, hidden: e.getAttribute("aria-hidden"), shown: s.display !== "none",
+    fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth };
+});
+const go = async (hash, sel) => { await page.evaluate((h) => { location.hash = h; }, hash); await page.waitForSelector(sel, { timeout: 15000 }); };
+const openSide = async (phone) => {
+  if (!phone) return;
+  await page.keyboard.down("Control"); await page.keyboard.press("k"); await page.keyboard.up("Control");
+  await page.waitForFunction(() => document.body.classList.contains("side-open") && document.querySelector("#side").getBoundingClientRect().left >= -1);
+};
+try {
+  await page.setBypassServiceWorker(true);
+  page.on("pageerror", (e) => errors.push(e.stack));
+  await page.setRequestInterception(true);
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.origin === new URL(BASE).origin || ["data:", "blob:"].includes(u.protocol)) return r.continue();
+    if (u.origin !== "https://api.github.com") errors.push("Remote request: " + r.url());
+    return r.abort("internetdisconnected");
+  });
+  await page.setViewport({ width: 1280, height: 900 });
+  await page.goto(BASE, { waitUntil: "networkidle0" });
+  await page.evaluate(async (files) => {
+    const { LocalSource } = await import("./src/local.js");
+    const repo = { id: "garden", label: "Garden", local: "browser", owner: "", repo: "", branch: "", folder: "", home: "Home.md", inbox: "Inbox.md", notes: "Notes", vault: true };
+    const far = { id: "far", label: "Far", owner: "example-owner", repo: "example-notes", branch: "main", folder: "", home: "Home.md", notes: "", vault: false };
+    await new LocalSource().create(repo, { seed: Object.entries(files).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })) });
+    localStorage.setItem("commonplace:repos", JSON.stringify([repo, far]));
+    localStorage.setItem("commonplace:token", JSON.stringify("fixture-token"));
+    history.replaceState(null, "", "#/garden/Home.md");
+  }, FILES);
+  await page.reload({ waitUntil: "networkidle0" });
+  await page.waitForSelector("#tree .file");
+
+  const SCREENS = [
+    ["inbox", "#/garden/Inbox.md", ".attention-done .scene-cat", ".attention-done", "All done. Nothing needs you right now.", [216, 144]],
+    ["board", "#/garden/Board.md", ".task-board .scene-mug", ".task-board .scene-state", "Nothing on the board. Take a break, or add the first task. Add task", [132, 126]],
+    ["lanes", "#/garden/Lanes.md", ".task-board .scene-mug", ".task-board .scene-state", "Nothing on the board. Take a break, or add the first task. Add task", [132, 126]],
+    ["settings", "#/settings?tab=look", ".settings-head .scene-workbench", ".settings-title", "Settings Make Commonplace yours.", [288, 120]],
+    ["offline", "#/far/Home.md", ".scene-page .scene-cabin-snow", ".scene-page .scene-title", "You're offline.", [192, 144]],
+  ];
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+    for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 375, 812], ["small", 320, 640]]) {
+      await page.setViewport({ width, height });
+      for (const [what, hash, art, words, said, [w, h]] of SCREENS) {
+        await go(hash, art);
+        const b = await box(art);
+        assert.deepEqual([b.w, b.h, b.sharp, b.moves, b.hidden, b.fits], [w, h, "pixelated", "scene", "true", true], `${what} ${name}: ${JSON.stringify(b)}`);
+        assert.match(b.image, /icons\/art\/[\w-]+\.png/);
+        assert.equal(flat(await page.$eval(words, (e) => e.innerText)), said);
+        await page.screenshot({ path: `${OUT}/${what}-${name}-${scheme}.png` });
+      }
+      await go("#/garden/Home.md", ".preview h1");
+      await openSide(width < 800);
+      await page.evaluate(() => { const i = document.querySelector("#filter"); i.value = "zebra"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+      await page.waitForSelector("#tree .scene-lantern");
+      const lantern = await box("#tree .scene-lantern");
+      assert.deepEqual([lantern.w, lantern.h, lantern.moves], [132, 138, "scene"]);
+      assert.equal(flat(await page.$eval("#tree", (e) => e.innerText)), "Nothing found. Try another word.", "nothing else is left in the list");
+      assert.equal(await page.$eval("#tree .search-progress", (e) => e.getAttribute("role")), "status", "a screen reader hears it");
+      await new Promise((r) => setTimeout(r, 350));
+      await page.screenshot({ path: `${OUT}/search-${name}-${scheme}.png` });
+      await page.evaluate(() => { const i = document.querySelector("#filter"); i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); document.body.classList.remove("side-open"); });
+      await page.waitForFunction((phone) => !phone || document.querySelector("#side").getBoundingClientRect().right <= 1, {}, width < 800);
+      await page.waitForFunction(() => !document.querySelector("#tree .scene"));
+      console.log(`PASS ${name} ${scheme}: every scene is sharp, moves and fits, beside its words`);
+    }
+  }
+
+  await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }]);
+  await page.setViewport({ width: 1280, height: 900 });
+  await go("#/garden/Inbox.md", ".scene-cat");
+  assert.equal((await box(".scene-cat")).moves, "none");
+  await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
+  console.log("PASS a device that asks for less motion gets a still picture");
+
+  await go("#/settings?tab=look", ".art-scenes-pick");
+  await page.click(".art-scenes-pick button[data-value=hide]");
+  assert.equal((await box(".settings-head .scene")).shown, false, "at once");
+  await page.reload({ waitUntil: "networkidle0" });
+  for (const [what, hash, art, words, said] of SCREENS) {
+    await go(hash, words);
+    assert.equal(await page.$eval(art, (e) => getComputedStyle(e).display), "none", what);
+    assert.equal(flat(await page.$eval(words, (e) => e.innerText)), said, what + " keeps its words");
+    await page.screenshot({ path: `${OUT}/hidden-${what}.png` });
+  }
+  await go("#/settings?tab=look", ".art-scenes-pick");
+  await page.click(".art-scenes-pick button[data-value=show]");
+  assert.equal((await box(".settings-head .scene")).shown, true);
+  console.log("PASS Hide leaves the words and stays after a reload; Show brings the scenes back");
+
+  // No connection: Try again stays on the page; a vault on the device still opens.
+  await go("#/far/Home.md", ".scene-page");
+  assert.match(await page.$eval(".scene-why", (e) => e.textContent), /^Couldn't open example-owner\/example-notes: /);
+  await page.click(".scene-page button");
+  await page.waitForSelector(".scene-page .scene-cabin-snow");
+  console.log("PASS with no connection it says so and why, with a way to try again");
+
+  // Add task: by keyboard, into the tasks folder, and then the board has its columns.
+  await go("#/garden/Board.md", ".scene-mug");
+  await page.focus(".task-board .scene-state button");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("dialog[open] input");
+  assert.match(await page.$eval("dialog[open]", (e) => e.innerText), /Add task[\s\S]*New tasks go in Tasks\//);
+  await page.keyboard.type("Water the plants");
+  await page.screenshot({ path: `${OUT}/add-task.png` });
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => decodeURIComponent(location.hash) === "#/garden/Tasks/Water the plants.md");
+  await go("#/garden/Board.md", ".board-card");
+  assert.equal(await page.$$eval(".task-board .scene", (e) => e.length), 0);
+  assert.equal(await page.$$eval(".board-column", (e) => e.length), 3);
+  await go("#/garden/Lanes.md", ".board-lane .board-card");
+  console.log("PASS Add task makes the first task in the tasks folder, and the board shows its columns again");
+  assert.deepEqual(errors, []);
+} finally { await browser.close(); }

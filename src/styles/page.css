@@ -66,3 +66,31 @@ a.btn { text-decoration: none; color: var(--text); }
 }
 .icon-btn:hover { background: var(--bg-hover); color: var(--text); }
 .phone-only { display: none !important; }
+
+/* Small scenes in pixel art, on empty screens and above Settings: a strip of 16 frames, each pixel drawn as 3 x 3. */
+.scene {
+  --frame: calc(var(--scene-w) * 3px);
+  flex: none;
+  width: var(--frame);
+  height: calc(var(--scene-h) * 3px);
+  margin: 0 auto;
+  background: var(--scene-art) 0 0 / calc(var(--frame) * 16) 100% no-repeat;
+  image-rendering: pixelated;
+  animation: scene 1.6s steps(16) infinite;
+}
+@keyframes scene { to { background-position: calc(var(--frame) * -16) 0; } }
+@media (prefers-reduced-motion: reduce) { .scene { animation: none; } }
+.scene-cat { --scene-art: url("../../icons/art/cat-by-the-fire.png"); --scene-w: 72; --scene-h: 48; }
+.scene-mug { --scene-art: url("../../icons/art/mug.png"); --scene-w: 44; --scene-h: 42; }
+.scene-lantern { --scene-art: url("../../icons/art/lantern.png"); --scene-w: 44; --scene-h: 46; }
+.scene-cabin-snow { --scene-art: url("../../icons/art/cabin-snow.png"); --scene-w: 64; --scene-h: 48; }
+.scene-workbench { --scene-art: url("../../icons/art/workbench.png"); --scene-w: 96; --scene-h: 40; }
+/* Settings › Look › Art: the person signed in chose to hide them; the words stay. */
+html.art-scenes-hide .scene { display: none; }
+.scene-state { flex: 1 1 100%; min-width: 0; padding: 28px 12px 32px; text-align: center; }
+.scene-state .scene-title { margin: 18px 0 4px; color: var(--text); font: 500 24px/1.2 var(--pixel-font); font-synthesis: none; }
+.scene-state .scene-text, .settings-title .scene-text { margin: 0; color: var(--text-2); font-size: 15px; }
+.scene-state .scene-why { margin: 14px 0 0; color: var(--muted); font-size: 13.5px; }
+.scene-state .btn { margin-top: 18px; }
+html.art-scenes-hide .scene-state { padding: 12px; }
+html.art-scenes-hide .scene-state .scene-title { margin-top: 0; }

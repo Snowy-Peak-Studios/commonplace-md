@@ -134,12 +134,14 @@ function applyNoteWidth(width = noteWidth(), px = customNoteWidth()) {
 const artLogin = () => store.get("user")?.login || "";
 /**
  * Puts the signed-in person's art choice on the page (sidebar.css: html.art-strip-hide hides the night strip;
- * document.css: html.art-loading-plain shows only the words while a note loads). Nothing saved: both show.
+ * document.css: html.art-loading-plain shows only the words while a note loads; page.css: html.art-scenes-hide leaves
+ * the words of an empty screen without its scene). Nothing saved: all show.
  */
 function applyArt(art = artFor(artLogin())) {
   const root = document.documentElement;
   root.classList.toggle("art-strip-hide", art.strip === "hide");
   root.classList.toggle("art-loading-plain", art.loading === "plain");
+  root.classList.toggle("art-scenes-hide", art.scenes === "hide");
 }
 
 /** Puts the signed-in person's colour scheme on the page (src/app-colours.js); diagrams are drawn again in its light or dark. */
@@ -267,6 +269,14 @@ const viewOnly = (kind) => kind === "image" || kind === "media" || kind === "bin
 
 function emptyState(iconName, title, text, ...actions) {
   return h("div", { class: "empty" }, icon(iconName, "big"), h("h2", {}, title), text ? h("p", {}, text) : null, ...actions);
+}
+
+/** A small moving picture, only for show: its strip and size are in page.css (.scene-<name>). */
+const scene = (name) => h("div", { class: `scene scene-${name}`, "aria-hidden": "true" });
+
+/** A place with nothing to show: a scene, what it means and what to do next, in real text. Settings › Look › Art can hide the scene. */
+function sceneState(name, title, text, ...actions) {
+  return h("div", { class: "scene-state" }, scene(name), h("p", { class: "scene-title" }, title), h("p", { class: "scene-text" }, text), ...actions);
 }
 
 const skeleton = () => h("div", { class: "skeleton", role: "status", "aria-live": "polite" },
@@ -883,22 +893,29 @@ function renderMatches(host, repo, tree, q, run) {
     .sort((a, b) => score(a) - score(b) || byId(a, b) || a.localeCompare(b));
   const namePaths = new Set(nameMatches);
   const matches = nameMatches.slice(0, 100);
-  const status = h("p", { class: "side-empty search-progress", role: "status", "aria-live": "polite" }, "Searching page text…");
+  const status = h("div", { class: "side-empty search-progress", role: "status", "aria-live": "polite" }, "Searching page text…");
   const results = h("div", { class: "search-results" });
-  fill(host,
-    h("div", { class: "side-label" }, "Page names"),
-    ...matches.map((path) => fileRow(repo, path, iconFor(path), shownName(path), dirName(path) || null, "", [q])),
+  // What goes away when neither a name nor a text matches: the lantern then stands alone.
+  const parts = [h("div", { class: "side-label" }, "Page names"),
     matches.length ? null : h("p", { class: "side-empty" }, "No page names match."),
-    h("div", { class: "side-label" }, "Page text"),
+    h("div", { class: "side-label" }, "Page text")];
+  fill(host,
+    parts[0],
+    ...matches.map((path) => fileRow(repo, path, iconFor(path), shownName(path), dirName(path) || null, "", [q])),
+    parts[1],
+    parts[2],
     status,
     results,
   );
   fillIcons(host);
   markActive();
-  searchText(repo, tree, q, namePaths, status, results, run);
+  searchText(repo, tree, q, namePaths, status, results, run, () => {
+    for (const part of parts) if (part) part.hidden = true;
+    fill(status, sceneState("lantern", "Nothing found.", "Try another word."));
+  });
 }
 
-async function searchText(repo, tree, query, namePaths, status, host, run) {
+async function searchText(repo, tree, query, namePaths, status, host, run, nothing) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const candidates = [...tree.files].filter(([path]) => SEARCHABLE_TEXT.test(path) && !namePaths.has(path));
   const matches = [];
@@ -936,6 +953,7 @@ async function searchText(repo, tree, query, namePaths, status, host, run) {
   await Promise.all(Array.from({ length: Math.min(8, candidates.length) }, worker));
   if (run !== textSearchRun) return;
   show();
+  if (!matches.length && !failed && !namePaths.size) return nothing();
   status.textContent = matches.length ? `${matches.length}${matches.length === 100 ? "+" : ""} matching page${matches.length === 1 ? "" : "s"}`
     : failed ? `No matches found; ${failed} page${failed === 1 ? " could" : "s could"} not be read.` : "No text matches.";
 }
@@ -1321,6 +1339,12 @@ function showProblem(title, message, error, action = null) {
   app.pageTitle = title;
   renderHeader();
   markActive(); // the last page isn't open any more
+  // No connection, and this device has no copy to show instead.
+  if (error?.status === 0) {
+    return showMain(h("div", { class: "empty scene-page" }, sceneState("cabin-snow", "You're offline.", "Your notes are safe here; they'll sync when you're back.",
+      h("p", { class: "scene-why" }, `${title}: ${message}`),
+      h("button", { class: "btn", type: "button", onclick: () => route() }, icon("history"), "Try again"))));
+  }
   const toSettings = error?.status === 401 || error?.status === 403 || error?.status === 404;
   showMain(emptyState("warning", title, message, action,
     toSettings ? h("a", { class: "btn", href: "#/settings" }, icon("settings"), "Check the token and repos") : null));
@@ -2192,7 +2216,8 @@ function renderPreview() {
     });
   }
   // Boards keep where they were scrolled to.
-  const boards = () => [...f.dom.preview.querySelectorAll(".task-board")].map((board) => [board.dataset.board, board.querySelector(".board-columns")]);
+  const boards = () => [...f.dom.preview.querySelectorAll(".task-board")].map((board) => [board.dataset.board, board.querySelector(".board-columns")])
+    .filter(([, scroller]) => scroller); // an empty board has no columns
   f.boardsAt ??= new Map(); // by the block's place in the note; one still loading or folded away keeps the place it had
   for (const [at, scroller] of boards()) if (scroller.getClientRects().length) f.boardsAt.set(at, scroller.scrollLeft);
   // A task opens with its title, then its fields, the AI estimate and its Properties, closed until opened.
@@ -3930,13 +3955,14 @@ function noteWidthSettings() {
 }
 
 /**
- * The night strip under the file list (Show or Hide) and the picture while a note loads (the cabin, or only the
- * words), kept for the person signed in on this device (src/store.js: artFor, keepArt).
+ * The night strip under the file list (Show or Hide), the picture while a note loads (the cabin, or only the
+ * words) and the scenes on empty screens and above Settings (Show or Hide), kept for the person signed in on this device (src/store.js: artFor, keepArt).
  */
 function artSettings() {
   const ROWS = [
     ["strip", "Night strip under the file list", [["show", "Show"], ["hide", "Hide"]]],
     ["loading", "While a note loads", [["cabin", "The cabin"], ["plain", "Plain"]]],
+    ["scenes", "On empty screens and in Settings", [["show", "Show"], ["hide", "Hide"]]],
   ];
   const login = artLogin();
   const groups = ROWS.map(([key, label, choices]) => {
@@ -4341,7 +4367,7 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
       ...reviews.map(reviewRow), ...asked.map(questionRow),
       ...assigned.open.map((t) => assignmentRow(t)), ...ms.open.map((m) => mentionRow(m)),
     ].filter(Boolean);
-    if (!rows.length) rows.push(h("li", { class: "muted" }, "Nothing waits on you."));
+    if (!rows.length) rows.push(h("li", { class: "attention-done" }, sceneState("cat", "All done.", "Nothing needs you right now.")));
     if (answered.length) rows.push(h("li", { class: "attention-answered" }, h("details", {}, h("summary", { class: "muted", title: "Your answers are on these tasks. Each leaves the list once the agent acts on it." }, `Answered, waiting for the agent (${answered.length})`), h("ol", { class: "attention-list" }, answered.map(questionRow)))));
     const seenRows = [...visible.assignments.map((t) => assignmentRow(t, true)), ...visible.mentions.map((m) => mentionRow(m, true))];
     // Resolve all takes them all out of the fold, as other apps resolve a thread; they stay seen, so they never come back as new.
@@ -5455,8 +5481,11 @@ function taskBoard(f, columns, setup, options, index, identity) {
     return [mode ? nameOf(status, count, { class: "board-name" }) : h("h3", {}, status, h("span", { class: "board-muted" }, String(count))),
       limit !== undefined ? h("p", { class: over(status) ? "bad board-wip" : "board-muted board-wip", role: over(status) ? "status" : null }, `${total} / ${limit} across all lanes${over(status) ? " · Over limit" : ""}`) : null];
   };
-  const rows = [];
-  for (const lane of lanes) {
+  const rows = [], nothing = columns.every(({ cards }) => !cards.length);
+  // With no card at all the empty columns say nothing: the mug does, with a way to add a task.
+  if (nothing) rows.push(sceneState("mug", "Nothing on the board.", writable ? "Take a break, or add the first task." : "Take a break.",
+    writable ? h("button", { class: "btn primary", type: "button", onclick: () => newTask(f.repo, setup, columns[0]?.status) }, icon("plus"), "Add task") : null));
+  for (const lane of nothing ? [] : lanes) {
     const scroller = h("div", mode ? { class: "board-row" } : { class: "board-columns", tabindex: "0", "aria-label": "Status columns" });
     for (const { status, cards } of lane.columns) {
       // In a lane the names are above all lanes; the column's own is for paper, where nothing stands above it.
@@ -5499,7 +5528,7 @@ function taskBoard(f, columns, setup, options, index, identity) {
     const inLane = lane.columns.reduce((n, c) => n + c.cards.length, 0);
     rows.push(mode ? h("section", { class: "board-lane", "aria-label": lane.label, "data-lane": lane.key }, h("h3", { "data-count": String(inLane) }, lane.label), scroller) : scroller);
   }
-  if (mode) {
+  if (mode && !nothing) {
     // One row of names for all the lanes. It stays at the top of the page, so it's outside the lanes' own sideways scroll and follows it.
     const head = h("div", { class: "board-head" }, h("div", { class: "board-row" },
       columns.map(({ status, cards }) => h("div", { class: "board-head-cell" + (over(status) ? " board-over-limit" : "") }, heading(status, cards.length)))));
@@ -6545,9 +6574,9 @@ async function asNewTask(repo, tree, p, text) {
 }
 
 /** Saves a new file, `{ path, title, kind }`, with what it starts with. Fails when there's one already. */
-/** Makes the note `p`; false when `work`, a dialog's, was cancelled before the save. */
+/** Makes the note `p` (with `p.props` where it starts with none of its own); false when `work`, a dialog's, was cancelled before the save. */
 async function createNote(repo, tree, p, work = null) {
-  const text = await startingText(repo, tree, p);
+  const start = await startingText(repo, tree, p), text = p.props ? withProps(start, p.props, { keep: true }) : start;
   if (work && !work.hold()) return false;
   const res = await gh.writeText(repo, fullPath(repo, p.path), text, null, `Add ${p.path} from ${APP_NAME}`);
   wroteCommit(repo, res);
@@ -6591,6 +6620,27 @@ async function newNote() {
   };
   const { update, done } = createDialog(repo, tree, { title: "New note", body, plan, hint, names: [name], idle: notesDir ? `New notes go in ${notesDir}/.` : "" });
   await done;
+}
+
+/** A new task, from an empty board: a note in the vault's tasks folder, with the first column's `status` when it starts with none. */
+async function newTask(repo, setup, status) {
+  const tree = await loadTree(repo).catch((e) => { toast(e.message, "error"); });
+  if (!tree) return;
+  const dir = cleanDir(setup?.folder) || "Tasks";
+  const name = h("input", { class: "input", autocomplete: "off", placeholder: "What needs doing?" });
+  const hint = h("small", { role: "status" });
+  const plan = () => {
+    const title = name.value.trim();
+    if (!title) return {};
+    const problem = titleProblem(title);
+    if (problem) return { error: problem };
+    const path = `${dir}/${title}.md`;
+    if (tree.index.has(path)) return { error: `${path} already exists.` };
+    const taken = nameTaken(repo, tree, path, title);
+    return taken ? { error: taken } : { path, title, kind: "md", props: status ? [[fieldProp(setup, "status"), status]] : null };
+  };
+  await createDialog(repo, tree, { title: "Add task", plan, hint, names: [name], idle: `New tasks go in ${dir}/.`,
+    body: [h("label", { class: "field" }, h("span", {}, "Title"), name, hint)] }).done;
 }
 
 /** With vault rules a bare [[Title]] link must lead to one page, so a new note's name must be new: why it isn't, or "". */
@@ -8452,9 +8502,9 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     h("a", { class: "btn", href: "https://ko-fi.com/jansnieg", target: "_blank", rel: "noopener noreferrer" }, "Support on Ko-fi"));
   const panels = { vaults: [repos], look: [look], github: DOWNLOAD ? [downloadCard] : [github, ownersCard], device: [device], about: [about] };
   showMain(h("div", { class: "page settings-page" },
-    h("div", { class: "page-head" },
+    h("div", { class: "page-head settings-head" },
       h("button", { class: "icon-btn", title: "Back to the notes", "aria-label": "Back to the notes", onclick: goBack }, icon("back")),
-      h("h1", {}, "Settings")),
+      h("div", { class: "settings-title" }, scene("workbench"), h("h1", {}, "Settings"), h("p", { class: "scene-text" }, "Make Commonplace yours."))),
     settingsTabs(panels)));
   showTab($(".settings-tabs [aria-selected=true]")); // the row is on the page only now
   // #/settings?token=<owner> opens straight to adding a token for that owner.
