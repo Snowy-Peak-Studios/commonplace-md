@@ -158,7 +158,7 @@ try {
     assert.match(text, /GitHub didn't accept the token for alpha\. Change it in Settings › GitHub/);
     assert(!text.includes('fixture-'));
     assert.deepEqual(await labels(), ['Alpha', 'Vault wiki']);
-    await page.evaluate(() => Promise.allSettled(document.getAnimations().map(a => a.finished)));
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(a => a.effect.getComputedTiming().endTime !== Infinity).map(a => a.finished)));
     await page.screenshot({ path: OUT + '/look-' + name + '.png' });
     assert(await page.evaluate(() => { const b = document.querySelector('#toast').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }), 'the message fits');
   }
