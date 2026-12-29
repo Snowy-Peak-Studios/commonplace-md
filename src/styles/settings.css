@@ -191,7 +191,7 @@
 .art-row > b { flex: 0 0 230px; font-size: 13.5px; font-weight: 550; }
 .art-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
 .art-own img { flex: none; width: 120px; height: 64px; object-fit: contain; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-soft); }
-.art-own img.fills { object-fit: cover; }
+.art-own img.fills { width: 280px; max-width: 100%; object-fit: cover; }
 .art-reset { margin: 4px 0 8px; }
 .art-own .hint { flex: 1 1 180px; margin: 0; }
 .font-sample.preview p { margin: 0; }

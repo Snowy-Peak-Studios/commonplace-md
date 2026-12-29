@@ -39,6 +39,11 @@ const pick = async (selector, file) => {
   const [chooser] = await Promise.all([page.waitForFileChooser({ timeout: 10000 }), page.click(selector)]);
   await chooser.accept([file]);
 };
+const press = async (text, within = "") => {
+  await page.waitForFunction((t, w) => [...document.querySelectorAll(`${w} button`)].some((b) => b.innerText.trim() === t), {}, text, within);
+  await page.evaluate((t, w) => [...document.querySelectorAll(`${w} button`)].find((b) => b.innerText.trim() === t).click(), text, within);
+};
+const reset = async (answer) => { await page.click(".art-reset"); await press(answer, "dialog[open]"); await page.waitForFunction(() => !document.querySelector("dialog[open]")); };
 try {
   await page.setBypassServiceWorker(true);
   page.on("pageerror", (e) => errors.push(e.stack));
@@ -113,7 +118,9 @@ try {
   await pick(".art-loading-pick [data-value=own]", STRIP);
   await holds(async () => assert.equal(await pressed("loading"), "own"));
   await holds(async () => assert.equal(await page.$eval(".art-reset", (b) => b.hidden), false));
-  await page.click(".art-reset");
+  await reset("Cancel");
+  assert.equal(await pressed("loading"), "own", "Cancel changes nothing");
+  await reset("Remove my pictures");
   await holds(async () => { const l = await look(); assert.ok(!own(l.loading) && l.strip.shown); assert.equal(await pressed("loading"), "cabin"); assert.equal(await page.$eval(".art-reset", (b) => b.hidden), true); });
   await settings("ann-example");
   await holds(async () => { const l = await look(); assert.ok(own(l.strip) && own(l.loading), "Bob's choices and reset change nothing for Ann"); });
@@ -126,9 +133,28 @@ try {
   await page.evaluate(async () => { const { forgetPicture } = await import("./src/own-art.js"); await forgetPicture("ann-example", "strip"); });
   await settings("ann-example");
   await holds(async () => { const l = await look(); assert.ok(l.strip.shown && l.strip.image === before.strip.image, "with the picture gone, the app's own shows"); assert.match(await page.$eval(".art-own button", (b) => b.textContent), /Pick a picture/); });
-  await page.click(".art-reset");
+  await reset("Remove my pictures");
+  await holds(async () => assert.equal(await page.evaluate(() => document.activeElement.dataset.value), "show", "the focus stays in the art choices"));
   await holds(async () => { const l = await look(); assert.deepEqual([l.strip.image, l.loading.image, l.loading.moves], [before.strip.image, before.loading.image, "chimney-smoke"]); });
   assert.equal(await page.evaluate(async () => (await import("./src/own-art.js")).ownPicture("ann-example", "loading")), null, "the picture is gone from this browser");
+  await pick(".art-strip-pick [data-value=own]", STRIP);
+  await holds(async () => assert.ok(own((await look()).strip)));
+  await page.click(".art-strip-pick [data-value=show]");
+  await page.evaluate(() => { document.querySelector(".art-strip-pick [data-value=own]").click(); document.querySelector(".art-strip-pick [data-value=hide]").click(); });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual([await pressed("strip"), await page.$eval(".art-own", (e) => e.hidden), (await look()).strip.shown], ["hide", true, false], "the last of two quick choices counts");
+  await page.click(".art-strip-pick [data-value=own]");
+  await page.goto("about:blank");
+  const early = await page.evaluateOnNewDocument(() => { new MutationObserver((_, o) => { if (document.body) { window.__early = document.documentElement.className; o.disconnect(); } }).observe(document, { childList: true, subtree: true }); });
+  await page.goto(BASE + "#/settings?tab=github", { waitUntil: "networkidle0" });
+  assert.match(await page.evaluate(() => window.__early), /art-strip-own/, "chosen before the page is drawn, so the night sky doesn't flash");
+  await page.removeScriptToEvaluateOnNewDocument(early.identifier);
+  await press("Disconnect");
+  await page.waitForSelector("dialog[open]");
+  assert.match(await page.$eval("dialog[open]", (d) => d.innerText), /and your own pictures/);
+  await press("Disconnect", "dialog[open]");
+  await holds(async () => assert.ok(!own((await look()).strip)));
+  assert.equal(await page.evaluate(async () => (await import("./src/own-art.js")).ownPicture("ann-example", "strip")), null, "Disconnect removes them");
   assert.deepEqual(errors, []);
-  console.log("PASS switching keeps the picture, a lost one falls back, and Back to the app's art removes them");
+  console.log("PASS switching keeps the picture, a lost one falls back, and Back to the app's art and Disconnect remove them");
 } finally { await browser.close(); }

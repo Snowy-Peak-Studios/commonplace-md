@@ -148,26 +148,26 @@ function applyArt(art = artFor(artLogin())) {
 
 /** The pictures someone can choose their own for (src/own-art.js). */
 const OWN_ART = ["strip", "loading"];
-const ownShown = new Map(); // name -> { login, url }: what is on the page now
-let ownTurn = 0;
+/** What is on the page now, or being read for it: `login` whose picture (null: none), `url` its address, `turn` the last change. */
+const ownShown = Object.fromEntries(OWN_ART.map((name) => [name, { login: null, url: "", turn: 0 }]));
 /** Puts the person's own picture on the page, or takes it off. When none is kept here (any more), the app's own shows. */
 async function applyOwnArt(name, on, again = false) {
-  const root = document.documentElement, login = artLogin(), had = ownShown.get(name);
+  const root = document.documentElement, login = artLogin(), now = ownShown[name];
+  if (on && now.login === login && !again) return;
   root.classList.toggle(`art-${name}-own`, on);
-  if (on && had && had.login === login && !again) return;
-  const turn = { login, n: ++ownTurn };
-  ownShown.set(name, turn);
+  const turn = ++now.turn;
   const props = [`--own-${name}`, `--own-${name}-as`, `--own-${name}-w`, `--own-${name}-h`];
-  const drop = () => { for (const p of props) root.style.removeProperty(p); if (had?.url) URL.revokeObjectURL(had.url); };
-  if (!on) { ownShown.delete(name); return drop(); }
-  if (had?.login !== login) drop(); // never someone else's, not even for a moment
+  const clear = () => { for (const p of props) root.style.removeProperty(p); if (now.url) URL.revokeObjectURL(now.url); now.url = ""; };
+  if (!on) { now.login = null; return clear(); }
+  if (now.login !== login) clear(); // never someone else's, not even for a moment
+  now.login = login;
   const picture = await ownPicture(login, name);
-  if (ownShown.get(name) !== turn) return; // chosen again meanwhile
-  if (had?.login === login) drop();
-  if (!picture) { ownShown.delete(name); root.classList.remove(`art-${name}-own`); return; }
-  turn.url = URL.createObjectURL(picture.blob);
+  if (now.turn !== turn) return; // changed again meanwhile
+  clear();
+  if (!picture) { now.login = null; root.classList.remove(`art-${name}-own`); return; }
+  now.url = URL.createObjectURL(picture.blob);
   const as = shownAs(name, picture.w, picture.h);
-  [`url("${turn.url}")`, as.sharp ? "pixelated" : "auto", as.w && `${as.w}px`, `${as.h}px`].forEach((v, i) => { if (v) root.style.setProperty(props[i], v); });
+  [`url("${now.url}")`, as.sharp ? "pixelated" : "auto", as.w && `${as.w}px`, `${as.h}px`].forEach((v, i) => { if (v) root.style.setProperty(props[i], v); });
 }
 
 /** Puts the signed-in person's colour scheme on the page (src/app-colours.js); diagrams are drawn again in its light or dark. */
@@ -3990,7 +3990,7 @@ function noteWidthSettings() {
  */
 function artSettings() {
   const ROWS = [
-    ["strip", "Night strip under the file list", [["show", "Show"], ["own", "Your own"], ["hide", "Hide"]]],
+    ["strip", "Night strip under the file list", [["show", "Night sky"], ["own", "Your own"], ["hide", "Hide"]]],
     ["loading", "While a note loads", [["cabin", "The cabin"], ["own", "Your own"], ["plain", "Plain"]]],
     ["scenes", "On empty screens and in Settings", [["show", "Show"], ["hide", "Hide"]]],
   ];
@@ -4007,62 +4007,76 @@ function artSettings() {
     const buttons = choices.map(([value, text]) => h("button", { type: "button", "data-value": value }, text));
     const row = h("div", { class: "art-row" }, h("b", { id }, label),
       h("div", { class: `seg art-pick art-${key}-pick`, role: "group", "aria-labelledby": id }, ...buttons));
-    return { key, label, buttons, row, own: OWN_ART.includes(key) ? ownRow(key, label) : null };
+    return { key, label, buttons, row, own: OWN_ART.includes(key) ? ownRow(key, label, id) : null };
   });
 
   /** The picture chosen, under its row, and the button to pick another. */
-  function ownRow(key, label) {
+  function ownRow(key, label, labelId) {
     const input = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/avif", hidden: true, "aria-label": `Your own picture: ${label}` });
     const img = h("img", { alt: "Your picture", class: key === "strip" ? "fills" : null });
-    const change = h("button", { class: "btn small", type: "button", onclick: () => input.click() }, icon("image"), "Change picture");
+    const change = h("button", { class: "btn small", type: "button", "aria-describedby": labelId, onclick: () => input.click() }, icon("image"), "Change picture");
     const box = h("div", { class: "art-own", hidden: true }, img, change,
-      h("small", { class: "hint" }, key === "strip" ? "It fills the strip, so a wide picture fits best." : "Shown whole, up to 240 × 160 pixels."));
-    let url = null;
-    const look = async (on) => {
-      const picture = on ? await ownPicture(login, key) : null;
-      if (url) URL.revokeObjectURL(url);
-      url = picture ? URL.createObjectURL(picture.blob) : null;
-      if (url) img.src = url; else img.removeAttribute("src");
-      img.hidden = !url;
+      h("small", { class: "hint" }, key === "strip" ? "It fills the strip, so a wide picture fits best." : "Shown whole, up to 240 × 160 pixels. A moving GIF stands still."));
+    const mine = { row: h("div", {}, box, input), kept: false, pick: () => input.click() };
+    let turn = 0, busy = false;
+    mine.look = async (on) => {
+      const n = ++turn, picture = await ownPicture(login, key);
+      if (n !== turn) return; // chosen again meanwhile
+      mine.kept = !!picture;
+      if (picture && on) {
+        const url = URL.createObjectURL(picture.blob);
+        img.onload = img.onerror = () => URL.revokeObjectURL(url);
+        img.src = url;
+        img.style.imageRendering = shownAs(key, picture.w, picture.h).sharp ? "pixelated" : "";
+      } else img.removeAttribute("src");
+      img.hidden = !picture;
       box.hidden = !on;
-      change.lastChild.textContent = url ? "Change picture" : "Pick a picture";
+      change.lastChild.textContent = picture ? "Change picture" : "Pick a picture";
     };
     input.addEventListener("change", async () => {
       const file = input.files[0];
       input.value = "";
-      if (!file) return;
-      change.disabled = true;
+      if (!file || busy) return;
+      busy = true;
       try {
         await keepPicture(login, key, await readPicture(file, key));
         store.set("artPictures", Date.now()); // other tabs show it too
-        if (artLogin() !== login) return;
-        if (keep({ [key]: "own" })) await applyOwnArt(key, true, true);
-      } catch (e) { toast(e.message, "error", 8000); } finally { change.disabled = false; }
+        if (artLogin() !== login) return void toast(`Your picture is kept for ${login || "this device"}.`, "ok");
+        if (!keep({ [key]: "own" })) return;
+        await applyOwnArt(key, true, true);
+        toast("Your picture is kept in this browser.", "ok");
+      } catch (e) { toast(e.message, "error", 8000); } finally { busy = false; }
     });
-    return { row: h("div", {}, box, input), look, pick: () => input.click() };
+    return mine;
   }
 
+  const anyKept = () => groups.some((g) => g.own?.kept);
   const reset = h("button", { class: "btn small art-reset", type: "button", onclick: async () => {
-    reset.disabled = true;
+    const had = anyKept();
+    if (had && !(await modal({ title: "Go back to the app's art?",
+      text: "Your pictures are removed from this browser, and all the app's own art shows again. The files you picked them from stay.",
+      buttons: [{ label: "Cancel", value: false }, { label: "Remove my pictures", kind: "danger", value: true }] }))) return;
     try {
       for (const name of OWN_ART) await forgetPicture(login, name);
-      if (keep(readArt(null))) toast("The app's own art is back. Your pictures were removed from this browser; your files stay.", "ok");
+      if (!keep(readArt(null))) return;
       store.set("artPictures", Date.now());
-    } catch (e) { toast(e.message, "error"); } finally { reset.disabled = false; }
+      toast(had ? "The app's art is back, and your pictures are removed from this browser." : "The app's art is back.", "ok", 6000);
+      groups[0].buttons[0].focus(); // the button pressed goes away
+    } catch (e) { toast(e.message, "error", 8000); }
   } }, "Back to the app's art");
   const show = async (art) => {
-    for (const { key, buttons, own } of groups) {
+    for (const { key, buttons } of groups) {
       for (const b of buttons) { const on = b.dataset.value === art[key]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
-      own?.look(art[key] === "own");
     }
-    const usual = readArt(null), changed = Object.keys(usual).some((k) => art[k] !== usual[k]);
-    reset.hidden = !changed && !(await Promise.all(OWN_ART.map((name) => ownPicture(login, name)))).some(Boolean);
+    await Promise.all(groups.map(({ key, own }) => own?.look(art[key] === "own")));
+    const usual = readArt(null), now = artFor(login);
+    reset.hidden = !anyKept() && Object.keys(usual).every((k) => now[k] === usual[k]);
   };
   for (const { key, buttons, own } of groups) {
-    for (const b of buttons) b.addEventListener("click", async () => {
+    for (const b of buttons) b.addEventListener("click", () => {
       // With no picture yet, Your own asks for one first, and is chosen once there is one.
-      if (b.dataset.value === "own" && !(await ownPicture(login, key))) return own.pick();
-      keep({ [key]: b.dataset.value });
+      if (b.dataset.value === "own" && !own.kept) own.pick();
+      else keep({ [key]: b.dataset.value });
     });
   }
   show(artFor(login));
@@ -8290,11 +8304,12 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       h("button", { class: "btn danger", onclick: async (e) => {
         const button = e.currentTarget;
         button.disabled = true; // while it looks at what is kept
-        const kept = [...await keptHere(app.repos), ...await leftHere()];
+        const kept = [...await keptHere(app.repos), ...await leftHere()], login = artLogin(), pictures = [];
+        if (login) for (const name of OWN_ART) if (await ownPicture(login, name)) pictures.push(name);
         button.disabled = false;
         const answer = await modal({
           title: "Disconnect this device?",
-          text: "Its tokens are removed from this browser. Unsaved drafts stay." + (kept.length
+          text: `Its tokens ${pictures.length ? "and your own pictures (Settings › Look › Art) " : ""}are removed from this browser. Unsaved drafts stay.` + (kept.length
             ? ` The notes of ${inWords(kept.map((r) => r.label))} are kept in this browser too. On a computer others use, delete them. What is on GitHub stays there.` : ""),
           buttons: [{ label: "Cancel", value: false },
             { label: kept.length ? "Disconnect, keep notes" : "Disconnect", kind: kept.length ? "" : "danger", value: "keep" },
@@ -8302,6 +8317,9 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         });
         if (!answer || (answer === "delete" && !(await deleteCopies(kept)))) return;
         if (answer === "delete") forgetValues(app.repos.filter((r) => !isLocal(r)));
+        for (const name of pictures) {
+          try { await forgetPicture(login, name); } catch (e) { return toast(`Not disconnected. ${e.message}`, "error", 8000); }
+        }
         app.token = "";
         store.remove("token");
         store.remove("tokens");

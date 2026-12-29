@@ -9,7 +9,7 @@ import { artKey } from "./store.js";
 const KEPT = { strip: [2400, 1120], loading: [720, 480] };
 /** The room a loading picture gets on the page, and the height of the strip. */
 const LOADING_ROOM = [240, 160], STRIP_HEIGHT = 64;
-/** The largest file read, so a wrong pick can't fill the memory. */
+/** The largest file read. */
 export const OWN_ART_LIMIT = 25 * 1024 * 1024;
 
 const keyOf = (login, name) => `own-${artKey(login)}:${name}`;
@@ -51,5 +51,19 @@ export async function readPicture(file, name) {
 /** One person's picture on this device, or null. */
 export const ownPicture = (login, name) => idb("meta", "readonly", (st) => st.get(keyOf(login, name)))
   .then((p) => (p?.blob instanceof Blob && p.w > 0 && p.h > 0 ? p : null), () => null);
-export const keepPicture = (login, name, picture) => idb("meta", "readwrite", (st) => st.put(picture, keyOf(login, name)));
-export const forgetPicture = (login, name) => idb("meta", "readwrite", (st) => st.delete(keyOf(login, name)));
+
+/** One change, done only once the browser has really stored it: a full disk can refuse after the request itself went well. */
+async function change(use) {
+  let stored;
+  try {
+    await idb("meta", "readwrite", (st) => {
+      const tx = st.transaction;
+      stored = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+      stored.catch(() => {}); // awaited below, unless the request fails first
+      return use(st);
+    });
+    await stored;
+  } catch { throw new Error("This browser couldn't change your picture: its storage is blocked or full."); }
+}
+export const keepPicture = (login, name, picture) => change((st) => st.put(picture, keyOf(login, name)));
+export const forgetPicture = (login, name) => change((st) => st.delete(keyOf(login, name)));
