@@ -57,7 +57,7 @@ fields: parent, state, rice, priority, area
 ```
 
 > [!tip] Make it look the way you like
-> **Settings › Look › Colour scheme** colours the whole app: a few dark and a few light schemes, or the app's own colours, which go with your device's light and dark.
+> **Settings › Look › Colour scheme** colours the whole app: a few dark and a few light schemes, or the app's own colours, which go with your device's light and dark. **Art**, on the same page, shows a picture of your own under the file list and while a note loads.
 
 ## Done so far
 
