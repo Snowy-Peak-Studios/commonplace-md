@@ -232,12 +232,27 @@ try {
   console.log("PASS once agreed the copy is dropped, and with nothing waiting nothing is asked");
 
   // Opened again, the browser wants an OK for the folder first. "Allow the folder" keeps all that's typed in the open note.
-  docs["Talk.md"] = "# Talk\n\n```new-tasks\nowner: Ann Example\n- An old idea\n```\n\n```comments\n```\n";
+  docs["Talk.md"] = "# Talk\n\nSee [[Extra]].\n\n```new-tasks\nowner: Ann Example\n- An old idea\n```\n\n```comments\n```\n";
   online = true;
   await later.evaluateOnNewDocument(() => {
-    let allowed = false; window.__allowed = () => allowed;
+    if (!window.FileSystemHandle) return; // the blank page between two opens
+    let allowed = false; window.__allowed = () => allowed; window.__refuse = false;
     FileSystemHandle.prototype.queryPermission = async () => (allowed ? "granted" : "prompt");
-    FileSystemHandle.prototype.requestPermission = async () => { allowed = true; return "granted"; };
+    FileSystemHandle.prototype.requestPermission = async () => { allowed = !window.__refuse; return allowed ? "granted" : "denied"; };
+  });
+  const allowFolder = () => later.evaluate(() => [...document.querySelectorAll("#local-note button")].find((b) => b.textContent.trim() === "Allow the folder").click());
+  const barShows = () => later.waitForFunction(() => /Allow the folder/.test(document.querySelector("#local-note").textContent) && !document.querySelector("#local-note").hidden);
+  /** After Allow the folder: no bar, the vault's files (`Extra.md` is only in the folder) and the header's buttons. */
+  const allowedView = async (when) => {
+    await later.waitForFunction(() => document.querySelector("#local-note").hidden, { timeout: 10000 }).catch(() => assert.fail(`the bar goes away ${when}`));
+    await later.waitForSelector('#tree a.file[data-path="Extra.md"]', { timeout: 10000 }).catch(() => assert.fail(`the folder's files show ${when}`));
+    assert(await later.$('#tree a.file[data-path="Home.md"]'), `GitHub's files show ${when}`);
+    assert.equal(await later.$eval("#reload-btn", (b) => b.hidden), false, `Reload stays ${when}`);
+  };
+  await later.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("Other", { create: true });
+    const out = await (await dir.getFileHandle("Extra.md", { create: true })).createWritable();
+    await out.write("# Extra\n"); await out.close();
   });
   await later.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
   await later.goto(BASE + "#/copy/Talk.md");
@@ -257,11 +272,64 @@ try {
     idea: document.querySelector(".newtasks-add textarea")?.value, comment: document.querySelector(".comment-add .cm-content")?.innerText.trim(), asked: !!document.querySelector("dialog[open]") }));
   const all = { unsaved: true, idea: "An idea in the box", comment: "A comment not posted", asked: false };
   assert.deepEqual(await typed(), all);
-  await later.evaluate(() => [...document.querySelectorAll("#local-note button")].find((b) => b.textContent.trim() === "Allow the folder").click());
-  await new Promise((r) => setTimeout(r, 2500)); // time to draw the note again, if it would
+  const extraLink = () => later.$eval(".preview", (e) => [...e.querySelectorAll("a")].some((a) => a.textContent === "Extra" && /Extra\.md/.test(a.getAttribute("href") ?? "")));
+  assert.equal(await extraLink(), false, "the folder's own note isn't known yet");
+  await later.evaluate(() => { window.__refuse = true; });
+  await allowFolder();
+  await later.waitForFunction(() => /didn't allow the folder/.test(document.querySelector("#toast").textContent));
+  await barShows();
+  assert.deepEqual(await typed(), all, "after the browser refused");
+  await later.evaluate(() => { window.__refuse = false; });
+  await allowFolder();
+  await allowedView("with a note open");
+  await later.waitForFunction(() => document.querySelector(".preview a[href*='Extra.md']")).catch(() => assert.fail("the note's link to the folder's note works"));
+  await new Promise((r) => setTimeout(r, 1500)); // time for the copy's download to draw things again
   await later.screenshot({ path: `${OUT}/device-copy-allowed.png` });
   assert(await later.evaluate(() => window.__allowed()), "the browser was asked for the folder");
   assert.deepEqual(await typed(), all, "after Allow the folder");
   console.log("PASS Allow the folder keeps unsaved changes, an idea in the box and a comment that isn't posted");
+
+  // With nothing typed, a file that differs in the folder is shown, as when the note is opened; one being typed in stays.
+  const changeInFolder = (text) => later.evaluate(async (text) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("Other");
+    const out = await (await dir.getFileHandle("Cheese.md", { create: true })).createWritable();
+    await out.write(text); await out.close();
+  }, text);
+  later.on("dialog", (d) => d.accept()); // the browser's own question about unsaved changes
+  const openAgain = async (hash, ready) => {
+    await later.goto("about:blank");
+    await later.goto(BASE + hash);
+    await later.waitForFunction(ready, { timeout: 20000 });
+    await barShows();
+  };
+  const cheese = () => /Version 3/.test(document.querySelector(".preview")?.innerText ?? "");
+  await changeInFolder("# Cheese\n\nFrom the folder\n");
+  await openAgain("#/copy/Cheese.md", cheese);
+  await allowFolder();
+  await allowedView("with an unchanged note open");
+  await later.waitForFunction(() => /From the folder/.test(document.querySelector(".preview")?.innerText ?? "") && /Not on GitHub/.test(document.querySelector("#title").textContent));
+  await openAgain("#/copy/Cheese.md", cheese);
+  await later.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Edit").click());
+  await later.waitForSelector(".editor-pane .cm-content");
+  await later.click(".editor-pane .cm-content");
+  await later.keyboard.press("End");
+  await later.evaluate(() => { document.querySelector(".editor-pane .cm-content").__same = true; }); // the button below takes no focus: click() only
+  await allowFolder();
+  await allowedView("while someone writes");
+  await later.keyboard.type("Still here");
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.deepEqual(await later.$eval(".editor-pane .cm-content", (e) => [!!e.__same, /Still here/.test(e.innerText), /Version 3/.test(e.innerText)]), [true, true, true], "the note being written stays");
+  await later.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Read").click());
+  console.log("PASS after Allow the folder the bar goes, and a file that differs in the folder never replaces a note being written");
+
+  // With no note open.
+  await openAgain("#/find?vault=copy", () => /Not rated/.test(document.querySelector("#main").textContent));
+  await allowFolder();
+  await allowedView("on the Find page");
+  await openAgain("#/copy/Extra.md", () => /No such file/.test(document.querySelector("#main").textContent));
+  await allowFolder();
+  await allowedView("on a page only the folder has");
+  await later.waitForFunction(() => document.querySelector(".preview h1")?.textContent.trim() === "Extra");
+  console.log("PASS Allow the folder works with no note open too");
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
 } finally { await browser.close(); }

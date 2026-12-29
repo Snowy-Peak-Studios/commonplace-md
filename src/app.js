@@ -7703,6 +7703,31 @@ async function showHelp(name, heading) {
 // Local vaults: notes only on this device (src/local.js)
 // ================================================================
 
+/** Whether a note must stay as it is: something in it isn't saved, is being saved, or is being typed or chosen now. */
+const inUse = (f) => f.dirty || hasBoxText(f) || !!f.imageUpload || app.saving || savingField > 0 || !!taskTurn(f.repo, f.path)
+  || !!$("dialog[open]") || !!document.activeElement?.closest("#main :is(input, textarea, select, [contenteditable])");
+
+/**
+ * Reads the vault's files again now that its folder is allowed, around the open note: that one keeps what's typed in it.
+ * Only a note nobody is using is opened again, when its file is another version now.
+ */
+async function readCopy(r) {
+  renderHeader(); // the folder isn't asked for any more
+  let tree;
+  try { tree = await loadTree(r, true); } catch (e) { return toast(`The folder is allowed, but the files couldn't be read again: ${e.message}`, "error"); }
+  if (app.repo !== r) return;
+  renderTree();
+  renderShortcuts();
+  const f = app.file;
+  // With no connection the folder can be behind what's open: that stays.
+  if (f?.repo === r && !tree.offline && tree.files.get(f.path) !== f.sha && !inUse(f)) {
+    closeFile();
+    return route();
+  }
+  renderHeader();
+  redrawNote();
+}
+
 /**
  * The line under the toolbar: a local vault is only here (and, kept in the browser, how to keep a copy); a GitHub
  * vault opened from its copy says so, and a copy in a folder that waits for the browser's OK asks for it.
@@ -7760,7 +7785,8 @@ function renderLocalNote() {
     h("button", { class: "btn small", onclick: async () => {
       const nav = app.nav;
       if (!(await mirror.allow(r))) return toast("The browser didn't allow the folder.", "error");
-      if (nav !== app.nav) return forgetTrees([r.id]);
+      if (app.repo !== r) return forgetTrees([r.id]);
+      if (app.file || nav !== app.nav) return readCopy(r);
       app.trees.delete(r.id);
       el.dataset.key = "";
       app.repo = null;
