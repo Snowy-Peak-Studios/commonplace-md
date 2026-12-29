@@ -19,6 +19,12 @@
 .card h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-family: var(--pixel-font); font-size: 16px; font-weight: 500; font-synthesis: none; }
 .card h2 .icon { color: var(--muted); }
 .card > p { margin: 0 0 14px; color: var(--text-2); font-size: 14px; }
+/* Vault folders: a folder's name and buttons in a row, then each vault with its folder beside it. */
+.vault-folders .checks { margin: 0; }
+.folder-said { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vault-places { display: grid; gap: 8px; margin-top: 16px; }
+.vault-place { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(220px, 50%)); align-items: center; gap: 12px; font-size: 14px; }
+.vault-place > span { overflow-wrap: anywhere; }
 .inline-form { display: flex; flex-wrap: wrap; gap: 8px; }
 .inline-form .input { flex: 1 1 260px; }
 .checks { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }

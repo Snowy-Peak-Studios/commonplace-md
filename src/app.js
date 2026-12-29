@@ -41,6 +41,7 @@ import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
 import { loadTaskHistory, historyValue, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
 import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength, NOTE_WIDTH, readNoteWidth } from "./fonts.js";
+import { readVaultFolders, cleanFolderName, folderNameProblem, addFolder, renameFolder, removeFolder, moveVault, groupVaults, FOLDER_NAME_LENGTH } from "./vault-folders.js";
 import { ownPicture, readPicture, keepPicture, forgetPicture, shownAs } from "./own-art.js";
 import { APP_COLOURS, appColoursFor, keepAppColours, applyAppColours, pageIsDark } from "./app-colours.js";
 import { CODE_COLOURS, codeColoursId, applyCodeColours as putCodeColours } from "./code-colours.js";
@@ -998,8 +999,14 @@ function markActive(path = app.file?.path) {
   document.querySelector("#tree a.file.active")?.scrollIntoView({ block: "nearest" });
 }
 
+/** The folders the vaults are in, in the list at the top of the files (src/vault-folders.js). */
+const vaultFolders = () => readVaultFolders(store.get("vaultFolders"));
+
+/** The list of vaults: those without a folder, then each folder with its own. An empty folder shows in Settings only. */
 function renderRepoPicker() {
-  fill($("#repo-select"), ...app.repos.map((r) => h("option", { value: r.id, selected: r.id === app.repo?.id }, isLocal(r) ? `${r.label} · on this device` : r.label)));
+  const option = (r) => h("option", { value: r.id, selected: r.id === app.repo?.id }, isLocal(r) ? `${r.label} · on this device` : r.label);
+  const { loose, folders } = groupVaults(app.repos, vaultFolders());
+  fill($("#repo-select"), ...loose.map(option), ...folders.filter((f) => f.repos.length).map((f) => h("optgroup", { label: f.name }, ...f.repos.map(option))));
   if (app.repo && !app.repos.some((r) => r.id === app.repo.id)) $("#repo-select").selectedIndex = -1; // removed in another tab
 }
 
@@ -4212,6 +4219,8 @@ window.addEventListener("storage", (event) => {
       toast(`${open.label} was removed in another tab. ${app.file.dirty || hasCaptureDraft(app.file) ? "Copy the text you haven't saved before you leave this note." : app.repos.length ? "Pick another vault to go on." : ""}`, "error", 12000);
     }
   }
+  if (event.key === "commonplace:vaultFolders") renderRepoPicker();
+  if (event.key === "commonplace:repos" || event.key === "commonplace:vaultFolders") $("#main .vault-folders")?.dispatchEvent(new Event("redraw"));
   if (event.key === "commonplace:copyDeleted" && event.newValue) { mirror.stop(JSON.parse(event.newValue), true); app.openFolders.clear(); }
   if (event.key === "commonplace:copyKept" && event.newValue) keepAgain(JSON.parse(event.newValue));
   if (event.key === "commonplace:fonts") applyFonts();
@@ -8635,7 +8644,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
   const about = h("section", { class: "card" },
     h("h2", {}, "Support Commonplace.md"),
     h("a", { class: "btn", href: "https://ko-fi.com/jansnieg", target: "_blank", rel: "noopener noreferrer" }, "Support on Ko-fi"));
-  const panels = { vaults: [repos], look: [look], github: DOWNLOAD ? [downloadCard] : [github, ownersCard], device: [device], about: [about] };
+  const panels = { vaults: [repos, app.repos.length ? vaultFolderSettings() : null].filter(Boolean), look: [look], github: DOWNLOAD ? [downloadCard] : [github, ownersCard], device: [device], about: [about] };
   showMain(h("div", { class: "page settings-page" },
     h("div", { class: "page-head settings-head" },
       h("button", { class: "icon-btn", title: "Back to the notes", "aria-label": "Back to the notes", onclick: goBack }, icon("back")),
@@ -8648,6 +8657,81 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
 
 /** Scrolls the tab row sideways, on a phone, so that this tab is in view. */
 const showTab = (tab) => tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+/**
+ * Settings › Vaults › Vault folders: folders for the list of vaults, and which vault is in which. Every change is kept
+ * at once, apart from the form above it, and changes only the list on this device.
+ */
+function vaultFolderSettings() {
+  const folderRows = h("ul", { class: "checks" }), vaultRows = h("div", { class: "vault-places" });
+  const keep = (state, said, places = true) => {
+    if (!store.set("vaultFolders", state)) { toast("Can't keep this in this browser.", "error"); draw(); return false; }
+    renderRepoPicker();
+    draw(places);
+    if (said) toast(said, "ok");
+    return true;
+  };
+  /** Asks for a folder's name. `use(name)` keeps it, from the press itself; it resolves once the dialog is gone. */
+  const askName = (title, label, use, old = "") => {
+    const problem = problemLine();
+    const input = h("input", { class: "input", value: old, maxlength: String(FOLDER_NAME_LENGTH), autocomplete: "off", placeholder: "For example Work" });
+    let yes;
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); yes.click(); } });
+    return modal({ title, problem, body: [h("label", { class: "field" }, h("span", {}, "Folder name"), input)],
+      buttons: [{ label: "Cancel", value: null }, { label, kind: "primary", onclick: () => {
+        const wrong = folderNameProblem(vaultFolders(), input.value, old);
+        if (!wrong) return void use(cleanFolderName(input.value));
+        sayProblem(problem, wrong);
+        input.focus();
+        return false;
+      } }],
+      onOpen: ({ buttons }) => { yes = buttons[1]; input.focus(); input.select(); } });
+  };
+  const focusOn = (find) => section.querySelector(find)?.focus();
+  /** After a dialog whose button was drawn again meanwhile: the focus goes to its new one, unless someone moved on. */
+  const focusBack = (find) => { if (!document.activeElement || document.activeElement === document.body) focusOn(find); };
+  const add = h("button", { class: "btn", type: "button", onclick: () => askName("New folder", "Add",
+    (name) => keep(addFolder(vaultFolders(), name), `${name} is added. Put vaults in it below.`)) }, icon("plus"), "Add a folder");
+  /** `places` false: only the folders. The choice someone is in stays as it is, so the next key goes on from there. */
+  function draw(places = true) {
+    const active = document.activeElement?.closest?.(".vault-folders") && document.activeElement.dataset.at;
+    const state = vaultFolders(), { folders } = groupVaults(app.repos, state);
+    fill(folderRows, ...folders.map(({ name, repos }) => h("li", {}, icon("folder"),
+      h("span", { class: "folder-said" }, h("b", {}, name), ` · ${repos.length === 1 ? "1 vault" : `${repos.length || "no"} vaults`}`),
+      h("button", { class: "btn small", type: "button", "data-at": `rename ${name}`, "aria-label": `Rename ${name}`, onclick: async () => {
+        let now = name;
+        await askName(`Rename ${name}`, "Rename", (to) => {
+          if (to === name) return;
+          if (!vaultFolders().folders.includes(name)) { draw(); return toast(`${name} was changed in another tab.`, "error"); }
+          if (keep(renameFolder(vaultFolders(), name, to), `Renamed to ${to}.`)) now = to;
+        }, name);
+        focusBack(`[data-at="${CSS.escape(`rename ${now}`)}"]`);
+      } }, "Rename"),
+      h("button", { class: "btn small", type: "button", "aria-label": `Remove ${name}`, onclick: async () => {
+        if (repos.length && !(await confirmDialog(`Remove the folder ${name}?`,
+          `${inWords(repos.map((r) => r.label))} ${repos.length === 1 ? "stays" : "stay"} in the list, without a folder. No vault or note is removed.`, "Remove the folder"))) return;
+        if (keep(removeFolder(vaultFolders(), name), `The folder ${name} is removed. Its vaults stay.`)) add.focus();
+      } }, icon("trash"), "Remove"))));
+    if (!places) return;
+    folderRows.hidden = vaultRows.hidden = !folders.length; // with no folder there's nothing to choose
+    fill(vaultRows, ...app.repos.map((r) => {
+      const now = Object.hasOwn(state.of, r.id) ? state.of[r.id] : "";
+      return h("label", { class: "vault-place" }, h("span", {}, r.label),
+        h("select", { class: "input", "data-at": `vault ${r.id}`, onchange: (e) => {
+          const { value } = e.target;
+          keep(moveVault(vaultFolders(), r.id, value.slice(1)), value === "/" ? `${r.label} has no folder now.` : `${r.label} is in ${value.slice(1)}.`, false);
+        } }, h("option", { value: "/", selected: !now }, "No folder"), ...state.folders.map((f) => h("option", { value: `/${f}`, selected: f === now }, f))));
+    }));
+    if (active) focusOn(`[data-at="${CSS.escape(active)}"]`);
+  }
+  const section = h("section", { class: "card vault-folders" },
+    h("h2", {}, icon("folder"), "Vault folders"),
+    h("p", {}, "Group your vaults in the list at the top of the files. Changes are kept at once, on this device only; the vaults and their notes stay as they are."),
+    folderRows, h("div", { class: "card-actions" }, add), vaultRows);
+  section.addEventListener("redraw", draw);
+  draw();
+  return section;
+}
 
 /**
  * Settings' tab row and its panels: one panel shows at a time. The tabs follow the usual pattern for tabs: Tab

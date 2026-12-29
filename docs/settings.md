@@ -6,7 +6,7 @@ Settings is in five tabs, one shown at a time:
 
 | Tab | What's in it |
 | --- | --- |
-| **Vaults** | The notes repos and the vaults on this device: add one, look for vaults, each repo's fields, Task fields, sharing |
+| **Vaults** | The notes repos and the vaults on this device: add one, look for vaults, each repo's fields, Task fields, sharing, [folders for the list](#vault-folders) |
 | **Look** | How the app and its notes look on this device: [colour scheme](#colour-scheme), [note width](#note-width), [line length](#line-length), [Edit and Read side by side](#edit-and-read-side-by-side), [fonts](#fonts), [code colours](#code-colours), [art](#art) |
 | **GitHub** | This device's token, and tokens for other owners |
 | **This device** | The inbox overview, saves waiting to upload, the copies of the vaults, unsaved drafts, the app version |
@@ -34,6 +34,16 @@ Each repo in **Settings › Vaults › Notes repos** has these fields. Paths are
 A local vault has only Name shown and the fields from Start page down: it has no owner, repo, branch or folder, and no invite link.
 
 Settings live in this browser's storage, so each device has its own. An invite link copies them to another device, and so does a repo's `.commonplace.json` (see [Sharing](collaboration.md#sharing)).
+
+### Vault folders
+
+With many vaults, group them in the list at the top of the files. In **Settings › Vaults › Vault folders**:
+
+- **Add a folder** and give it a name (up to 40 characters).
+- Pick each vault's folder beside its name, or **No folder**.
+- **Rename** or **Remove** a folder. Removing one never removes a vault: its vaults stay in the list, without a folder.
+
+The list shows the vaults without a folder first, then each folder's name with its vaults under it. A folder with no vaults shows only in Settings. Every change is kept at once, in this browser only: the vaults, their notes and what other people see stay as they are.
 
 ### Colour scheme
 
