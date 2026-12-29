@@ -21,6 +21,12 @@ const box = (sel) => page.$eval(sel, (e) => {
   return { w: r.width, h: r.height, image: s.backgroundImage, size: s.backgroundSize, sharp: s.imageRendering, moves: s.animationName, hidden: e.getAttribute("aria-hidden"), shown: s.display !== "none",
     fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth };
 });
+/** Tries a check again until it holds: the page draws a note again when more of it is in. */
+const holds = async (check) => {
+  for (const end = Date.now() + 10000; ; await new Promise((r) => setTimeout(r, 50))) {
+    try { return await check(); } catch (e) { if (Date.now() > end) throw e; }
+  }
+};
 const go = async (hash, sel) => { await page.evaluate((h) => { location.hash = h; }, hash); await page.waitForSelector(sel, { timeout: 15000 }); };
 const openSide = async (phone) => {
   if (!phone) return;
@@ -44,7 +50,14 @@ try {
     const repo = { id: "garden", label: "Garden", local: "browser", owner: "", repo: "", branch: "", folder: "", home: "Home.md", inbox: "Inbox.md", notes: "Notes", vault: true };
     const far = { id: "far", label: "Far", owner: "example-owner", repo: "example-notes", branch: "main", folder: "", home: "Home.md", notes: "", vault: false };
     await new LocalSource().create(repo, { seed: Object.entries(files).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })) });
-    localStorage.setItem("commonplace:repos", JSON.stringify([repo, far]));
+    const shed = { ...repo, id: "shed", label: "Shed", home: "Later.md", inbox: "", template: "Template.md" };
+    await new LocalSource().create(shed, { seed: Object.entries({
+      ".commonplace.json": JSON.stringify({ tasks: { folder: "Jobs", fields: { status: { prop: "stage", values: ["To Do", "Testing", "Done"] }, type: { on: true } } } }),
+      "Template.md": "---\nstage:\n---\n\n# {{title}}\n",
+      "Later.md": "# Later\n\n```board\ncolumns: Testing, Done\n```\n",
+      "Bugs.md": "# Bugs\n\n```board\ntype: Bug\n```\n",
+    }).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })) });
+    localStorage.setItem("commonplace:repos", JSON.stringify([repo, far, shed]));
     localStorage.setItem("commonplace:token", JSON.stringify("fixture-token"));
     history.replaceState(null, "", "#/garden/Home.md");
   }, FILES);
@@ -64,19 +77,23 @@ try {
       await page.setViewport({ width, height });
       for (const [what, hash, art, words, said, [w, h]] of SCREENS) {
         await go(hash, art);
-        const b = await box(art);
-        assert.deepEqual([b.w, b.h, b.sharp, b.moves, b.hidden, b.fits], [w, h, "pixelated", "scene", "true", true], `${what} ${name}: ${JSON.stringify(b)}`);
-        assert.match(b.image, /icons\/art\/[\w-]+\.png/);
-        assert.equal(flat(await page.$eval(words, (e) => e.innerText)), said);
+        await holds(async () => {
+          const b = await box(art);
+          assert.deepEqual([b.w, b.h, b.sharp, b.moves, b.hidden, b.fits], [w, h, "pixelated", "scene", "true", true], `${what} ${name}: ${JSON.stringify(b)}`);
+          assert.match(b.image, /icons\/art\/[\w-]+\.png/);
+          assert.equal(flat(await page.$eval(words, (e) => e.innerText)), said);
+        });
         await page.screenshot({ path: `${OUT}/${what}-${name}-${scheme}.png` });
       }
       await go("#/garden/Home.md", ".preview h1");
       await openSide(width < 800);
       await page.evaluate(() => { const i = document.querySelector("#filter"); i.value = "zebra"; i.dispatchEvent(new Event("input", { bubbles: true })); });
       await page.waitForSelector("#tree .scene-lantern");
-      const lantern = await box("#tree .scene-lantern");
-      assert.deepEqual([lantern.w, lantern.h, lantern.moves], [132, 138, "scene"]);
-      assert.equal(flat(await page.$eval("#tree", (e) => e.innerText)), "Nothing found. Try another word.", "nothing else is left in the list");
+      await holds(async () => {
+        const lantern = await box("#tree .scene-lantern");
+        assert.deepEqual([lantern.w, lantern.h, lantern.moves], [132, 138, "scene"]);
+        assert.equal(flat(await page.$eval("#tree", (e) => e.innerText)), "Nothing found. Try another word.", "nothing else is left in the list");
+      });
       assert.equal(await page.$eval("#tree .search-progress", (e) => e.getAttribute("role")), "status", "a screen reader hears it");
       await new Promise((r) => setTimeout(r, 350));
       await page.screenshot({ path: `${OUT}/search-${name}-${scheme}.png` });
@@ -90,7 +107,7 @@ try {
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }]);
   await page.setViewport({ width: 1280, height: 900 });
   await go("#/garden/Inbox.md", ".scene-cat");
-  assert.equal((await box(".scene-cat")).moves, "none");
+  await holds(async () => assert.equal((await box(".scene-cat")).moves, "none"));
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
   console.log("PASS a device that asks for less motion gets a still picture");
 
@@ -100,8 +117,10 @@ try {
   await page.reload({ waitUntil: "networkidle0" });
   for (const [what, hash, art, words, said] of SCREENS) {
     await go(hash, words);
-    assert.equal(await page.$eval(art, (e) => getComputedStyle(e).display), "none", what);
-    assert.equal(flat(await page.$eval(words, (e) => e.innerText)), said, what + " keeps its words");
+    await holds(async () => {
+      assert.equal(await page.$eval(art, (e) => getComputedStyle(e).display), "none", what);
+      assert.equal(flat(await page.$eval(words, (e) => e.innerText)), said, what + " keeps its words");
+    });
     await page.screenshot({ path: `${OUT}/hidden-${what}.png` });
   }
   await go("#/settings?tab=look", ".art-scenes-pick");
@@ -131,5 +150,29 @@ try {
   assert.equal(await page.$$eval(".board-column", (e) => e.length), 3);
   await go("#/garden/Lanes.md", ".board-lane .board-card");
   console.log("PASS Add task makes the first task in the tasks folder, and the board shows its columns again");
+
+  // A vault with its own task fields and a template whose status is blank: the task starts in a column the board has.
+  await go("#/shed/Later.md", ".scene-mug");
+  await page.click(".task-board .scene-state button");
+  await page.waitForSelector("dialog[open] input");
+  await page.keyboard.type("Paint the door");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => decodeURIComponent(location.hash) === "#/shed/Jobs/Paint the door.md");
+  await go("#/shed/Later.md", ".board-card");
+  await holds(async () => assert.equal(await page.$$eval('.board-column[data-status="Testing"] .board-card', (e) => e.length), 1));
+  await go("#/shed/Bugs.md", ".scene-mug");
+  await holds(async () => assert.equal(flat(await page.$eval(".task-board .scene-state", (e) => e.innerText)), "Nothing on the board. Take a break."));
+  console.log("PASS a new task starts in one of the board's own columns; a board that filters its tasks offers no button");
+
+  // The browser's storage fails: a vault on this device isn't "offline", and nothing says its notes are safe.
+  const broken = await browser.newPage();
+  await broken.setBypassServiceWorker(true);
+  await broken.evaluateOnNewDocument(() => { IDBFactory.prototype.open = () => { throw new DOMException("No room", "QuotaExceededError"); }; });
+  await broken.goto(BASE + "#/garden/Home.md", { waitUntil: "networkidle0" });
+  await broken.waitForFunction(() => /storage is blocked or full/.test(document.querySelector("#main").innerText));
+  assert.doesNotMatch(await broken.$eval("#main", (e) => e.innerText), /offline|safe here/);
+  assert.equal(await broken.$(".scene-cabin-snow"), null);
+  await broken.close();
+  console.log("PASS a vault on this device whose storage fails says so, not that it's offline");
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

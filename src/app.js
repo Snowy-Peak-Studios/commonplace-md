@@ -1340,7 +1340,7 @@ function showProblem(title, message, error, action = null) {
   renderHeader();
   markActive(); // the last page isn't open any more
   // No connection, and this device has no copy to show instead.
-  if (error?.status === 0) {
+  if (error?.offline) {
     return showMain(h("div", { class: "empty scene-page" }, sceneState("cabin-snow", "You're offline.", "Your notes are safe here; they'll sync when you're back.",
       h("p", { class: "scene-why" }, `${title}: ${message}`),
       h("button", { class: "btn", type: "button", onclick: () => route() }, icon("history"), "Try again"))));
@@ -4329,6 +4329,12 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
     m.date ? h("span", { class: "chip", title: m.date.toLocaleString() }, m.date.toLocaleDateString()) : null,
     !seen && canMark ? h("button", { class: "btn small ghost attention-seen-btn", type: "button", title: "Mark it as seen: it folds under Seen, and the Inbox dot stops counting it", onclick: () => markSeen([m]) }, icon("check"), "Seen") : null,
     h("span", { class: "attention-text" }, m.text));
+  // How many of the notes this block looks through couldn't be read: with those missing, "All done" could be wrong.
+  const unreadFor = (all, tasks) => {
+    const mentions = baseCache("mentions5", repo), props = baseCache("baseProps", repo), setup = taskSetupOf(repo);
+    return [...tree.files].filter(([p, sha]) => (all && /\.md$/i.test(p) && !Object.hasOwn(mentions, sha))
+      || (tasks && (isTaskPath(p) || isSetupTask(setup, p)) && !Object.hasOwn(props, sha))).length;
+  };
   Promise.all([
     askR ? loadReviews(repo, owner, login, reviewStatuses, true) : [],
     askQ && hasTasks ? loadQuestions(repo, owner, login) : [],
@@ -4367,7 +4373,9 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
       ...reviews.map(reviewRow), ...asked.map(questionRow),
       ...assigned.open.map((t) => assignmentRow(t)), ...ms.open.map((m) => mentionRow(m)),
     ].filter(Boolean);
-    if (!rows.length) rows.push(h("li", { class: "attention-done" }, sceneState("cat", "All done.", "Nothing needs you right now.")));
+    const unread = rows.length ? 0 : unreadFor(!!askM, !!(askR || askQ || askA));
+    if (unread) rows.push(h("li", { class: "muted", role: "status" }, `${unread} ${unread === 1 ? "note" : "notes"} couldn't be read just now, so something may be missing. Reload to try again.`));
+    else if (!rows.length) rows.push(h("li", { class: "attention-done" }, sceneState("cat", "All done.", "Nothing needs you right now.")));
     if (answered.length) rows.push(h("li", { class: "attention-answered" }, h("details", {}, h("summary", { class: "muted", title: "Your answers are on these tasks. Each leaves the list once the agent acts on it." }, `Answered, waiting for the agent (${answered.length})`), h("ol", { class: "attention-list" }, answered.map(questionRow)))));
     const seenRows = [...visible.assignments.map((t) => assignmentRow(t, true)), ...visible.mentions.map((m) => mentionRow(m, true))];
     // Resolve all takes them all out of the fold, as other apps resolve a thread; they stay seen, so they never come back as new.
@@ -5439,7 +5447,8 @@ function fillBases(root, repo, fromPath = "") {
   }, () => "embedded base");
 }
 
-function taskBoard(f, columns, setup, options, index, identity) {
+/** A board. `partly`: some notes couldn't be read, so no card doesn't mean there's no task. */
+function taskBoard(f, columns, setup, options, index, identity, partly = false) {
   const writable = canWrite(f.repo), mode = options.swimlanes || "";
   const editableFields = setup.fields.filter(field => field.on && ["priority", "assignee"].includes(field.key));
   const login = loginFor(f.repo), mine = login ? h("input", { type: "checkbox", checked: !!identity }) : null;
@@ -5481,10 +5490,12 @@ function taskBoard(f, columns, setup, options, index, identity) {
     return [mode ? nameOf(status, count, { class: "board-name" }) : h("h3", {}, status, h("span", { class: "board-muted" }, String(count))),
       limit !== undefined ? h("p", { class: over(status) ? "bad board-wip" : "board-muted board-wip", role: over(status) ? "status" : null }, `${total} / ${limit} across all lanes${over(status) ? " · Over limit" : ""}`) : null];
   };
-  const rows = [], nothing = columns.every(({ cards }) => !cards.length);
-  // With no card at all the empty columns say nothing: the mug does, with a way to add a task.
-  if (nothing) rows.push(sceneState("mug", "Nothing on the board.", writable ? "Take a break, or add the first task." : "Take a break.",
-    writable ? h("button", { class: "btn primary", type: "button", onclick: () => newTask(f.repo, setup, columns[0]?.status) }, icon("plus"), "Add task") : null));
+  const rows = [], nothing = !partly && columns.every(({ cards }) => !cards.length);
+  // With no card at all the empty columns say nothing: the mug does, with a way to add a task. A board that filters
+  // its tasks gets no button, as the new task might not be one it shows.
+  const canAdd = writable && columns.length && !options.areas.length && !options.types.length && !options.assignee && !options.sprint && !identity;
+  if (nothing) rows.push(sceneState("mug", "Nothing on the board.", canAdd ? "Take a break, or add the first task." : "Take a break.",
+    canAdd ? h("button", { class: "btn primary", type: "button", onclick: () => newTask(f.repo, setup, columns.map((c) => c.status)) }, icon("plus"), "Add task") : null));
   for (const lane of nothing ? [] : lanes) {
     const scroller = h("div", mode ? { class: "board-row" } : { class: "board-columns", tabindex: "0", "aria-label": "Status columns" });
     for (const { status, cards } of lane.columns) {
@@ -6573,10 +6584,12 @@ async function asNewTask(repo, tree, p, text) {
   return setProps(out, [[sprint.prop, `[[${sprint.next.name}]]`]]) ?? out;
 }
 
-/** Saves a new file, `{ path, title, kind }`, with what it starts with. Fails when there's one already. */
-/** Makes the note `p` (with `p.props` where it starts with none of its own); false when `work`, a dialog's, was cancelled before the save. */
+/**
+ * Saves a new file, `p` = `{ path, title, kind }`, with what it starts with; `p.also` can change that text. Fails when
+ * there's one already; false when `work`, a dialog's, was cancelled before the save.
+ */
 async function createNote(repo, tree, p, work = null) {
-  const start = await startingText(repo, tree, p), text = p.props ? withProps(start, p.props, { keep: true }) : start;
+  const start = await startingText(repo, tree, p), text = p.also ? p.also(start) : start;
   if (work && !work.hold()) return false;
   const res = await gh.writeText(repo, fullPath(repo, p.path), text, null, `Add ${p.path} from ${APP_NAME}`);
   wroteCommit(repo, res);
@@ -6622,11 +6635,16 @@ async function newNote() {
   await done;
 }
 
-/** A new task, from an empty board: a note in the vault's tasks folder, with the first column's `status` when it starts with none. */
-async function newTask(repo, setup, status) {
+/** A new task, from an empty board: a note in the vault's tasks folder, in the first of the board's `statuses` when it would start in none of them. */
+async function newTask(repo, setup, statuses) {
   const tree = await loadTree(repo).catch((e) => { toast(e.message, "error"); });
   if (!tree) return;
   const dir = cleanDir(setup?.folder) || "Tasks";
+  const key = fieldProp(setup, "status");
+  const onBoard = (text) => {
+    const status = String(noteProps(text)[key] ?? "").trim().toLowerCase();
+    return statuses.some((s) => s.toLowerCase() === status) ? text : withProps(text, [[key, statuses[0]]]);
+  };
   const name = h("input", { class: "input", autocomplete: "off", placeholder: "What needs doing?" });
   const hint = h("small", { role: "status" });
   const plan = () => {
@@ -6637,7 +6655,7 @@ async function newTask(repo, setup, status) {
     const path = `${dir}/${title}.md`;
     if (tree.index.has(path)) return { error: `${path} already exists.` };
     const taken = nameTaken(repo, tree, path, title);
-    return taken ? { error: taken } : { path, title, kind: "md", props: status ? [[fieldProp(setup, "status"), status]] : null };
+    return taken ? { error: taken } : { path, title, kind: "md", also: onBoard };
   };
   await createDialog(repo, tree, { title: "Add task", plan, hint, names: [name], idle: `New tasks go in ${dir}/.`,
     body: [h("label", { class: "field" }, h("span", {}, "Title"), name, hint)] }).done;

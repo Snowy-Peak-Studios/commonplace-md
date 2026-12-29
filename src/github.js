@@ -167,7 +167,8 @@ export class GitHub {
       const { ok, status, statusText, headers } = res;
       return { ok, status, statusText, headers, blob: new Blob(parts, { type: headers.get("Content-Type") ?? "" }) };
     } catch {
-      throw new GitHubError(0, stop.signal.aborted ? "GitHub didn't answer in time. Check the connection." : "Can't reach GitHub. Check the connection.");
+      const error = new GitHubError(0, stop.signal.aborted ? "GitHub didn't answer in time. Check the connection." : "Can't reach GitHub. Check the connection.");
+      throw Object.assign(error, { offline: true }); // a vault on this device has errors with status 0 too
     } finally {
       clearTimeout(timer);
     }

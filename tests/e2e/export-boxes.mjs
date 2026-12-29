@@ -137,7 +137,7 @@ check(`a picture that can't be read says so, at once (${broken.ms} ms)`, () => {
 const never = await exported("Inbox.md", { notes: "never" }, "boxes-never");
 check(`a box that never loads doesn't stop the export, and says so (${never.ms} ms)`, () => { assert.equal(never.said, ""); assert.match(never.text, /For review[\s\S]*Not loaded yet\./); assert.doesNotMatch(never.text, /Looking…/); assert.ok(never.ms < 20000); });
 const fails = await exported("Inbox.md", { notes: "fail" }, "boxes-fail");
-check(`a box that can't load shows its message, at once (${fails.ms} ms)`, () => { assert.equal(fails.said, ""); assert.doesNotMatch(fails.text, WAITING); assert.match(fails.text, /For review[\s\S]*(couldn't be read|Nothing waits)/); assert.ok(fails.ms < 8000); });
+check(`a box that can't load shows its message, at once (${fails.ms} ms)`, () => { assert.equal(fails.said, ""); assert.doesNotMatch(fails.text, WAITING); assert.match(fails.text, /For review[\s\S]*couldn't be read/); assert.ok(fails.ms < 8000); });
 
 const gone = await exported("Tasks/Parent.md", { notes: "never" }, "task-never");
 check(`a task's box that never comes is named (${gone.ms} ms)`, () => { assert.match(gone.text, /Subtasks: not loaded yet\./); assert.match(gone.text, /Relations: not loaded yet\./); });

@@ -321,7 +321,9 @@ sprint: current
 
 All supplied filters apply together. Put this block directly in a note, outside embeds. Column and filter lists are comma-separated text, not YAML bracket lists. Leave out filters you do not need.
 
-Swimlanes use the configured property names. Assignee lanes keep the saved assignee value, including any agent suffix. Area cards with multiple values appear in each matching lane. Type lanes include configured non-epic types; epics themselves are not board cards. Epic lanes follow parent links to an ancestor epic, and include empty epics as drop targets. A card with no matching epic appears in No epic.
+With no cards at all, the board shows *Nothing on the board.* instead of its columns. If you can write and the board has no filters, **Add task** there makes a task in the tasks folder, in the board's first column unless a new task already starts in another of its columns.
+
+Swimlanes use the configured property names. Assignee lanes keep the saved assignee value, including any agent suffix. Area cards with multiple values appear in each matching lane. Type lanes include configured non-epic types; epics themselves are not board cards. Epic lanes follow parent links to an ancestor epic, and include empty epics as drop targets once the board has a card. A card with no matching epic appears in No epic.
 
 With lanes, the column names, their counts and their limits stand once above all the lanes, and stay at the top while the page scrolls. All the lanes scroll sideways together, and a lane with no cards is only a thin strip you can drop a card on. Printed or as a PDF, each lane lists only its columns that have cards.
 
