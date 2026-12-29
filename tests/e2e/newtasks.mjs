@@ -87,5 +87,23 @@ try{
  await fill(field,'');await page.evaluate(()=>{location.hash='#/captures/Other.md';});
  await page.waitForFunction(()=>document.querySelector('.note-body h1')?.textContent==='Other');
  console.log('PASS navigation warns about unapplied capture text, Cancel preserves it, reload warns, and clearing permits navigation');
+ // Reload asks before it drops that text, from each of its buttons; Cancel keeps it.
+ await page.setViewport({width:1280,height:900});await page.evaluate(()=>{location.hash='#/captures/Inbox.md';});await page.waitForSelector(field);
+ const ask=async(button)=>{await page.$eval(button,e=>e.click());await page.waitForSelector('dialog[open]',{timeout:3000}).catch(()=>assert.fail(button+' reloads without asking'));return page.$eval('dialog[open]',e=>e.innerText);};
+ const answer=async(label)=>{await page.$eval('dialog[open]',(e,label)=>[...e.querySelectorAll('button')].find(b=>b.textContent===label).click(),label);await page.waitForFunction(()=>!document.querySelector('dialog[open]'));};
+ await fill(field,'An idea to keep');
+ for(const button of ['#reload-btn','#more-reload','#nudge-reload']){
+  const said=await ask(button);assert.match(said,/text in the New tasks box/);assert.doesNotMatch(said,/unsaved changes/);
+  await answer('Cancel');assert.equal(await page.$eval(field,e=>e.value),'An idea to keep',button);
+ }
+ const before=await items();
+ await page.$eval('.newtasks .newtasks-tools button[aria-label="Take this task out"]',e=>e.click());await page.waitForFunction(()=>!document.querySelector('#save-btn').disabled);
+ assert.equal(await page.$eval(field,e=>e.value),'An idea to keep');
+ assert.match(await ask('#reload-btn'),/unsaved changes[\s\S]*text in the New tasks box/);await page.screenshot({path:OUT+'/reload-both.png'});await answer('Reload');
+ await page.waitForFunction((field)=>document.querySelector(field)?.value===''&&!document.querySelector('dialog[open]'),{},field);
+ assert.deepEqual(await items(),before,'one question covers both, and the saved list is back');
+ await page.evaluate(()=>{document.querySelector('.newtasks').dataset.old='1';});await page.$eval('#reload-btn',e=>e.click());
+ await page.waitForFunction(()=>document.querySelector('.newtasks')&&!document.querySelector('.newtasks[data-old]'));assert.equal(await page.$('dialog[open]'),null,'nothing to lose, nothing to ask');
+ console.log('PASS every Reload asks before it drops text in the box, once for that and unsaved changes; Cancel keeps it');
  assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);console.log('PASS draft survives preview rebuild; desktop/phone light/dark wrap without overflow; no page errors or GitHub calls');
 }catch(e){await page.screenshot({path:OUT+'/failure.png'});throw e;}finally{await browser.close();}

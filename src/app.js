@@ -621,10 +621,13 @@ function renderNudge() {
   $("#nudge").hidden = !tree?.newer;
 }
 
-/** Reads the repo again from GitHub, asking first when the open note has unsaved changes. */
+/** Reads the repo again from GitHub, asking first when the open note has unsaved changes or text in its New tasks box. */
 async function reloadFromGitHub() {
   if (app.file?.imageUpload) return toast("Wait for the upload to finish.", "info");
-  if (app.file?.dirty && !(await confirmDialog(isLocal(app.repo) ? "Reload the notes?" : "Reload from GitHub?", "Your unsaved changes to this note will be lost.", "Reload", true))) return;
+  const typed = hasCaptureDraft(app.file), lost = app.file?.dirty
+    ? `Your unsaved changes to this note${typed ? ", and the text in the New tasks box that isn't added yet," : ""} will be lost.`
+    : typed ? "The text in the New tasks box isn't added yet and will be lost." : "";
+  if (lost && !(await confirmDialog(isLocal(app.repo) ? "Reload the notes?" : "Reload from GitHub?", lost, "Reload", true))) return;
   if (app.file) dropDraft(app.file);
   if (app.repo) {
     app.trees.delete(app.repo.id);

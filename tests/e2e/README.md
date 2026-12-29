@@ -173,7 +173,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## New tasks box
 
-`node newtasks.mjs <screenshots-folder>` and `node capture-attachments.mjs <screenshots-folder>` use fictional vaults kept in the browser and fail on any GitHub call. The first checks that Add saves the note at once, a failed save (the ideas stay as an unsaved change, also through a draft), an edit made by another tool, Windows line endings, and editing the list. The second checks pasted and picked files. Desktop/phone light/dark screenshots.
+`node newtasks.mjs <screenshots-folder>` and `node capture-attachments.mjs <screenshots-folder>` use fictional vaults kept in the browser and fail on any GitHub call. The first checks that Add saves the note at once, a failed save (the ideas stay as an unsaved change, also through a draft), an edit made by another tool, Windows line endings, editing the list, and that every Reload asks before it drops text that isn't added yet. The second checks pasted and picked files. Desktop/phone light/dark screenshots.
 
 ## Changing properties
 
