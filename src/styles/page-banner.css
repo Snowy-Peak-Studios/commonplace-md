@@ -35,14 +35,14 @@
 .banner-name::before { content: ""; position: absolute; inset: -40px -70px 0 0; opacity: 0.7; background: radial-gradient(farthest-side at left bottom, var(--bg) 60%, transparent); }
 .page-banner.photo .banner-name { max-width: none; }
 .page-banner.photo .banner-name::before { inset: -34px 0 0; opacity: 0.92; background: linear-gradient(to top, var(--bg) calc(100% - 52px), transparent); }
-.banner-change { position: absolute; z-index: 2; top: 12px; right: 20px; background: var(--bg); }
+.banner-change { position: absolute; z-index: 2; top: 12px; left: var(--pad); background: var(--bg); } /* on the quiet side: the motif is at the right */
 @container (max-width: 700px) {
   .banner-box { --art: 144px; --motif: 0px; --pad: 18px; }
   .banner-name { padding-block: 10px 10px; font-size: 28px; }
   .banner-name.long { font-size: 23px; }
   .banner-name.longest { font-size: 18px; }
   .banner-name::before { inset: -34px 0 0; opacity: 0.92; background: linear-gradient(to top, var(--bg) calc(100% - 52px), transparent); }
-  .banner-change { top: 8px; right: 8px; padding: 0; min-width: 34px; justify-content: center; } /* its icon alone, so the picture shows */
+  .banner-change { top: 8px; padding: 0; min-width: 34px; justify-content: center; } /* its icon alone, so the picture shows */
   .banner-change .label { display: none; }
 }
 @media (max-width: 860px) {
@@ -60,8 +60,10 @@ dialog.modal.banner-modal { width: min(640px, calc(100vw - 32px)); }
 .banner-choice[aria-pressed="true"] .banner-label { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .banner-thumb { position: relative; display: block; height: 72px; overflow: hidden; }
 .banner-thumb img { position: absolute; right: 0; bottom: 0; width: 480px; max-width: none; height: 72px; }
+.banner-thumb .banner-photo { inset: 0; width: 100%; object-fit: cover; }
 .banner-label { padding: 7px 10px; border-top: 1px solid var(--line); }
 
+@media (pointer: coarse) { .banner-change { min-height: 44px; } }
 @media (max-width: 860px) { .banner-modal .modal-foot .btn { min-height: 44px; } }
 @media (max-width: 480px) { .banner-modal .modal-foot:has(.btn:nth-of-type(3)) .primary { grid-column: 1 / -1; } }
 

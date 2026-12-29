@@ -141,6 +141,9 @@ export function createBanners(tools) {
         h("div", { class: `banner-name${length > 80 ? " longest" : length > 30 ? " long" : ""}` }, title), change));
   }
 
+  /** Whether the note's properties can be read, and so changed: asked before a picture is uploaded for them. */
+  const takes = (f) => noteProps(withBanner(f.text, "x")).banner === "x";
+
   /** The chooser: the ready-made banners, a picture of one's own, or none. A choice is saved in the note at once, as a task's field is. */
   async function choose(f) {
     if (app.file !== f || f.kind !== "md" || !canEdit(f)) return;
@@ -148,7 +151,7 @@ export function createBanners(tools) {
     const said = typeof props.banner === "string" ? props.banner.trim() : JSON.stringify(props.banner ?? "");
     let picked = null, dialog = null;
     const pick = (choice) => { picked = choice; dialog.close(); };
-    const grid = h("div", { class: "banner-choices", role: "group", "aria-label": "Ready-made banners" });
+    const grid = h("div", { class: "banner-choices", role: "group", "aria-label": "Banners" });
     const problem = tools.problemLine();
     const input = h("input", { type: "file", accept: IMAGE_ACCEPT, hidden: true, "aria-label": "Choose a picture for the banner" });
     const file = () => new Promise((done) => {
@@ -164,26 +167,31 @@ export function createBanners(tools) {
       const wrong = (text) => { tools.sayProblem(problem, text); return false; };
       if (!tools.isLocal(f.repo) && navigator.onLine === false) return wrong("Connect to GitHub before adding a picture.");
       if (app.file !== f || f.imageUpload || app.saving) return wrong("Wait for the current save or upload to finish.");
+      if (!takes(f)) return wrong("This note's properties can't be read. Correct them in Edit mode first.");
+      let mine = false; // another upload can begin while the picture is looked at
       try {
         imageAttachment(chosen, f.path, f.repo.attachments, []); // says what is wrong with its type or size
         if (!await draws(chosen)) return wrong("This browser can't show that file as a picture. Choose another one.");
+        if (app.file !== f || f.imageUpload || app.saving) return wrong("Wait for the current save or upload to finish.");
         if (!work.hold()) return false;
+        mine = true;
         f.imageUpload = { capture: true };
         tools.renderHeader();
         tools.sayProblem(problem, "Uploading…", true);
         const { name } = await tools.saveAttachment(f, chosen, imageAttachment);
-        return { value: pictureValue(name), said: name };
+        return { value: pictureValue(name), said: "your picture", message: name };
       } catch (e) {
         return wrong(`Not added: ${e.message}`);
       } finally {
-        f.imageUpload = null;
-        tools.renderHeader();
+        if (mine) {
+          f.imageUpload = null;
+          tools.renderHeader();
+        }
       }
     };
     const answer = await tools.modal({
       title: "Page banner", cls: "banner-modal", problem,
-      text: has && !found && said && said !== '""' ? `This note's banner can't be shown: “${said.length > 80 ? `${said.slice(0, 80)}…` : said}”. Choose another one, or remove it.`
-        : "A picture at the top of the note, with its name on it. Everyone who opens the note sees it.",
+      text: "A picture at the top of the note, with its name on it. Everyone who opens the note sees it.",
       body: [grid, input],
       buttons: [
         ...(has ? [{ label: "Remove", icon: "trash", value: { value: null, said: "removed" } }] : []), { spacer: true },
@@ -191,21 +199,34 @@ export function createBanners(tools) {
       ],
       onOpen: ({ dlg }) => {
         dialog = dlg;
-        const show = () => fill(grid, list.map((b) => h("button", { type: "button", class: "banner-choice", "data-banner": b.name, "aria-pressed": String(wants?.name === b.name),
+        if (has && !found && said && said !== '""') tools.sayProblem(problem, `This note's banner can't be shown: “${said.length > 80 ? `${said.slice(0, 80)}…` : said}”. Choose another one, or remove it.`);
+        // The note's own picture comes first, as the chosen one: pressing it changes nothing.
+        const own = found?.path ? h("img", { class: "banner-photo", alt: "" }) : null;
+        if (own) tools.blobUrl(f.repo, found.sha, found.path).then((url) => { own.src = url; }, () => {});
+        const mine = own ? h("button", { type: "button", class: "banner-choice", "aria-pressed": "true", onclick: () => dlg.close() },
+          h("span", { class: "banner-thumb" }, own), h("span", { class: "banner-label" }, "Your picture")) : null;
+        // The focus starts on the chosen banner, or the first one: never on Remove, where a second Enter would take the banner away.
+        const start = () => (grid.querySelector('[aria-pressed="true"]') ?? grid.querySelector(".banner-choice") ?? dlg.querySelector(".modal-foot .primary"))?.focus();
+        const show = () => fill(grid, mine, (list ?? []).map((b) => h("button", { type: "button", class: "banner-choice", "data-banner": b.name, "aria-pressed": String(wants?.name === b.name),
           onclick: () => pick({ value: b.name, said: b.label }) },
         h("span", { class: "banner-thumb" }, h("img", { class: "pixel-art banner-light", alt: "", src: b.light }), h("img", { class: "pixel-art banner-dark", alt: "", src: b.dark })),
         h("span", { class: "banner-label" }, b.label))));
-        if (list) show();
-        if (!list?.length) load().then(show);
+        show();
+        start();
+        if (!list?.length) {
+          const at = document.activeElement;
+          load().then(() => { show(); if (document.activeElement === at || document.activeElement === document.body || document.activeElement === dlg) start(); });
+        }
       },
     });
     const choice = picked ?? answer;
     if (!choice) return;
     if (choice.value !== null) f.badBanner = null; // the same picture may load now
     await tools.setProperty(f, { label: "Banner", said: choice.said, change: (text) => withBanner(text, choice.value),
-      message: choice.value === null ? "banner removed" : `banner set to ${choice.said}`,
-      right: (text) => (choice.value === null ? !("banner" in noteProps(text)) : noteProps(text).banner === choice.value) });
-    if (app.file === f && (!document.activeElement || document.activeElement === document.body)) f.dom.preview.querySelector(".banner-change")?.focus({ preventScroll: true });
+      message: choice.value === null ? "banner removed" : `banner set to ${choice.message ?? choice.said}`,
+      // Without the banner the other properties must still be there: one may have used the banner's value.
+      right: (text) => { const now = noteProps(text); return choice.value === null ? !("banner" in now) && Object.keys(now).length >= Object.keys(noteProps(f.text)).length - 1 : now.banner === choice.value; } });
+    if (app.file === f && (!document.activeElement || document.activeElement === document.body)) (f.dom.preview.querySelector(".banner-change") ?? document.querySelector("#more > summary"))?.focus({ preventScroll: true });
   }
 
   return { draw, choose };

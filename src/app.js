@@ -5978,7 +5978,7 @@ function scrollToHeading(heading, behavior = "smooth") {
   const seen = new Map(), addressOf = new Map(all.filter((x) => !x.matches(".note-section")).map((x) => [x, helpSlug(x.dataset.heading, seen)]));
   const bare = (slug) => slug.replace(/^-+|-+$/g, "");
   const el = all.find((x) => address != null && addressOf.get(x) === address)
-    ?? all.find((x) => norm(text) && norm(x.dataset.heading) === norm(text) && x.matches(".preview > *, .note-body > *"))
+    ?? all.find((x) => norm(text) && norm(x.dataset.heading) === norm(text) && x.matches(".preview > *, .note-body > *, .banner-name > *"))
     ?? all.find((x) => norm(text) && norm(x.dataset.heading) === norm(text))
     ?? all.find((x) => bare(helpSlug(text)) && bare(addressOf.get(x) ?? "") === bare(helpSlug(text)));
   if (!el) return false;

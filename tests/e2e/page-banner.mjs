@@ -81,6 +81,7 @@ async function fixture({ readOnly = false, start = "Trip.md", noList = false } =
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
   const docs = {
     "Trip.md": "---\ntags: [travel] # kept\nrating: 4\n---\n\n# Trip\n\nWe leave on Friday.\n\n## Packing\n\n- Boots\n\n## Route\n\n[To the packing list](#packing) and [the top](#trip).\n",
+    "Twice.md": `---\nbanner: wiki-map\n---\n# Twice\n\n[By its text]([[#Twice]]) [[#Twice]]\n\n${"Text.\n\n".repeat(60)}## Twice\n\nThe second one.\n`,
     "Plain.md": "# Plain\n\nNo properties here.\n", "Bare.md": "Only text, with no heading.\n",
     "Chapters.md": "---\nbanner: general-forest\n---\n# One\n\nText.\n\n# Two\n\nText.\n",
     [`${LONG}.md`]: "---\nbanner: wiki-library\n---\nText.\n",
@@ -219,7 +220,11 @@ try {
   await f.pick("general-mountains");
   check(await f.said("Banner: Mountains") && f.docs["Trip.md"] === one("general-mountains"), "another one replaces the line");
   await f.press(".banner-change"); await f.press(".banner-modal button", "Remove");
+  check(await f.until(() => document.activeElement?.matches("#more > summary")), "after Remove the focus is on More, where a banner is added");
   check(await f.said("Banner: removed") && f.docs["Trip.md"] === before && !await f.page.$(".page-banner"), "Remove gives back the note as it was, byte for byte");
+  await f.open("Twice.md"); await f.shown();
+  await f.page.evaluate(() => { document.querySelector("#main").scrollTop = 300; [...document.querySelectorAll(".note-body a")].at(-1).click(); });
+  check(await f.until(() => document.querySelector("#main").scrollTop < 40), "a link by the name goes to the banner, not to a later heading of the same name");
   await f.open("Plain.md"); await f.chooser(); await f.pick("gaming-arcade"); await f.said("Banner: Arcade");
   check(f.docs["Plain.md"] === "---\nbanner: gaming-arcade\n---\n# Plain\n\nNo properties here.\n", "a note without properties gets them");
   await f.press(".banner-change"); await f.press(".banner-modal button", "Remove"); await f.said("Banner: removed");
@@ -252,9 +257,13 @@ try {
   await f.chooser(); await f.upload("not-a-picture.png");
   check(await f.until(() => document.querySelector(".modal-problem")?.textContent.includes("can't show that file")) && !f.writes.length, "a file that isn't a picture is refused, in the dialog");
   await f.upload("my photo.png");
-  check(await f.said("Banner: my-photo") && await f.shown(), "an uploaded picture shows");
+  check(await f.said("Banner: your picture") && await f.shown(), "an uploaded picture shows");
   const [saved, note] = f.writes;
   check(/^Pictures\/my-photo-.*\.png$/.test(saved.path) && f.docs[saved.path].equals(pictures.stripes), `it's a file in the vault: ${saved.path}`);
+  await f.press(".banner-change");
+  check(await f.until(() => { const e = document.querySelector('.banner-choice[aria-pressed="true"]'); return e?.textContent.includes("Your picture") && e === document.activeElement && e.querySelector("img").naturalWidth > 0; }), "Change shows it as the chosen one"); await f.shot("chooser-your-picture");
+  await f.press('.banner-choice[aria-pressed="true"]');
+  check(await f.until(() => !document.querySelector(".banner-modal")) && f.writes.length === 2, "pressing it again changes nothing");
   check(note.text === one(`"[[${saved.path.split("/")[1]}]]"`), "and the note's line is a link to it");
   check(await f.page.evaluate(() => { const i = document.querySelector(".banner-photo"), r = i.getBoundingClientRect(), b = i.closest(".page-banner").getBoundingClientRect(); return i.src.startsWith("blob:") && getComputedStyle(i).objectFit === "cover" && r.width === b.width && r.height === b.height; }), "it covers the banner");
   check(await contrast(f.page) >= 4.5, `the name reads on it: ${await contrast(f.page)}:1`);
@@ -287,6 +296,9 @@ try {
   check(f.docs["Junk 0.md"] === "---\nbanner: gaming-dungeon\n---\n# Junk 0\n\nText.\n", "and choosing puts it right");
   await f.open("Bad yaml.md"); await f.chooser(); await f.pick("gaming-dungeon");
   check(await f.said("can't be read") && f.docs["Bad yaml.md"].startsWith("---\nx: [\n---"), "properties that can't be read are left alone");
+  await f.chooser(); { const count = f.writes.length; await f.upload("my photo.png");
+    check(await f.until(() => document.querySelector(".modal-problem")?.textContent.includes("can't be read")) && f.writes.length === count, "and no picture is uploaded for them"); }
+  await f.page.keyboard.press("Escape"); await f.until(() => !document.querySelector(".banner-modal"));
   await f.open("Letters.md"); await f.page.click("#more > summary");
   check(await f.page.$eval("#banner-btn", (b) => b.hidden), "a locked note has no banner control");
   await f.page.click("#more > summary");
@@ -333,10 +345,15 @@ try {
   await f.shot("chooser-keyboard"); await f.page.keyboard.press("Enter");
   check(await f.said("Banner: Village") && await f.shown(), "Enter chooses it");
   await f.page.focus(".banner-change"); await f.page.keyboard.press("Space");
-  await f.until(() => !!document.querySelector(".banner-modal[open]")); await f.page.keyboard.press("Escape");
+  check(await f.until(() => document.activeElement?.dataset.banner === "people-village"), "the chooser starts on the banner the note has, not on Remove");
+  await f.page.keyboard.press("Escape");
   check(await f.until(() => !document.querySelector(".banner-modal")) && await at() === "Change the banner", "Escape leaves it, back on Change");
   await f.page.keyboard.press("Enter"); await f.until(() => document.querySelectorAll(".banner-choice").length > 0); await tabTo("wiki-map"); await f.page.keyboard.press("Enter"); await f.said("Banner: Map");
   check(await f.until(() => document.activeElement?.matches(".banner-change")), "after a choice too");
+
+  await f.page.keyboard.press("Enter"); await f.until(() => document.activeElement?.dataset.banner === "wiki-map"); await tabTo("Remove"); await f.page.keyboard.press("Enter"); await f.said("Banner: removed");
+  check(await f.until(() => !document.querySelector(".page-banner") && document.activeElement?.matches(".preview summary, #more > summary")), "after Remove by keyboard the focus is on what comes next, not lost");
+  await f.chooser(); await f.pick("wiki-map"); await f.shown();
 
   // ---- paper ----
   await f.page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
@@ -371,7 +388,7 @@ try {
   check(await f.until(() => !document.querySelector(".page-banner") && !!document.querySelector(".preview h1")), "without the list of banners, the page shows with none");
   await f.chooser();
   check(await f.until(() => !!document.querySelector(".banner-modal .primary")) && !await f.page.$(".banner-choice"), "and the chooser offers an upload alone");
-  await f.upload("my photo.png"); check(await f.said("Banner: my-photo") && await f.shown(), "which works");
+  await f.upload("my photo.png"); check(await f.said("Banner: your picture") && await f.shown(), "which works");
   await done(f, "no list");
 } catch (e) { check(false, e.stack); } finally { await browser.close(); }
 console.log(failed ? `${failed} failed` : "All passed");
