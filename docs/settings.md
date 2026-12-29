@@ -217,7 +217,7 @@ A GitHub Action fills them in by itself. After each push, it adds every commit w
 - Commits made from the app (a save, a claim, a field change) are left out, and so is a push made only of them: those cost no Actions minutes.
 - It sees the repo it runs in. Commits in other repos can still go in by hand, as a line like the ones above or a bare commit address.
 
-**Sprints:** a sprint is a note in the sprints folder (`Sprints/` unless the setup says otherwise) with `start`, `end` and `goal`; a task joins it with `sprint: "[[Sprint 12]]"`.
+**Sprints:** a sprint is a note in the sprints folder (`Sprints/` unless the setup says otherwise) with `start`, `end`, `goal` and, if you want it, each person's `capacity` (`["Alex 8", "Sam 5"]`, [Sprint block](blocks.md#sprint)); a task joins it with `sprint: "[[Sprint 12]]"`.
 
 - A sprint's page lists its tasks by status, with how many are done and, when estimates are on, how much of the estimate.
 - The sprint picker on a task offers the current sprint first, then the next one.

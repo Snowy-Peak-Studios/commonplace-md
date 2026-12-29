@@ -109,7 +109,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Automatic sprint assignment
 
-`node work-sprint.mjs <screenshot directory>` uses a local browser vault with no token or remote requests. It checks Claim, starting future work, active-task field edits and editor Save, completed history, and the planning warning for missing historical sprint assignments. It captures desktop/phone light/dark layouts. Start a local server and set `BASE` if its port differs from the script default (8781).
+`node work-sprint.mjs <screenshot directory>` uses a local browser vault with no token or remote requests. It checks Claim, starting future work, active-task field edits and editor Save, completed history, and the planning warning for missing historical sprint assignments. It also checks the sprint block's capacity per person: who is over, who has no tasks or no capacity, entries that can't be read, a sprint without tasks, and that a sprint without `capacity` or with `show: progress` shows none of it. It captures desktop/phone light/dark layouts. Start a local server and set `BASE` if its port differs from the script default (8781).
 
 ## Claim a task someone else took
 

@@ -6,11 +6,12 @@ import {
   leadsOut, TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
   fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, TASK_REF, taskIds, matchTaskRefs, taskIdsByPath, taskIdMatch,
-  isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, sprintTasks, sprintSuggestions, taskCommitLinks,
+  isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, sprintTasks, capacityEntries, sprintSuggestions, taskCommitLinks,
   linkList, relationFields, taskRelations, blockedTasks, setProps, suggestTasks,
   pageListDepth, tocTree, subpagesOf,
   hasBlock, withBlocks, withTaskLayout, addComment, commentReply, blockContents, TASK_BLOCKS, SPRINT_BLOCKS, taskOrder, relativeLink, githubFileLink, sharedFile, sharedHash, sharedUrl, linkCandidates, boardColumns, assigneeOptions, assigneeMatches, assignmentTasks, reviewTasks, reviewDoneProps, sortAssignments, withSeenAssignments,
 } from "../src/vault.js";
+import { noteProps } from "../src/bases.js";
 
 const NOTE = [
   "---",
@@ -795,6 +796,38 @@ test("a sprint's tasks count one person's share: by name (with or without their 
   assert.deepEqual(of({ name: "", login: "@ana-gh" }), { total: 1, done: 0, points: null });
   assert.deepEqual(of({ name: "Cy" }), { total: 0, done: 0, points: null });
   assert.equal(of({ name: " ", login: "" }), null);
+});
+
+test("a sprint's capacity: a list, a text or a map, with the entries that can't be read named", () => {
+  const read = (yaml) => capacityEntries(noteProps(`---\n${yaml}\n---\n`).capacity);
+  const both = { people: [{ name: "Alex", capacity: 8 }, { name: "Sam Lee", capacity: 5.5 }], bad: [] };
+  for (const yaml of ['capacity: ["Alex 8", "Sam Lee 5.5"]', "capacity:\n  - Alex 8\n  - Sam Lee: 5.5", 'capacity: ["Alex: 8", "Sam Lee (Claude) 5.5"]',
+    "capacity: Alex 8, Sam Lee 5.5", 'capacity:\n  Alex: 8\n  Sam Lee: "5.5"']) assert.deepEqual(read(yaml), both, yaml);
+  assert.deepEqual(read('capacity: ["@alex-gh 0"]'), { people: [{ name: "@alex-gh", capacity: 0 }], bad: [] });
+  for (const yaml of ["goal: None", "capacity:", 'capacity: ""', "capacity: []", "capacity: {}"]) assert.equal(read(yaml), null, yaml);
+  assert.deepEqual(read('capacity: ["Alex 8", "Sam", "Kim lots", "Bo -2", 7, "alex 3", [1, 2], 2026-11-02, "", null]'),
+    { people: [{ name: "Alex", capacity: 8 }], bad: ["Sam", "Kim lots", "Bo -2", "7", "alex 3", "[1,2]", "2026-11-02"] });
+  assert.deepEqual(read("capacity:\n  Alex:\n  Sam: [1]\n  Bo: true"), { people: [], bad: ["Alex:", "Sam: [1]", "Bo: true"] });
+  assert.deepEqual(read("capacity: 8"), { people: [], bad: ["8"] });
+});
+
+test("a sprint's planned estimate against each person's capacity", () => {
+  const task = (id, assignee, estimate, more = {}) => ({ path: `Tasks/${id}.md`, props: { id, sprint: "[[Sprint 1]]", status: "To Do", assignee, estimate, ...more } });
+  const notes = [
+    task("T-1", "Zoë Example", 5), task("T-2", "zoe example (Claude)", 5, { status: "Done" }), task("T-3", "Zoe Example", 9, { status: "Paused" }),
+    task("T-4", "Sam", 0.1), task("T-5", "Sam", 0.2), task("T-6", "Sam", ""),
+    task("T-7", "@kim-gh", 2), task("T-8", "Bo", 3), task("T-9", ["Sam", "Bo"], 4), task("T-10", "", 7), task("T-11", "Sam", 8, { sprint: "[[Sprint 2]]" }),
+  ];
+  const idx = new LinkIndex([...notes.map((n) => n.path), ...SPRINTS.map((n) => n.path)]);
+  const of = (capacity, list = notes) => sprintTasks(list, "Sprints/Sprint 1.md", { setup: taskSetup({}), resolve: (t) => idx.resolve(t), capacity }).load;
+  const load = of(["Zoe Example 8", "Sam 0.3", "@Kim-GH 2", "Ann 5", "Oops"]);
+  assert.deepEqual(load.people.map((p) => [p.name, p.planned, p.capacity, p.over, p.tasks, p.unestimated]), [
+    ["Zoe Example", 10, 8, 2, 2, 0], ["Sam", 0.3, 0.3, 0, 3, 1], ["@Kim-GH", 2, 2, 0, 1, 0], ["Ann", 0, 5, 0, 0, 0],
+    ["Bo", 3, null, 0, 1, 0], ["Sam, Bo", 4, null, 0, 1, 0],
+  ]);
+  assert.deepEqual([load.unit, load.bad], ["points", ["Oops"]]);
+  assert.deepEqual(of(["Ann 5"], []).people.map((p) => [p.name, p.planned, p.over]), [["Ann", 0, 0]], "an empty sprint still shows who can take work");
+  assert.equal(of(undefined), null, "no capacity, no list");
 });
 
 test("top tasks with sprints: the current sprint's free ones, else the next sprint's, marked", () => {

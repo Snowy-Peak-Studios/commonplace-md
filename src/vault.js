@@ -2560,12 +2560,62 @@ export function sprintSuggestions(notes, { areas = [], count = 3, prop = "sprint
 }
 
 /**
+ * A sprint note's `capacity`, how much each person can take in it, as { people: [{ name, capacity }], bad }: a list
+ * (`["Alex 8", "Sam 5"]`; an entry's last word is the number, and `Alex: 8` works too), one such text (several split
+ * by commas) or a map (`Alex: 8`). `bad` has the entries that can't be read, or that name someone again, as written.
+ * Null when there's none.
+ */
+export function capacityEntries(value) {
+  const people = [], bad = [];
+  const add = (who, size, written) => {
+    const name = splitAssignee(who).name, n = typeof size === "object" ? "" : String(size ?? "").trim();
+    if (!name || !/^\d+(\.\d+)?$/.test(n) || people.some((p) => assigneeMatches(name, { name: p.name, login: p.name }))) bad.push(written);
+    else people.push({ name, capacity: Number(n) });
+  };
+  const read = (v) => {
+    if (blank(v)) return;
+    if (typeof v === "object" && !Array.isArray(v) && !(v instanceof Date)) {
+      for (const [who, size] of Object.entries(v)) add(who, size, `${who}: ${size !== null && typeof size === "object" ? JSON.stringify(size) : size ?? ""}`.trim());
+      return;
+    }
+    const text = (v instanceof Date ? isoDay(v) : typeof v === "object" ? JSON.stringify(v) : String(v)).trim();
+    const m = /^(.*?)\s*[:\s]\s*(\S+)$/.exec(text);
+    add(m?.[1], m?.[2], text);
+  };
+  (Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [value]).forEach(read);
+  return people.length || bad.length ? { people, bad } : null;
+}
+
+/**
+ * Each person's planned estimate against their capacity (`given`, from `capacityEntries`), for a sprint's `tasks`
+ * ([{ assignee, points }]): the people with a capacity in its order, then the others who have tasks, with a null
+ * capacity. `over` is how much more than the capacity is planned (0 when it fits or there's none). As in the sprint's
+ * other sums, a task without an estimate adds nothing (`unestimated` counts them), and an assignee is one person:
+ * a task with several counts for that group, not for each of them. Tasks nobody has are left out.
+ */
+function sprintLoad(tasks, given) {
+  const people = given.people.map((p) => ({ ...p, planned: 0, tasks: 0, unestimated: 0 }));
+  for (const t of tasks) {
+    const name = splitAssignee(t.assignee).name.replace(/,(?=\S)/g, ", "); // a list of people comes as "Ann,Bo"
+    if (!name) continue;
+    let p = people.find((x) => assigneeMatches(name, { name: x.name, login: x.name }));
+    if (!p) people.push(p = { name, capacity: null, planned: 0, tasks: 0, unestimated: 0 });
+    p.tasks++;
+    if (t.points == null) p.unestimated++;
+    else p.planned += t.points;
+  }
+  const round = (n) => Number(n.toFixed(2)); // 0.1 + 0.2 isn't over 0.3
+  return people.map((p) => ({ ...p, planned: round(p.planned), over: p.capacity == null ? 0 : Math.max(0, round(p.planned - p.capacity)) }));
+}
+
+/**
  * A sprint's tasks: those whose sprint property links to it, grouped by status in the setup's order (others
  * after), with how many are done and, when estimates are on, how much of the estimate. With an `owner`
  * ({ name, login }, either may be empty), `mine` says the same for that person's tasks (their agent's too);
- * null without one.
+ * null without one. With the sprint note's `capacity`, `load` is { unit, people, bad }: each person's planned
+ * estimate against it (`sprintLoad`) and the entries that can't be read; null without one.
  */
-export function sprintTasks(notes, path, { setup = null, resolve, owner = null }) {
+export function sprintTasks(notes, path, { setup = null, resolve, owner = null, capacity = null }) {
   const prop = fieldProp(setup, "sprint");
   const statusProp = fieldProp(setup, "status");
   const assigneeProp = fieldProp(setup, "assignee");
@@ -2593,11 +2643,13 @@ export function sprintTasks(notes, path, { setup = null, resolve, owner = null }
   const hasPoints = active.some((t) => t.points != null);
   const unit = estimate?.unit ?? "points";
   const ownerSet = !!owner && (!!foldName(owner.name) || !!String(owner.login ?? "").trim());
+  const given = capacityEntries(capacity);
   const own = ownerSet ? active.filter((t) => assigneeMatches(t.assignee, owner)) : [];
   return {
     groups, paused: paused.length, total: active.length, done: active.filter((t) => t.done).length,
     points: hasPoints ? { done: sum(active.filter((t) => t.done)), total: sum(active), unit } : null,
     open: active.filter((t) => !t.done),
+    load: given ? { unit, people: sprintLoad(active, given), bad: given.bad } : null,
     mine: ownerSet ? {
       total: own.length, done: own.filter((t) => t.done).length,
       points: own.some((t) => t.points != null) ? { done: sum(own.filter((t) => t.done)), total: sum(own), unit } : null,

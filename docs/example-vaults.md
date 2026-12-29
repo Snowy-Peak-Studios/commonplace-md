@@ -61,7 +61,7 @@ example-vault/
 ├── Tasks/                       eight task notes with id, status, priority, area, assignee, requested_by and optional reviewer properties, and checklists;
 │                                an epic, Get set up, with three of them under it (part_of); sprints and estimates
 ├── Sprints/
-│   ├── Sprint 1.md              a sprint: start, end and goal; its page lists its tasks by status
+│   ├── Sprint 1.md              a sprint: start, end, goal and capacity; its page lists its tasks by status
 │   └── Sprint 2.md              the next one
 ├── Notes/
 │   ├── Inbox.md                 the shared inbox: owner and github properties, Top tasks, Needs attention, New tasks and Notes sections

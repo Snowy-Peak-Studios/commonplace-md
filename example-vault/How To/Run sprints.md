@@ -17,6 +17,16 @@ On the task, pick the sprint in its **Sprint** field. It offers the current spri
 
 A sprint's page shows its box where the note has a ` ```sprint ` block: its dates, its tasks by status, and how much is done.
 
+## Plan by capacity
+
+To see that nobody gets more than they can do, say in the sprint note how much each person can take, in the estimate's unit:
+
+```yaml
+capacity: ["Your name 4", "Sam 5"]
+```
+
+The sprint's page then shows each person's planned estimate against it, and says who is over and by how much. Write a name as it is in the tasks' `assignee`. Capacity is each sprint's own: **Start the next sprint** doesn't copy it.
+
 ## Start the next one
 
 On the latest sprint, press **Start the next sprint**. The dialog starts with the unfinished tasks ticked, then uses up to the three most recent ended sprints to estimate how much work fits. It uses the estimate unit when every completed task has an estimate; otherwise it uses task counts. Free backlog tasks are sorted by priority, then oldest, and preselected while they fit the remaining average. Tasks with no estimate count as one unit when the history uses estimates. You can change any checkmark and see the selected total update. With no ended sprints, no backlog tasks start ticked and the dialog explains why.

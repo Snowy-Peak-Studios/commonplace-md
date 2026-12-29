@@ -288,6 +288,26 @@ owner: Your name
 login: your-github-login
 ```
 
+**Capacity per person.** To see who has more than they can do, add `capacity` to the sprint note's properties, with each person's name and a number in the estimate's unit. A list or a map works:
+
+```yaml
+capacity: ["Alex 8", "Sam 5"]
+```
+
+```yaml
+capacity:
+  Alex: 8
+  Sam: 5
+```
+
+The block then lists each person's planned estimate against their capacity ("10 of 8 points"), and marks who is over with a warning sign and by how much. It counts all their tasks in the sprint, done ones too, but not paused ones.
+
+- Names match a task's assignee as elsewhere: any case or accents, with or without an agent (`Alex (Claude)` counts for Alex). For tasks assigned to a GitHub login, write the login: `"@alex-example 8"`.
+- Someone with a capacity and no tasks shows 0. Someone with tasks and no capacity shows their estimate and is never over.
+- A task without an estimate adds nothing to the sum; the line says how many there are. An assignee is read as one person, so a task with several people in it gets a line of its own and isn't added to each of them. Tasks nobody has aren't in the list.
+- An entry the app can't read, or a second one for the same person, is named under the list; the rest still count.
+- Without `capacity` the block shows no such list, and neither does `show: progress`. **Start the next sprint** doesn't copy it.
+
 | Option | Values and default |
 | --- | --- |
 | `sprint` | `current`, `next`, a sprint name or wikilink. Default: the sprint page the block is on. |

@@ -104,7 +104,7 @@ try {
   const today=isoDate();
   const task=(id,status,sprint)=>`---\nid: ${id}\nstatus: ${status}\ntype: Story\nsprint: "${sprint}"\n---\n# ${id}\nText.\n`.replaceAll('\\n','\n');
   const files={
-   '.commonplace.json':JSON.stringify({tasks:{folder:'Tasks',fields:{status:{on:true},type:{on:true},assignee:{on:true},sprint:{on:true}}}}),
+   '.commonplace.json':JSON.stringify({tasks:{folder:'Tasks',fields:{status:{on:true},type:{on:true},assignee:{on:true},sprint:{on:true},estimate:{on:true}}}}),
    'Inbox.md':'---\nowner: Example User\n---\n# Inbox\n```top-tasks\nrange: 5\nowner: Example User\n```\n',
    'Tasks/Claim.md':task('X-1','To Do',''),
    'Tasks/Future.md':task('X-2','To Do','[[Sprint 3]]'),
@@ -117,6 +117,16 @@ try {
    'Sprints/Sprint 2.md':`---\nstart: ${today}\nend: ${addDays(today,13)}\n---\n# Sprint 2\n`,
    'Sprints/Sprint 3.md':`---\nstart: ${addDays(today,14)}\nend: ${addDays(today,27)}\n---\n# Sprint 3\n`,
   };
+  // Capacity per person, in a sprint long over so that no other check sees its tasks.
+  const planned=(id,who,estimate,status='To Do')=>`---\nid: ${id}\nstatus: ${status}\ntype: Story\nassignee: ${who}\nestimate: ${estimate}\nsprint: "[[Load]]"\n---\n# ${id}\n`;
+  const old=`start: ${addDays(today,-90)}\nend: ${addDays(today,-77)}\n`;
+  Object.assign(files,{
+   'Tasks/L1.md':planned('L-1','Alex',5,'Done'),'Tasks/L2.md':planned('L-2','alex (Claude)',5),'Tasks/L3.md':planned('L-3','Kim Longname-Example of the Night Shift',3),
+   'Tasks/L4.md':planned('L-4','Robin','""'),'Tasks/L5.md':planned('L-5','Robin',2),
+   'Sprints/Load.md':`---\n${old}capacity: ["Alex 8", "Sam 5", "Robin 2", "Jo lots"]\n---\n# Load\n\n\`\`\`sprint\n\`\`\`\n`,
+   'Sprints/Load map.md':`---\n${old}capacity:\n  Alex: 8\n  Sam: 5\n---\n# Load map\n\n\`\`\`sprint\n\`\`\`\n`,
+   'Load progress.md':'# Load progress\n\n```sprint\nsprint: Load\nshow: progress\n```\n',
+  });
   files['Sprints/Sprint 3.md'] += '\n```sprint\n```\n';
   await new LocalSource().create(repo,{seed:Object.entries(files).map(([path,text])=>({path,bytes:new TextEncoder().encode(text.replaceAll('\\n','\n'))}))});
   localStorage.setItem('commonplace:repos',JSON.stringify([repo]));
@@ -218,6 +228,35 @@ try {
    await page.screenshot({path:`${OUT}/${name}-${scheme}.png`,fullPage:true});
   }
  }
+ const box=()=>page.waitForSelector('.sprint-box').then(()=>page.evaluate(()=>({
+  rows:[...document.querySelectorAll('.sprint-capacity li')].map(li=>[...li.children].map(e=>e.textContent)),
+  over:document.querySelectorAll('.capacity-over .icon').length,bad:document.querySelector('.capacity-bad')?.textContent??'',
+  label:document.querySelector('.sprint-capacity ul')?.getAttribute('aria-label')??'',text:document.querySelector('.sprint-box').textContent})));
+ await open('Sprints/Load.md');
+ const load=await box();
+ assert.deepEqual(load.rows,[['Alex','Over by 2 points','10 of 8 points'],['Sam','0 of 5 points'],['Robin','2 of 2 points · 1 task without an estimate'],
+  ['Kim Longname-Example of the Night Shift','3 points, no capacity set']]);
+ assert.equal(load.over,1);assert.match(load.bad,/^Not read in capacity: “Jo lots”\./);assert.match(load.label,/capacity per person/);
+ console.log('PASS the sprint block shows each person\'s planned estimate against capacity, who is over, and an entry it can\'t read');
+ for(const scheme of ['light','dark']){
+  await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
+  for(const [name,width,height] of [['desktop',1280,900],['phone',390,844]]){
+   await page.setViewport({width,height});await open('Sprints/Load.md');await page.waitForSelector('.sprint-capacity');
+   if(width<600){if(await page.$eval('body',e=>e.classList.contains('side-open')))await page.click('#side-close');await page.waitForFunction(()=>document.querySelector('#side').getBoundingClientRect().right<=1);}
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.sprint-capacity li > *')].every(e=>{const r=e.getBoundingClientRect(),b=document.querySelector('.sprint-box').getBoundingClientRect();return r.left>=b.left&&r.right<=b.right;})),`capacity fits: ${name} ${scheme}`);
+   await page.$eval('.sprint-capacity',e=>e.scrollIntoView({block:'center'}));
+   await page.screenshot({path:`${OUT}/capacity-${name}-${scheme}.png`});
+  }
+ }
+ await page.setViewport({width:1280,height:900});
+ console.log('PASS capacity fits the sprint box on desktop and phone, light and dark');
+ await open('Sprints/Load map.md');
+ assert.deepEqual((await box()).rows,[['Alex','0 of 8 points'],['Sam','0 of 5 points']]);
+ await open('Load progress.md');
+ const short=await box();assert.deepEqual(short.rows,[]);assert.match(short.text,/tasks done/);
+ await open('Sprints/Sprint 3.md');
+ assert.doesNotMatch((await box()).text,/capacity/i);
+ console.log('PASS a map works in a sprint without tasks; show: progress and a sprint without capacity show none of it');
  assert.deepEqual(errors,[]);assert.deepEqual(remote,[]);
  console.log('PASS desktop/phone light/dark; no page errors or remote requests');
  await staleSprint();

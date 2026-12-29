@@ -2966,7 +2966,7 @@ function otherSprintBox(f, setup, input, opts = {}) {
 /**
  * A sprint's box: its head, goal, progress and tasks by status. From the block's options (`opts`, its dataset):
  * `show: progress` leaves out the task list (and Start the next sprint), for an inbox or a Home; `owner` (and
- * `login`) adds a line with that person's share of the sprint.
+ * `login`) adds a line with that person's share of the sprint. The sprint note's `capacity` adds each person's.
  */
 function sprintBox(f, setup, path = null, opts = {}) {
   const tasks = taskNotes(f.repo, setup).notes;
@@ -2980,7 +2980,8 @@ function sprintBox(f, setup, path = null, opts = {}) {
   if (!me) return null;
   const progressOnly = opts.show === "progress";
   const owner = opts.owner || opts.login ? { name: opts.owner ?? "", login: opts.login ?? "" } : null;
-  const s = sprintTasks(tasks, me.path, { setup, resolve: (t, from) => tree.index.resolve(t, from), owner });
+  const s = sprintTasks(tasks, me.path, { setup, resolve: (t, from) => tree.index.resolve(t, from), owner,
+    capacity: all.find((n) => n.path === me.path)?.props.capacity });
   const start = !progressOnly && !away && canWrite(f.repo) && list[0]?.path === f.path
     ? h("button", { class: "btn small", onclick: () => startNextSprint(f, setup, me, s.open, tasks, all) }, icon("plus"), "Start the next sprint") : null;
   const dates = me.start ? `${shortDay(me.start)} – ${shortDay(me.end, true) || "?"}` : "No dates yet: set start and end";
@@ -3019,8 +3020,22 @@ function sprintBox(f, setup, path = null, opts = {}) {
         "aria-label": done }, h("span", { style: `width: ${Math.round((s.done / s.total) * 100)}%` })),
       ...time,
       mine,
+      progressOnly ? null : capacityList(s.load),
       ...tasksList,
-    ] : [...time, h("p", { class: "muted sprint-empty" }, "No tasks in this sprint yet. Pick it in a task's Sprint field.")]);
+    ] : [...time, h("p", { class: "muted sprint-empty" }, "No tasks in this sprint yet. Pick it in a task's Sprint field."),
+      progressOnly ? null : capacityList(s.load)]);
+}
+
+/** Each person's planned estimate against their capacity in a sprint (`load` from `sprintTasks`), saying who is over. */
+function capacityList(load) {
+  if (!load) return null;
+  return h("div", { class: "sprint-capacity" }, h("div", { class: "capacity-head" }, "Capacity"),
+    load.people.length ? h("ul", { class: "st-list", "aria-label": "Planned work and capacity per person" }, load.people.map((p) => h("li", {},
+      h("span", { class: "capacity-name" }, p.name),
+      p.over ? h("span", { class: "capacity-over" }, icon("warning"), `Over by ${amount(p.over, load.unit)}`) : null,
+      h("span", { class: "st-count" }, (p.capacity == null ? `${amount(p.planned, load.unit)}, no capacity set` : `${p.planned} of ${amount(p.capacity, load.unit)}`)
+        + (p.unestimated ? ` · ${p.unestimated} task${p.unestimated === 1 ? "" : "s"} without an estimate` : ""))))) : null,
+    load.bad.length ? h("p", { class: "st-note capacity-bad" }, `Not read in capacity: ${load.bad.map((x) => `“${x}”`).join(", ")}. Write each person once, with a number, like “Alex 8”.`) : null);
 }
 
 /**
