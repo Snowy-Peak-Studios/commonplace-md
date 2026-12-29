@@ -133,7 +133,16 @@ try {
     return { deep: time("<div>".repeat(200000)), limit: time("<div>".repeat(39000)), rows: time(`<table>${"<tr><td>1</td></tr>".repeat(9000)}</table>`),
       pre: readHtmlPage(`<pre>${"\n".repeat(9)}x</pre>`).html.includes(`<pre>${"\n".repeat(9)}x</pre>`), css: readHtmlPage("<style>a{background:url('data:image/svg+xml,<svg></svg>')}</style>").html.includes("\\3c svg>") };
   });
-  console.log("sizes", JSON.stringify(sizes));
+  const odd = await page.evaluate(async () => {
+    const { readHtmlPage } = await import("./src/html-page.js"), at = performance.now();
+    const grows = readHtmlPage("<!doctype html><p>" + Array.from({ length: 400 }, (_, i) => `<b id=b${i}>`).join("") + "<p>x".repeat(4000)), took = performance.now() - at;
+    const names = readHtmlPage('<form id=f class=c><input name=attributes><input id=remove><input name=childNodes><p>Kept</p></form><img name=head><form name=head></form><form name=querySelectorAll></form><p>End</p>').html ?? "";
+    const picture = `<img src="data:image/png;base64,${"A".repeat(8e6)}">`, t2 = performance.now(), big = readHtmlPage(picture.repeat(2)).html !== null;
+    return { grows: grows.big, took, names: [names.includes("Kept"), names.includes("End"), names.includes('class="c"'), !names.includes("<form"), names.indexOf("Content-Security-Policy") < names.indexOf("</head>")], big, pictures: performance.now() - t2 };
+  });
+  console.log("sizes", JSON.stringify(sizes), JSON.stringify(odd));
+  assert.deepEqual([odd.grows, odd.names, odd.big], [true, [true, true, true, true, true], true]);
+  assert.ok(odd.took < 5000 && odd.pictures < 5000, "a page that grows, or has big pictures, doesn't hold up the app");
   assert.deepEqual([sizes.deep[2], sizes.limit[1], sizes.rows[1], sizes.pre, sizes.css], [true, false, false, true, true]);
   assert.ok(sizes.deep[0] < 200 && sizes.limit[0] < 5000 && sizes.rows[0] < 3000, "a big page doesn't hold up the app");
   console.log("PASS pages made to slip through the cleaning, or to be slow to read, don't");

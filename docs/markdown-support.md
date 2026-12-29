@@ -51,6 +51,6 @@ The page is treated as if a stranger made it. It's shown in a locked frame that 
 | Pictures kept inside the file (`data:`) | Pictures from other files or sites, sound and video |
 | Links to a place in the same page (`#part`) | Links to other pages and sites; their addresses are in the source |
 
-A line above the page says when some of these are missing. The page always has a light sheet, also in the app's dark colours. A very big page (more than 40,000 tags) shows only its source. A file that isn't saved as UTF-8 can be read but not changed, so it has **Source** too.
+A line above the page says when some of these are missing. The page always has a light sheet, also in the app's dark colours. A very big page (about 40,000 tags or more) shows only its source. A file that isn't saved as UTF-8 can be read but not changed, so it has **Source** too.
 
 After a click in the page, the keys belong to it. Click outside it to use the app's shortcuts again.
