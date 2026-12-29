@@ -69,7 +69,7 @@ export function mediaAttachment(file, notePath, settings, paths, now = new Date(
 
 /** A safe name in the Attachments folder (or the note's), unique in the whole vault. */
 function attachmentName(fileName, extension, fallback, notePath, settings, paths, now, key) {
-  const directory = markerDir(settings) || notePath.split("/").slice(0, -1).join("/");
+  const directory = plainFolder(settings) || notePath.split("/").slice(0, -1).join("/");
   if (directory && directory.split("/").some((part) => !part || part.startsWith(".") || part.includes("\\") || /[<>:"|?*\x00-\x1f]/.test(part)
     || /[. ]$/.test(part))) throw new Error("Choose a valid Attachments folder in Settings.");
   const dot = fileName.lastIndexOf(".");
@@ -1765,7 +1765,6 @@ export function parentTarget(text) {
 export const MARKER = ".commonplace.json";
 
 const MARKER_PATHS = ["folder", "home", "inbox", "inboxes", "notes", "template", "attachments"];
-const markerDir = (s) => (typeof s === "string" ? s.trim().replace(/^\/+|\/+$/g, "") : "");
 /** `owner/repo`, the same however it's spelled. */
 export const repoKey = (r) => `${r.owner}/${r.repo}`.toLowerCase();
 
@@ -1779,7 +1778,7 @@ export function parseMarker(text, owner, repo) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const r = { owner, repo, label: (typeof data.label === "string" && data.label.trim()) || repo };
   r.branch = (typeof data.branch === "string" && data.branch.trim()) || "";
-  for (const k of MARKER_PATHS) r[k] = markerDir(data[k]);
+  for (const k of MARKER_PATHS) r[k] = cleanFolder(data[k]);
   r.home ||= "README.md";
   r.vault = data.vault === true;
   return r;
@@ -1840,7 +1839,16 @@ const PROP_NAME = /^[A-Za-z_][\w-]*$/;
 export const isFieldProp = (name) => PROP_NAME.test(name) && name.toLowerCase() !== "parent";
 const cleanValues = (list) => [...new Set((Array.isArray(list) ? list : []).filter((v) => typeof v === "string").map((v) => v.trim()).filter(Boolean))];
 const whole = (n, min, max, fallback) => (Number.isInteger(n) && n >= min && n <= max ? n : fallback);
-const cleanFolder = (s) => (typeof s === "string" ? s.trim().replace(/^\/+|\/+$/g, "") : "");
+const plainFolder = (s) => (typeof s === "string" ? s.trim().replace(/^\/+|\/+$/g, "") : "");
+
+/** Whether a path has a `.` or `..` part, which would lead to another folder, or out of the vault. `v1..2.md` is a name like any other. */
+export const leadsOut = (path) => /(^|[\\/])\.{1,2}(?=[\\/]|$)/.test(String(path ?? ""));
+
+/** A folder from shared settings, without slashes at its ends; "" when it's none, or leads out of the vault. */
+function cleanFolder(s) {
+  const folder = plainFolder(s);
+  return leadsOut(folder) ? "" : folder;
+}
 
 /**
  * A repo's task setup from the `tasks` part of its marker, with every field filled in. No setup at all
@@ -1875,7 +1883,8 @@ export function taskSetup(raw) {
     if (kind === "choice") field.values = cleanValues(c.values);
     custom.push(field);
   }
-  return { configured: !!given, folder: cleanFolder(given?.folder) || "Tasks", fields: [...fields, ...custom] };
+  const refused = [given?.folder, set.sprint?.folder].map(plainFolder).filter(leadsOut);
+  return { configured: !!given, folder: cleanFolder(given?.folder) || "Tasks", fields: [...fields, ...custom], ...(refused.length ? { refused } : {}) };
 }
 
 /** The groups of a task's form, in order, with the fields the app knows in each. */
@@ -1930,6 +1939,8 @@ export function taskSetupJson(setup) {
 /** What's wrong with a setup, in words, or "" when nothing is: e.g. two fields writing the same property. */
 export function taskSetupProblem(setup) {
   const seen = new Map();
+  const out = [setup.folder, ...setup.fields.map((f) => f.folder)].find(leadsOut);
+  if (out) return `${out} can't be a folder here: a . or .. part leads out of it.`;
   for (const f of setup.fields) {
     if (!isFieldProp(f.prop)) {
       return `${f.label}: "${f.prop}" can't be a property name. Use letters, digits, _ and -, not starting with a digit${

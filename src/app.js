@@ -8,7 +8,7 @@ import { mergeLines, mergeNotes } from "./merge.js";
 import {
   LinkIndex, localOnlyRoot, pictureTarget, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
   mediaType, mediaAttachment, MEDIA_ACCEPT, isPdfFile, PDF_ACCEPT, captureAttachment, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate,
-  splitFrontMatter, titleProblem, foldersOf, folderProblem, HIDDEN_CHARS, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
+  splitFrontMatter, titleProblem, foldersOf, folderProblem, HIDDEN_CHARS, leadsOut, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
   withProps, linkName, fieldValue, newTaskProps, taskFieldGroups, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
@@ -7065,6 +7065,7 @@ function joinRepo(params) {
   const repo = (params.get("repo") || "").trim();
   if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo)) return null;
   const path = (name) => cleanDir(params.get(name));
+  if ([owner, repo, ...["folder", "inbox", "inboxes", "home", "notes", "template", "attachments"].map(path)].some(leadsOut)) return null;
   return {
     owner, repo,
     branch: (params.get("branch") || "").trim() || "main",
@@ -7278,6 +7279,7 @@ async function editTaskFields(r) {
     h("div", { class: "task-field head" }, h("span", {}, "Field"), h("span", {}, "Property"), h("span", {}, "Choices and options"), h("span")),
     ...fields.map(row)); };
   render();
+  if (setup.refused) sayProblem(problem, `${setup.refused.join(" and ")} in ${MARKER} isn't used: a . or .. part leads out of the vault. The usual folder is used instead. Save to correct it.`);
   const addField = () => {
     let n = 1;
     while (fields.some((f) => f.prop === `field_${n}`)) n++;
@@ -7323,7 +7325,7 @@ async function editTaskFields(r) {
 /** Someone opened an invite link. */
 async function join(params) {
   const r = joinRepo(params);
-  if (!r) return showProblem("This invite link is broken", "It doesn't say which repo to open. Ask for a new link.");
+  if (!r) return showProblem("This invite link is broken", "It doesn't say which repo to open, or names a folder that isn't in it. Ask for a new link.");
   if (!app.token) {
     store.set("join", r);
     return showWelcome(r);
@@ -8340,6 +8342,12 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
   const drawn = structuredClone(app.repos); // as the form shows them: another tab may change the list while it's open
   if (adding || !app.repos.length) forms.append(newCard());
   const saveRepos = async () => {
+    const out = [...forms.querySelectorAll("details.repo-card input:not([type=checkbox], [name=label])")].find((i) => leadsOut(i.value.trim()));
+    if (out) {
+      out.closest("details").open = true;
+      out.focus();
+      return toast(`${out.value.trim()} can't be used: a . or .. part leads out of the vault.`, "error", 8000);
+    }
     const ids = new Set();
     const repos = [...forms.querySelectorAll("details.repo-card")].map((card) => {
       const v = (n) => card.querySelector(`[name=${n}]`).value.trim();

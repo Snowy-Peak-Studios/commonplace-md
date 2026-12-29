@@ -26,6 +26,42 @@ test("a binary upload sends exact bytes in a create-only contents request", asyn
     { sha: "blob", commit: "commit", parent: "parent" });
 });
 
+/** A GitHub that notes each address asked for, as the browser would send it, and answers that all is well. */
+async function asked(work) {
+  const urls = [], real = globalThis.fetch;
+  globalThis.fetch = async (url) => { urls.push(new URL(url).pathname); return new Response(JSON.stringify({ content: { sha: "s" }, commit: { sha: "c" }, object: { sha: "h" }, tree: { sha: "t" }, sha: "x" })); };
+  try { return { urls, error: await work(new GitHub("test")).then(() => null, (e) => e) }; } finally { globalThis.fetch = real; }
+}
+
+test("a path never leads out of its repo", async () => {
+  const r = { owner: "ann", repo: "shared", branch: "main" };
+  for (const path of ["../../other/contents/Tasks/My task.md", "Tasks/../a.md", "./a.md", "a/..", "Notes/./a.md", "..\\a.md"]) {
+    for (const work of [
+      (gh) => gh.readText(r, path),
+      (gh) => gh.writeText(r, path, "text", null, "Add"),
+      (gh) => gh.writeBytes(r, path, new Uint8Array(1), "Add"),
+      (gh) => gh.commitFiles(r, [{ path: "a.md", text: "a" }, { path, text: "b" }], "Add"),
+      (gh) => gh.moveFile(r, { from: "a.md", to: path, sha: "s" }, "Move"),
+    ]) {
+      const { urls, error } = await asked(work);
+      assert.deepEqual(urls, [], `${path}: nothing is sent`);
+      assert.equal(error?.status, 400);
+      assert.match(error.message, /leads out of the vault/);
+    }
+  }
+  for (const other of [{ ...r, repo: ".." }, { ...r, owner: "ann/.." }, { ...r, owner: "%2e%2E" }]) {
+    for (const work of [(gh) => gh.readText(other, "a.md"), (gh) => gh.repo(other)]) {
+      const { urls, error } = await asked(work);
+      assert.deepEqual([urls, error?.status], [[], 400], JSON.stringify(other));
+    }
+  }
+  const names = ["v1..2.md", "Notes/..draft.md", "a.../b.md", ".commonplace.json", "Tasks/What now...md"];
+  for (const path of names) {
+    const { urls, error } = await asked((gh) => gh.writeText(r, path, "text", null, "Add"));
+    assert.deepEqual([urls, error], [[`/repos/ann/shared/contents/${path.split("/").map(encodeURIComponent).join("/")}`], null]);
+  }
+});
+
 test("each request about a repo goes with its owner's token, else the main one", () => {
   assert.equal(ownerOfPath("/repos/Ann-Example/notes/contents/a.md"), "ann-example");
   assert.equal(ownerOfPath("/repos/ann/notes"), "ann");

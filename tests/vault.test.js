@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   LinkIndex, parseWikilink, findNavBlock, prepareForPreview, findWikilinks, imageAttachment, imageInsertion, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate, titleProblem, foldersOf, folderProblem, splitFrontMatter,
   inboxCandidates, isInboxPath, ownInboxPath, MARKER, parseMarker, markerText, reposToCheck, repoKey,
-  TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
+  leadsOut, TASK_FIELDS, taskSetup, taskSetupJson, taskSetupProblem, isFieldProp, mergeMarker,
   isSetupTask, withProps, linkName, fieldValue, newTaskProps, withReviewer,
   fieldProp, linkTarget, isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, TASK_REF, taskIds, matchTaskRefs, taskIdsByPath, taskIdMatch,
   isoDay, addDays, sprintTime, githubFileUrl, sprints, sprintChoices, nextSprint, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, sprintTasks, sprintSuggestions, taskCommitLinks,
@@ -1991,4 +1991,18 @@ test("a new folder's name: what it can't be, and what is there already", () => {
     assert.match(folderProblem(name, parent, paths, { shared: true }), /stay on one device/);
     assert.equal(folderProblem(name, parent, paths), null);
   }
+});
+
+test("a folder that leads out of the vault isn't taken from shared settings", () => {
+  for (const p of ["..", ".", "../x", "a/../b", "a/..", "./a", "a/./b", "..\\a"]) assert.equal(leadsOut(p), true, p);
+  for (const p of ["", "Tasks", "v1..2.md", "..draft", "a.../b", ".hidden/a.md", undefined]) assert.equal(leadsOut(p), false, String(p));
+  const setup = taskSetup({ folder: "/../../other/contents/Tasks/", fields: { sprint: { folder: "a/../../b" } } });
+  assert.equal(setup.folder, "Tasks");
+  assert.equal(setup.fields.find((f) => f.key === "sprint").folder, "Sprints");
+  assert.deepEqual(setup.refused, ["../../other/contents/Tasks", "a/../../b"]);
+  assert.equal("refused" in taskSetup({ folder: "Jobs" }), false);
+  assert.match(taskSetupProblem({ ...taskSetup({}), folder: "../Tasks" }), /can't be a folder here/);
+  assert.equal(taskSetupProblem(taskSetup({})), "");
+  const r = parseMarker(JSON.stringify({ notes: "../../other/contents", template: "a/../b.md", folder: "..", inbox: "Notes/Inbox.md" }), "ann", "shared");
+  assert.deepEqual([r.notes, r.template, r.folder, r.inbox], ["", "", "", "Notes/Inbox.md"]);
 });

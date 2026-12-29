@@ -1,5 +1,7 @@
 // The GitHub REST API (and a little GraphQL), straight from the browser (api.github.com allows it through CORS).
 
+import { leadsOut } from "./vault.js";
+
 const API = "https://api.github.com";
 /** How long GitHub may take to answer, and to send each next piece of an answer, before it counts as out of reach. */
 const ANSWER_WAIT = 20000;
@@ -20,7 +22,12 @@ export class GitHubError extends Error {
   }
 }
 
-const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
+/** A path as a request's address has it. One with `..` in it would lead to another repo, so it's refused. */
+const encodePath = (path) => inVault(path).split("/").map(encodeURIComponent).join("/");
+function inVault(path) {
+  if (leadsOut(path)) throw new GitHubError(400, `${path} leads out of the vault, so the app doesn't use it. Look for a folder with .. in Settings or Task fields.`);
+  return path;
+}
 
 export function encodeBase64(text) {
   return encodeBytes(new TextEncoder().encode(text));
@@ -180,6 +187,8 @@ export class GitHub {
   }
 
   async request(method, path, { body, accept, as = "json", owner, slowest } = {}) {
+    // The browser would work the dots out, and ask for another address than the one meant here.
+    if (leadsOut(path.split("?")[0].replace(/%2e/gi, "."))) throw new GitHubError(400, "That repo's name can't be used.");
     const res = await this.fetch(API + path, {
       method,
       cache: "no-store",
@@ -388,6 +397,7 @@ export class GitHub {
 
   /** One commit of these tree `entries`, on the branch's latest one, if every file of `known` is still its version there. */
   async commitTree(r, known, entries, message, seenHead = null) {
+    for (const { path } of [...known, ...entries]) inVault(path);
     const base = `/repos/${r.owner}/${r.repo}/git`;
     const ref = await this.request("GET", `${base}/ref/heads/${encodePath(r.branch)}`);
     const parent = ref.object.sha;
