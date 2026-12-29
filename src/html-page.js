@@ -7,7 +7,7 @@ import { DOMPurify } from "../vendor/vendor.js";
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 const GONE = "script, noscript, link, meta, base, iframe, frame, frameset, object, embed, applet, portal, fencedframe, template, form, set, animate";
 const RULES = { WHOLE_DOCUMENT: true, RETURN_DOM: true, SANITIZE_DOM: false, FORBID_TAGS: GONE.split(", "), FORBID_ATTR: ["action", "formaction", "ping"] };
-const MAX_LENGTH = 30e6, MAX_PARTS = 40000; // a bigger one would hold up the app while it's read
+const MAX_LENGTH = 30e6, MAX_PARTS = 40000, MAX_ATTRIBUTES = 2000; // a bigger one would hold up the app while it's read
 
 const isLink = (el) => el.localName === "a" || el.localName === "area";
 const fromOutside = (address) => !!address?.trim() && !/^(data:|#)/i.test(address.trim());
@@ -48,19 +48,45 @@ function plainForms(root) {
 }
 
 /**
+ * Whether some tag has more attributes than anyone writes: reading them takes time by their square. Each place where a tag
+ * could start is read by itself, so a quote in a comment can't hide a tag after it; doing that for too long counts as too big.
+ */
+function hugeTag(text) {
+  const next = /[\t\n\f\r /]*(?:(>|$)|[^\t\n\f\r />][^\t\n\f\r />=]*(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r >]*))?)/y;
+  const start = /<\/?[a-z][^\t\n\f\r />]*/iy;
+  let work = 0;
+  for (let at = text.indexOf("<"); at >= 0; at = text.indexOf("<", at + 1)) {
+    start.lastIndex = at;
+    if (!start.test(text)) continue;
+    next.lastIndex = start.lastIndex; // after the tag's name
+    for (let n = 0; ; n++) {
+      const m = next.exec(text);
+      if (!m || m[1] !== undefined) break;
+      if (n > MAX_ATTRIBUTES) return true;
+    }
+    work += next.lastIndex - at;
+    if (work > 2 * MAX_LENGTH) return true;
+  }
+  return false;
+}
+
+/**
  * Whether the page has too many parts to read at once. A few unclosed tags can make a small file grow a thousandfold, so
- * it's read a bit at a time, into a page that is never shown, and counted on the way.
+ * it's read a few tags at a time, into a page that is never shown, and counted on the way.
  */
 function tooBig(text) {
   if (text.length > MAX_LENGTH) return true;
   const short = text.replace(/[\w+/=]{200,9999}/g, "x"); // pictures inside the file are one part each
-  if (short.split("<", MAX_PARTS + 2).length > MAX_PARTS + 1) return true;
-  const page = document.implementation.createHTMLDocument(""), { write } = Document.prototype;
+  if (short.split("<", MAX_PARTS + 2).length > MAX_PARTS + 1 || hugeTag(short)) return true;
+  const page = document.implementation.createHTMLDocument(""), { open, write } = Document.prototype;
   const parts = page.getElementsByTagName("*");
-  Document.prototype.open.call(page);
+  open.call(page);
   let counted = performance.now();
-  for (let at = 0; at < short.length; at += 64) {
-    write.call(page, short.slice(at, at + 64));
+  for (let from = 0, to; from < short.length; from = to) {
+    to = from;
+    for (let tags = 0; tags < 8 && to >= 0; tags++) to = short.indexOf("<", to + 1);
+    if (to < 0) to = short.length;
+    write.call(page, short.slice(from, to));
     if (performance.now() - counted > 50) {
       if (parts.length > 2 * MAX_PARTS) return true;
       counted = performance.now();

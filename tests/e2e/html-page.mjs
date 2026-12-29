@@ -140,7 +140,17 @@ try {
     const picture = `<img src="data:image/png;base64,${"A".repeat(8e6)}">`, t2 = performance.now(), big = readHtmlPage(picture.repeat(2)).html !== null;
     return { grows: grows.big, took, names: [names.includes("Kept"), names.includes("End"), names.includes('class="c"'), !names.includes("<form"), names.indexOf("Content-Security-Policy") < names.indexOf("</head>")], big, pictures: performance.now() - t2 };
   });
-  console.log("sizes", JSON.stringify(sizes), JSON.stringify(odd));
+  const slow = await page.evaluate(async () => {
+    const { readHtmlPage } = await import("./src/html-page.js");
+    const time = (t) => { const at = performance.now(), r = readHtmlPage(t); return [r.html === null ? (r.big ? "big" : "refused") : "shown", Math.round(performance.now() - at)]; };
+    const many = Array.from({ length: 100000 }, (_, i) => `a${i}`).join(" "), quoted = Array.from({ length: 100000 }, (_, i) => `a${i}=">"`).join(" ");
+    return { log: time(`<pre>${"12:00:01 a line of a log, as long as they are\n".repeat(200000)}</pre>`), marked: time(`<pre>${"<i>12:00</i> a line of a log, as long as they are\n".repeat(15000)}</pre>`),
+      many: time(`<p ${many}>x`), quoted: time(`<p ${quoted}>x`), hidden: time(`<!-- <p a=" --><p ${many}>x "`), quotes: time('<p a="'.repeat(39000)), equals: time(`<p =" ${many}>x "`),
+      drawing: time(`<svg><path d="${"M 10.5 20.25 L 30 40 ".repeat(200000)}"/></svg>`), script: time(`<script>${"if (a < b) { c = 'd e f'; } ".repeat(20000)}</script><p>x`) };
+  });
+  console.log("sizes", JSON.stringify(sizes), JSON.stringify(odd), JSON.stringify(slow));
+  assert.deepEqual(Object.fromEntries(Object.entries(slow).map(([k, v]) => [k, v[0]])), { log: "shown", marked: "shown", many: "big", quoted: "big", hidden: "big", quotes: "big", equals: "big", drawing: "shown", script: "shown" });
+  for (const [k, v] of Object.entries(slow)) assert.ok(v[1] < 4000, `${k} took ${v[1]} ms`);
   assert.deepEqual([odd.grows, odd.names, odd.big], [true, [true, true, true, true, true], true]);
   assert.ok(odd.took < 5000 && odd.pictures < 5000, "a page that grows, or has big pictures, doesn't hold up the app");
   assert.deepEqual([sizes.deep[2], sizes.limit[1], sizes.rows[1], sizes.pre, sizes.css], [true, false, false, true, true]);
