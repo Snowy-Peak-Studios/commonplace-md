@@ -4,7 +4,7 @@
 // makes on `GitHub` (tree, readText, readBlob, readBlobText, writeText, commitFiles, searchCode), so the rest of
 // the app doesn't change, and `withLocal` sends a local vault's calls to it.
 
-import { GitHubError, blobSha, decodeFile } from "./github.js";
+import { GitHubError, blobSha, decodeFile, inVault } from "./github.js";
 import { MARKER, parseMarker, addDays, isoDate } from "./vault.js";
 
 /** Whether a repo is a local vault: "folder" (a folder on the disk) or "browser" (kept in this browser). */
@@ -379,6 +379,7 @@ export class LocalSource {
   }
 
   async writeFile(r, path, bytes, sha) {
+    inVault(path);
     const files = await this.files(r);
     let current = null;
     try { current = await blobSha(await files.read(path)); } catch (e) { if (e.status !== 404) throw e; }
@@ -396,6 +397,7 @@ export class LocalSource {
    * be that version (null: not there yet), else none is written.
    */
   async commitFiles(r, list) {
+    for (const f of list) inVault(f.path);
     const files = await this.files(r);
     const shas = {};
     await this.unchanged(files, list);
@@ -427,6 +429,7 @@ export class LocalSource {
    * others are there; when a step fails, what was written is put back, so the note is where it was.
    */
   async moveFile(r, { from, to, sha, text = null, files: list = [] }) {
+    inVault(to);
     const files = await this.files(r);
     const was = await this.unchanged(files, [{ path: from, sha }, { path: to, sha: null }, ...list]);
     const next = [{ path: to, bytes: text === null ? was.get(from) : encode(text) }, ...list.map((f) => ({ path: f.path, bytes: encode(f.text) }))];

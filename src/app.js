@@ -8,7 +8,7 @@ import { mergeLines, mergeNotes } from "./merge.js";
 import {
   LinkIndex, localOnlyRoot, pictureTarget, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
   mediaType, mediaAttachment, MEDIA_ACCEPT, isPdfFile, PDF_ACCEPT, captureAttachment, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate,
-  splitFrontMatter, titleProblem, foldersOf, folderProblem, HIDDEN_CHARS, leadsOut, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
+  splitFrontMatter, titleProblem, foldersOf, folderProblem, HIDDEN_CHARS, leadsOut, plainFolder, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
   withProps, linkName, fieldValue, newTaskProps, taskFieldGroups, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
@@ -6550,8 +6550,8 @@ function restoreDraft(f, offered) {
 // New notes
 // ================================================================
 
-/** A folder path as typed in Settings, without slashes at either end. */
-const cleanDir = (s) => String(s ?? "").trim().replace(/^\/+|\/+$/g, "");
+/** A folder path as typed in Settings (`plainFolder`). */
+const cleanDir = (s) => plainFolder(String(s ?? ""));
 
 /**
  * What a new file starts with: a CSV gets two columns; a note starts from the repo's note template
@@ -7225,6 +7225,9 @@ async function shareRepoSettings(r) {
 
 // ---- Task fields: a project's task setup, kept in its marker file ----
 
+/** Says that these folders, from settings, aren't used, and why. */
+const notUsed = (paths) => `${paths.join(" and ")} ${paths.length > 1 ? "aren't" : "isn't"} used: a path with .. in it can lead out of the vault.`;
+
 /** The editor for a repo's task setup; saving is one commit to its marker file. */
 async function editTaskFields(r) {
   let m;
@@ -7253,7 +7256,7 @@ async function editTaskFields(r) {
     if (f.kind === "choice") extra.push(values(f));
     if (f.kind === "sprint") {
       extra.push(h("input", { class: "input", value: f.folder, "aria-label": "Sprints folder", title: "The folder the sprint notes are in",
-        oninput: (e) => { f.folder = e.target.value.trim().replace(/^\/+|\/+$/g, "") || "Sprints"; } }));
+        oninput: (e) => { f.folder = cleanDir(e.target.value) || "Sprints"; } }));
       extra.push(h("label", { class: "task-days" }, h("input", { class: "input", type: "number", min: "1", max: "90", value: String(f.length_days),
         "aria-label": "Sprint length in days", oninput: (e) => { f.length_days = Math.min(90, Math.max(1, parseInt(e.target.value, 10) || 14)); } }), "days"));
     }
@@ -7279,7 +7282,6 @@ async function editTaskFields(r) {
     h("div", { class: "task-field head" }, h("span", {}, "Field"), h("span", {}, "Property"), h("span", {}, "Choices and options"), h("span")),
     ...fields.map(row)); };
   render();
-  if (setup.refused) sayProblem(problem, `${setup.refused.join(" and ")} in ${MARKER} isn't used: a . or .. part leads out of the vault. The usual folder is used instead. Save to correct it.`);
   const addField = () => {
     let n = 1;
     while (fields.some((f) => f.prop === `field_${n}`)) n++;
@@ -7294,6 +7296,7 @@ async function editTaskFields(r) {
       : `${r.repo || r.label} has no task setup yet, so its tasks have status, priority, area, assignee and requested by. Saving keeps the fields ticked below in its ${MARKER}, for everyone on the project.`,
     body: [
       h("label", { class: "field" }, h("span", {}, "Tasks folder"), folder, h("small", {}, "The folder the tasks are in, inside the repo's folder.")),
+      setup.refused ? h("p", { class: "bad refused-folder", role: "status" }, notUsed(setup.refused), " The usual folder is used instead.", canWrite(r) ? " Save to correct it." : "") : null,
       list,
       h("button", { class: "btn small", type: "button", onclick: addField }, icon("plus"), "Add a field"),
     ],
@@ -7302,7 +7305,7 @@ async function editTaskFields(r) {
       { label: "Cancel", value: false },
       { spacer: true },
       canWrite(r) ? { label: "Save to the repo", kind: "primary", onclick: async () => {
-        const next = { folder: folder.value.trim().replace(/^\/+|\/+$/g, "") || "Tasks", fields: fields.map((f) => ({ ...f, key: f.custom ? f.prop : f.key })) };
+        const next = { folder: cleanDir(folder.value) || "Tasks", fields: fields.map((f) => ({ ...f, key: f.custom ? f.prop : f.key })) };
         const wrong = next.fields.find((f) => f.custom && !f.label) ? "Every field of your own needs a name." : taskSetupProblem(next);
         if (wrong) { sayProblem(problem, wrong); return false; }
         sayProblem(problem, "Saving…", true);
@@ -8290,6 +8293,8 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     hint ? h("small", {}, hint) : null);
   const repoCard = (r, open = false) => {
     const loc = isLocal(r);
+    // From the shared settings, where it was left out, or kept here from before the app looked.
+    const refused = [...new Set([...(Array.isArray(r.refused) ? r.refused : []), ...["folder", "home", "inbox", "inboxes", "notes", "template", "attachments"].map((k) => r[k]).filter(leadsOut)])];
     const whereText = h("span", { class: "repo-where" }, loc ? `On this device · ${r.local === "folder" ? "a folder" : "in this browser"}`
       : r.repo ? `${r.owner}/${r.repo} · ${r.branch}${r.folder ? ` · ${r.folder}/` : ""}` : "Fill in the fields below");
     if (r.local === "folder") local.folderName(r).then((n) => { if (n) whereText.textContent = `On this device · the folder ${n}`; });
@@ -8298,6 +8303,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
       h("span", {}, h("span", { class: "repo-name" }, r.label || "New repo"), h("br"), whereText),
       icon("chevron", "chev")),
     h("div", { class: "repo-fields" },
+      refused.length ? h("p", { class: "full bad refused-folder" }, notUsed(refused), " Correct it below, then press Save repos.") : null,
       loc ? h("p", { class: "full fine local-about" }, r.local === "folder"
         ? "Only on this device: not on GitHub, not on your other devices. The notes are the files in the folder you picked: your agent and other tools can read and change them, and Reload shows their changes. Each time the browser is opened again, it asks once before it lets the app into the folder."
         : "Only on this device, kept in this browser: not on GitHub, not on your other devices. It's lost if the browser's data is cleared (clearing the site's data, some private windows, or the browser making room), so download a copy now and then.") : null,
@@ -8342,11 +8348,12 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
   const drawn = structuredClone(app.repos); // as the form shows them: another tab may change the list while it's open
   if (adding || !app.repos.length) forms.append(newCard());
   const saveRepos = async () => {
-    const out = [...forms.querySelectorAll("details.repo-card input:not([type=checkbox], [name=label])")].find((i) => leadsOut(i.value.trim()));
+    const named = (i) => ["owner", "repo"].includes(i.name), paths = [...forms.querySelectorAll("details.repo-card input:not([type=checkbox], [name=label], [name=branch])")];
+    const out = paths.find((i) => (named(i) ? i.value.trim() && (!/^[\w.-]+$/.test(i.value.trim()) || leadsOut(i.value.trim())) : leadsOut(cleanDir(i.value))));
     if (out) {
       out.closest("details").open = true;
       out.focus();
-      return toast(`${out.value.trim()} can't be used: a . or .. part leads out of the vault.`, "error", 8000);
+      return toast(named(out) ? `${out.value.trim()} can't be ${out.name === "repo" ? "a repo's" : "an owner's"} name on GitHub.` : notUsed([out.value.trim()]), "error", 8000);
     }
     const ids = new Set();
     const repos = [...forms.querySelectorAll("details.repo-card")].map((card) => {
@@ -8356,7 +8363,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         if (!old) return null;
         ids.add(old.id);
         return {
-          ...old, label: v("label") || old.label, inbox: cleanDir(v("inbox")), inboxes: cleanDir(v("inboxes")), home: cleanDir(v("home")),
+          ...old, refused: undefined, label: v("label") || old.label, inbox: cleanDir(v("inbox")), inboxes: cleanDir(v("inboxes")), home: cleanDir(v("home")),
           notes: cleanDir(v("notes")), template: cleanDir(v("template")), attachments: cleanDir(v("attachments")), vault: card.querySelector("[name=vault]").checked,
         };
       }

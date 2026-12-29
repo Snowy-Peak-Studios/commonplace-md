@@ -2005,4 +2005,7 @@ test("a folder that leads out of the vault isn't taken from shared settings", ()
   assert.equal(taskSetupProblem(taskSetup({})), "");
   const r = parseMarker(JSON.stringify({ notes: "../../other/contents", template: "a/../b.md", folder: "..", inbox: "Notes/Inbox.md" }), "ann", "shared");
   assert.deepEqual([r.notes, r.template, r.folder, r.inbox], ["", "", "", "Notes/Inbox.md"]);
+  assert.deepEqual([...r.refused].sort(), ["..", "../../other/contents", "a/../b.md"]);
+  const plain = parseMarker('{"notes":"./Notes/","home":"./Home.md","inboxes":"/ ../x/"}', "ann", "shared");
+  assert.deepEqual([plain.notes, plain.home, plain.inboxes], ["Notes", "Home.md", ""], "a . part changes nothing, so it's left out");
 });

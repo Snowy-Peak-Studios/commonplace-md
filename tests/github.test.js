@@ -46,15 +46,16 @@ test("a path never leads out of its repo", async () => {
       const { urls, error } = await asked(work);
       assert.deepEqual(urls, [], `${path}: nothing is sent`);
       assert.equal(error?.status, 400);
-      assert.match(error.message, /leads out of the vault/);
+      assert.match(error.message, /can lead out of the vault/);
     }
   }
-  for (const other of [{ ...r, repo: ".." }, { ...r, owner: "ann/.." }, { ...r, owner: "%2e%2E" }]) {
-    for (const work of [(gh) => gh.readText(other, "a.md"), (gh) => gh.repo(other)]) {
+  for (const other of [{ ...r, repo: ".." }, { ...r, owner: "ann/.." }, { ...r, owner: "%2e%2E" }, { ...r, repo: ".\t." }, { ...r, repo: "other/contents/a.md#" }, { ...r, repo: "x\\..\\.." }]) {
+    for (const work of [(gh) => gh.readText(other, "a.md"), (gh) => gh.repo(other), (gh) => gh.headSha(other)]) {
       const { urls, error } = await asked(work);
       assert.deepEqual([urls, error?.status], [[], 400], JSON.stringify(other));
     }
   }
+  assert.deepEqual((await asked((gh) => gh.headSha({ ...r, branch: ".." }))).urls, []);
   const names = ["v1..2.md", "Notes/..draft.md", "a.../b.md", ".commonplace.json", "Tasks/What now...md"];
   for (const path of names) {
     const { urls, error } = await asked((gh) => gh.writeText(r, path, "text", null, "Add"));

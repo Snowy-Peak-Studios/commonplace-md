@@ -146,7 +146,7 @@ A task is a note in the tasks folder (`Tasks/` unless you change it), and its fi
   }
   ```
 
-Folders stay inside the vault: one with a `.` or `..` part isn't used, here or in the vault's other settings, and the app says why.
+Folders stay inside the vault: a path with a `..` part isn't used, here or in the vault's other settings, and Settings says so.
 
 **On a task's page**, the title comes first, then the fields that are on, as pickers and boxes (a list for choices, a date picker, a number, a page name for parent task, sprint and links) in the groups below, then the AI time estimate as one small line, then its other properties, folded until you open them. A change is saved at once: one line in one commit. Change several fields quickly and they're saved one after another; a field that waits is grey, with its new value. If the note has unsaved edits, the field changes with them and **Save** keeps both. A new note in the tasks folder starts with every field that's on, once a setup is saved.
 

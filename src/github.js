@@ -24,8 +24,9 @@ export class GitHubError extends Error {
 
 /** A path as a request's address has it. One with `..` in it would lead to another repo, so it's refused. */
 const encodePath = (path) => inVault(path).split("/").map(encodeURIComponent).join("/");
-function inVault(path) {
-  if (leadsOut(path)) throw new GitHubError(400, `${path} leads out of the vault, so the app doesn't use it. Look for a folder with .. in Settings or Task fields.`);
+/** The path itself; throws when it has a part that could lead out of the vault. */
+export function inVault(path) {
+  if (leadsOut(path)) throw new GitHubError(400, `${path} can lead out of the vault, so the app doesn't use it. Look for a folder with .. in it in Settings and Task fields.`);
   return path;
 }
 
@@ -158,6 +159,9 @@ export class GitHub {
    * { ok, status, statusText, headers, blob }.
    */
   async fetch(url, options, slowest = SLOWEST_UPLOAD) {
+    // The browser would work dots out, drop tabs and cut at a #, and so ask for another address than the one meant here.
+    const address = url.slice(API.length).split("?")[0];
+    if (leadsOut(address.replace(/%2e/gi, ".")) || /[\s\\#]/.test(address)) throw new GitHubError(400, "The vault's owner, repo or branch in Settings isn't a name GitHub can have.");
     const stop = new AbortController();
     let timer;
     const wait = (ms) => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), ms); };
@@ -187,8 +191,6 @@ export class GitHub {
   }
 
   async request(method, path, { body, accept, as = "json", owner, slowest } = {}) {
-    // The browser would work the dots out, and ask for another address than the one meant here.
-    if (leadsOut(path.split("?")[0].replace(/%2e/gi, "."))) throw new GitHubError(400, "That repo's name can't be used.");
     const res = await this.fetch(API + path, {
       method,
       cache: "no-store",

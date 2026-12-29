@@ -269,4 +269,4 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node empty-scenes.mjs <screenshots-folder>` opens an inbox with nothing waiting, a board with no tasks (with and without lanes), a search with no results, a vault that can't be reached and Settings, in a made-up vault, at three window sizes, light and dark. Each small scene must be sharp, move, fit the page and stand beside its words; stay still when the device asks for less motion; and go, without its words, when **Settings › Look › Art** hides it. **Add task** on the empty board must make a task that then shows on it.
 
-`node safe-folders.mjs <screenshots-folder>` checks that a folder with a `.` or `..` part, which could lead a save to another repo, is never used: from a vault's shared settings, typed in Settings or Task fields, or in an invite link. Each time the app says why.
+`node safe-folders.mjs <screenshots-folder>` checks that a folder with a `..` part, which could lead a save to another repo, is never used: from a vault's shared settings, typed in Settings or Task fields, or in an invite link. Each time the app says why.

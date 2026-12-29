@@ -29,7 +29,9 @@ try {
     const repo = { id: "garden", label: "Garden", local: "browser", owner: "", repo: "", branch: "", folder: "", home: "Board.md", inbox: "", notes: "Notes", vault: true };
     const files = { "Board.md": "# Board\n\n```board\n```\n", ".commonplace.json": JSON.stringify({ tasks: { folder: bad } }) };
     await new LocalSource().create(repo, { seed: Object.entries(files).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })) });
-    localStorage.setItem("commonplace:repos", JSON.stringify([repo]));
+    const old = { ...repo, id: "old", label: "Old", notes: "../Else", refused: ["../../shared/contents"] }; // as kept from shared settings, and from before
+    await new LocalSource().create(old, { seed: [{ path: "Board.md", bytes: new TextEncoder().encode("# Old\n") }] });
+    localStorage.setItem("commonplace:repos", JSON.stringify([repo, old]));
     history.replaceState(null, "", "#/garden/Board.md");
   }, BAD);
   await page.reload({ waitUntil: "networkidle0" });
@@ -42,7 +44,9 @@ try {
   console.log("PASS a new task goes in the usual folder, not where the shared settings lead");
 
   await page.goto(BASE + "#/settings?fields=garden", { waitUntil: "networkidle0" });
-  await shows("dialog[open]", `${BAD} in .commonplace.json isn't used`);
+  await shows("dialog[open]", `${BAD} isn't used`);
+  await page.click("dialog[open] .task-on input");
+  await shows("dialog[open] .refused-folder", "Save to correct it."); // it stays when a field changes
   await page.screenshot({ path: `${OUT}/task-fields.png` });
   const folder = "dialog[open] input[aria-label='Tasks folder']";
   assert.equal(await page.$eval(folder, (e) => e.value), "Tasks");
@@ -56,14 +60,19 @@ try {
   await page.goto(BASE + "#/settings", { waitUntil: "networkidle0" });
   await page.waitForSelector("details.repo-card [name=notes]");
   await page.$eval("details.repo-card [name=notes]", (e) => { e.value = "Notes/../../x"; });
+  assert.equal(await page.$eval("details.repo-card[data-id=old] .refused-folder", (e) => e.textContent), "../../shared/contents and ../Else aren't used: a path with .. in it can lead out of the vault. Correct it below, then press Save repos.");
+  assert.equal(await page.$("details.repo-card[data-id=garden] .refused-folder"), null);
   await page.$$eval("button", (all) => all.find((b) => b.innerText.trim() === "Save repos").click());
-  await shows("#toast", "Notes/../../x can't be used");
+  await shows("#toast", "Notes/../../x isn't used");
   assert.equal(await page.evaluate(() => document.activeElement.name), "notes", "the field to correct is in focus");
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("commonplace:repos"))[0].notes), "Notes");
   await page.screenshot({ path: `${OUT}/settings.png` });
-  await page.$eval("details.repo-card [name=notes]", (e) => { e.value = "v1..2/Notes"; });
+  await page.$eval("details.repo-card [name=notes]", (e) => { e.value = "./v1..2/Notes/"; });
+  await page.$eval("details.repo-card[data-id=old] [name=notes]", (e) => { e.closest("details").open = true; e.value = "Notes"; });
+  await page.screenshot({ path: `${OUT}/kept.png` });
   await page.$$eval("button", (all) => all.find((b) => b.innerText.trim() === "Save repos").click());
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("commonplace:repos"))[0].notes === "v1..2/Notes");
+  assert.equal(await page.evaluate(() => "refused" in JSON.parse(localStorage.getItem("commonplace:repos"))[1]), false, "saved, so there's nothing to say any more");
   console.log("PASS Settings says why and keeps the old folder; a name that only has dots in it is fine");
 
   for (const link of ["owner=ann&repo=..", "owner=ann&repo=shared&notes=..%2F..%2Fother"]) {

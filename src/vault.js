@@ -1779,6 +1779,8 @@ export function parseMarker(text, owner, repo) {
   const r = { owner, repo, label: (typeof data.label === "string" && data.label.trim()) || repo };
   r.branch = (typeof data.branch === "string" && data.branch.trim()) || "";
   for (const k of MARKER_PATHS) r[k] = cleanFolder(data[k]);
+  const refused = MARKER_PATHS.map((k) => plainFolder(data[k])).filter(leadsOut);
+  if (refused.length) r.refused = refused; // Settings says so
   r.home ||= "README.md";
   r.vault = data.vault === true;
   return r;
@@ -1839,7 +1841,8 @@ const PROP_NAME = /^[A-Za-z_][\w-]*$/;
 export const isFieldProp = (name) => PROP_NAME.test(name) && name.toLowerCase() !== "parent";
 const cleanValues = (list) => [...new Set((Array.isArray(list) ? list : []).filter((v) => typeof v === "string").map((v) => v.trim()).filter(Boolean))];
 const whole = (n, min, max, fallback) => (Number.isInteger(n) && n >= min && n <= max ? n : fallback);
-const plainFolder = (s) => (typeof s === "string" ? s.trim().replace(/^\/+|\/+$/g, "") : "");
+/** A path as someone types it, without what changes nothing: slashes at its ends, double ones and `.` parts (`./Notes/` is `Notes`). */
+export const plainFolder = (s) => (typeof s === "string" ? s.split("/").filter((part) => part.trim() && part.trim() !== ".").join("/").trim() : "");
 
 /** Whether a path has a `.` or `..` part, which would lead to another folder, or out of the vault. `v1..2.md` is a name like any other. */
 export const leadsOut = (path) => /(^|[\\/])\.{1,2}(?=[\\/]|$)/.test(String(path ?? ""));
@@ -1940,7 +1943,7 @@ export function taskSetupJson(setup) {
 export function taskSetupProblem(setup) {
   const seen = new Map();
   const out = [setup.folder, ...setup.fields.map((f) => f.folder)].find(leadsOut);
-  if (out) return `${out} can't be a folder here: a . or .. part leads out of it.`;
+  if (out) return `${out} can't be a folder here: a path with .. in it can lead out of the vault.`;
   for (const f of setup.fields) {
     if (!isFieldProp(f.prop)) {
       return `${f.label}: "${f.prop}" can't be a property name. Use letters, digits, _ and -, not starting with a digit${
