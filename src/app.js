@@ -32,6 +32,7 @@ import { store, readDrafts, packDrafts, upgradeRepo, sameRepo, samePlace, joinRe
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView } from "./print.js";
 import { exportPdf } from "./pdf-export.js";
+import { readHtmlPage, missesText } from "./html-page.js";
 import { noteCopy, saveNoteCopy } from "./note-export.js";
 import { aiTimeSamples, aiTimeEstimate, aiTimeLabel, aiMinutes } from "./ai-time.js";
 import { isPaused, isPausedStatus, canPause, pauseEdits, pauseClears, pausedMinutes, epicPaused, PAUSED } from "./task-pause.js";
@@ -275,7 +276,7 @@ const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const isPhone = () => !matchMedia("(min-width: 861px)").matches;
 const isWide = () => matchMedia("(min-width: 1180px)").matches;
 
-const TEXT_KINDS = { md: "md", markdown: "md", csv: "csv", tsv: "csv", base: "base", pdf: "pdf" };
+const TEXT_KINDS = { md: "md", markdown: "md", csv: "csv", tsv: "csv", base: "base", pdf: "pdf", html: "html", htm: "html" };
 // Files that aren't text: offered as a download. Anything else opens as text (and turns out binary if it holds a NUL).
 const BINARY = new RegExp("\\.(zip|7z|rar|gz|tgz|bz2|xz|tar|jar|apk|dmg|iso|msi|exe|dll|so|dylib|bin|wasm|class|pyc"
   + "|mp3|m4a|aac|flac|wav|ogg|opus|mid|mp4|m4v|mov|webm|mkv|avi|wmv|ttf|otf|woff2?|eot"
@@ -288,9 +289,11 @@ function kindOf(path) {
 }
 function iconFor(path) {
   const kind = kindOf(path);
-  if (kind === "text") return hasLanguage(path) ? "code" : "file";
+  if (isCode(kind)) return hasLanguage(path) ? "code" : "file";
   return { md: "file", csv: "table", base: "table", image: "image", pdf: "file" }[kind] || "blank";
 }
+/** Files whose source is edited as text with colours: any text file, and an HTML page. */
+const isCode = (kind) => kind === "text" || kind === "html";
 /** Files the app shows but never edits. */
 const viewOnly = (kind) => kind === "image" || kind === "media" || kind === "binary" || kind === "pdf" || kind === "base";
 
@@ -1100,9 +1103,9 @@ function renderHeader() {
     fill(title, h("span", { class: "name" }, app.pageTitle));
     title.title = "";
   }
-  const modes = f?.kind === "md" ? [["read", "Read"], ["edit", "Edit"]] : f?.kind === "csv" ? [["table", "Table"], ["file", "Text"]] : null;
+  const modes = f?.kind === "html" ? [["read", "Read"], ["edit", canEdit(f) ? "Edit" : "Source"]] : f?.kind === "md" ? [["read", "Read"], ["edit", "Edit"]] : f?.kind === "csv" ? [["table", "Table"], ["file", "Text"]] : null;
   const seg = $("#mode");
-  seg.hidden = !modes || !canEdit(f);
+  seg.hidden = !modes || (!canEdit(f) && f.kind !== "html");
   if (modes) {
     [...seg.children].forEach((b, i) => {
       fill(b, icon(modes[i][0]), h("span", { class: "label" }, modes[i][1]));
@@ -1579,7 +1582,7 @@ async function openFile(repo, tree, path, heading, nav) {
   }
   if (nav !== app.nav) return;
   // A file with an unknown name that turns out not to be text: offer it as a download instead.
-  if (kind === "text" && data.text.includes("\u0000")) {
+  if (isCode(kind) && data.text.includes("\u0000")) {
     app.file = { repo, path, kind: "binary", sha: data.sha };
     renderHeader();
     return showMain(fileView(repo, path, data.sha, "binary"));
@@ -1664,7 +1667,7 @@ function showLocked(f, now = false) {
 function renderFile() {
   const f = app.file;
   // A code file (a text file with colours) wears this device's code colours in the editor (editor.css).
-  const view = h("div", { class: `doc kind-${f.kind}${f.kind === "text" && hasLanguage(f.path) ? " code-file" : ""}` });
+  const view = h("div", { class: `doc kind-${f.kind}${isCode(f.kind) && hasLanguage(f.path) ? " code-file" : ""}` });
   f.dom = {
     view,
     banners: h("div", { class: "banners" }),
@@ -1677,7 +1680,7 @@ function renderFile() {
   if (f.kind === "md" && canEdit(f)) setupImageTools(f);
   view.append(f.dom.banners, h("div", { class: "panes" }, f.dom.editorPane, f.dom.preview));
   // Notes and text files get a handle on their right edge to set their width; tables and base files keep their own.
-  if (f.kind === "md" || f.kind === "text") view.append(f.dom.widthHandle = noteWidthHandle(f));
+  if (f.kind === "md" || isCode(f.kind)) view.append(f.dom.widthHandle = noteWidthHandle(f));
   showMain(view);
   f.dom.preview.addEventListener("click", onPreviewClick);
   if (!app.alignWatch) {
@@ -1700,7 +1703,7 @@ function renderFile() {
  * document.css draws it, a text file's column is 140 px wider, and in Edit mode with the reading view beside the
  * editor it holds two of them (twice the width, less 20).
  */
-const noteWidthFor = (f, columnWidth) => (f?.kind === "text" ? columnWidth - 140 : sideBySide(f) ? (columnWidth + 20) / 2 : columnWidth);
+const noteWidthFor = (f, columnWidth) => (isCode(f?.kind) ? columnWidth - 140 : sideBySide(f) ? (columnWidth + 20) / 2 : columnWidth);
 
 /** The handle's range and value for screen readers: from the narrowest to the room there is, and the width now. */
 function showNoteWidthValue(f) {
@@ -1793,7 +1796,7 @@ function noteWidthHandle(f) {
 function applyMode(focus = false, draw = renderPreview) {
   const f = app.file;
   if (!f?.dom) return;
-  const editing = f.kind === "text" || (app.mode === "edit" && f.kind !== "base" && canEdit(f));
+  const editing = f.kind === "text" || (app.mode === "edit" && f.kind !== "base" && (canEdit(f) || f.kind === "html")); // a page's source shows in a read-only repo too
   f.dom.view.classList.toggle("editing", editing);
   if (editing && !f.editor) {
     const tree = app.trees.get(f.repo.id);
@@ -1801,7 +1804,7 @@ function applyMode(focus = false, draw = renderPreview) {
       onChange: onTextChanged,
       resolve: (target) => tree.index.resolve(target, f.path),
       isMarkdown: f.kind === "md",
-      language: f.kind === "text" ? languageFor(f.path) : null,
+      language: isCode(f.kind) ? languageFor(f.path) : null,
       vault: f.repo.vault && f.kind === "md",
       readOnly: !canEdit(f),
       people: () => loadMentionable(f.repo),
@@ -1812,6 +1815,7 @@ function applyMode(focus = false, draw = renderPreview) {
   if (f.editor) setEditorText(f.editor, f.text);
   if (f.kind === "md" && (!editing || isWide())) draw();
   if (f.kind === "csv" && !editing) renderTable();
+  if (f.kind === "html" && !editing) renderHtmlPage(f);
   if (f.kind === "base") fill(f.dom.preview, h("h1", { class: "inline-title" }, baseName(f.path)), baseView(f.repo, f.path));
   if (editing && focus) f.editor.focus();
   updateLinkWarning();
@@ -1819,9 +1823,20 @@ function applyMode(focus = false, draw = renderPreview) {
   alignPanes(f);
 }
 
+/** An HTML file as a page, in a frame that can do nothing but show it (src/html-page.js). Never a blob address: that would be the app's own. */
+function renderHtmlPage(f) {
+  if (f.dom.pageText === f.text) return; // drawn already: it keeps its place
+  f.dom.pageText = f.text;
+  const page = readHtmlPage(f.text), misses = missesText(page);
+  fill(f.dom.preview,
+    misses ? h("p", { class: "fine html-misses" }, misses) : null,
+    page.html === null ? null : h("iframe", { class: "html-view", title: baseName(f.path), sandbox: "", referrerpolicy: "no-referrer", srcdoc: page.html }));
+}
+
 function setMode(mode) {
-  if (mode === "edit" && !canWrite()) return toast("You can read this repo but not change it.");
-  if (mode === "edit" && !canEdit(app.file)) return toast("This file isn't saved as UTF-8, so it can't be changed here.");
+  const guarded = mode === "edit" && app.file?.kind !== "html"; // a page's source can always be read
+  if (guarded && !canWrite()) return toast("You can read this repo but not change it.");
+  if (guarded && !canEdit(app.file)) return toast("This file isn't saved as UTF-8, so it can't be changed here.");
   const line = topLine(app.file);
   app.mode = mode;
   store.set("mode", mode);
@@ -9094,7 +9109,7 @@ function start() {
   document.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
-    else if (mod && e.key.toLowerCase() === "e" && (app.file?.kind === "md" || app.file?.kind === "csv") && canEdit(app.file)) {
+    else if (mod && e.key.toLowerCase() === "e" && (app.file?.kind === "html" || ((app.file?.kind === "md" || app.file?.kind === "csv") && canEdit(app.file)))) {
       e.preventDefault();
       setMode(app.mode === "edit" ? "read" : "edit");
     } else if (mod && e.key.toLowerCase() === "k") {

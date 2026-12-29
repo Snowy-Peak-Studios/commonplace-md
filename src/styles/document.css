@@ -9,8 +9,8 @@
 .note-column .doc { max-width: 760px; }
 .note-custom .doc { max-width: var(--note-w, 960px); }
 .doc.kind-csv, .note-column .doc.kind-csv, .note-custom .doc.kind-csv { max-width: none; padding-left: 24px; padding-right: 24px; }
-.note-column .doc.kind-text { max-width: 900px; }
-.note-custom .doc.kind-text { max-width: calc(var(--note-w, 960px) + 140px); }
+.note-column .doc.kind-text, .note-column .doc.kind-html { max-width: 900px; }
+.note-custom .doc:is(.kind-text, .kind-html) { max-width: calc(var(--note-w, 960px) + 140px); }
 .editor-pane { display: none; }
 .doc.editing .editor-pane { display: block; }
 .doc.editing .preview, .doc.editing .table-pane { display: none; }
@@ -41,7 +41,7 @@ body.note-resizing { cursor: col-resize; user-select: none; }
 @media print { .note-resize { display: none; } }
 /* On a phone a note always uses the whole width, with no handle. */
 @media (max-width: 860px) {
-  .note-custom .doc, .note-custom .doc.kind-text { max-width: none; }
+  .note-custom .doc, .note-custom .doc:is(.kind-text, .kind-html) { max-width: none; }
   .note-resize { display: none; }
 }
 
@@ -103,6 +103,15 @@ a.btn { text-decoration: none; }
 a.btn[aria-disabled] { opacity: 0.5; pointer-events: none; }
 .pdf-wrap { display: flex; flex-direction: column; gap: 10px; padding: 14px 24px 18px; height: calc(100dvh - var(--bar-h)); }
 .pdf-wrap .file-actions { justify-content: flex-end; }
+/* An HTML file as a page: it fills the room below the bar and scrolls inside. It always gets a light sheet, as most pages count on one. */
+#main:has(> .doc.kind-html:not(.editing)) { display: flex; flex-direction: column; overflow: hidden; }
+#main:has(> .doc.kind-html:not(.editing))::after { display: none; }
+.doc.kind-html:not(.editing) { box-sizing: border-box; flex: 1; min-height: 0; width: 100%; max-width: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 24px 18px; }
+.doc.kind-html:not(.editing) :is(.panes, .table-pane) { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; }
+.doc.kind-html:not(.editing) .banners { margin: 0; }
+.doc.kind-html:not(.editing) :is(.editor-pane, .note-resize, .banners:not(:has(> :not([hidden])))) { display: none; }
+.html-misses { margin: 0; }
+.html-view { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; color-scheme: light; }
 .pdf-view { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-soft); }
 .more-rows { margin: 12px 0 4px; }
 

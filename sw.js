@@ -89,6 +89,7 @@ const SHELL = [
   "src/formatting.js",
   "src/github.js",
   "src/help.js",
+  "src/html-page.js",
   "src/icons.js",
   "src/inbox-overview-view.js",
   "src/inbox-overview.js",

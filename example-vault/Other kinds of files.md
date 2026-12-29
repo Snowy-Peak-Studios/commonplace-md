@@ -10,6 +10,7 @@ A vault can hold more than notes. Keep data, scripts, PDFs and pictures next to 
 |---|---|
 | [[Reading list.csv\|Reading list]] | A CSV file: a table you can edit, or its text. Quotes, commas and line breaks in cells, and `;` as the separator, are kept as they are |
 | [[Pantry.tsv\|Pantry]] | A TSV file: the same, with tabs between the cells |
+| [[Garden report.html\|Garden report]] | An HTML page: **Read** shows the page, **Edit** its source |
 | [[settings.json]] | JSON, as text with colours |
 | [[word_count.py]] | A Python script, as text with colours |
 | [[An example PDF.pdf\|An example PDF]] | A PDF: shown in the page where the browser can (on a computer), and always with **Open in a new tab** and **Download** |
@@ -21,7 +22,8 @@ A vault can hold more than notes. Keep data, scripts, PDFs and pictures next to 
 
 - **Notes** (`.md`): read, or edited with colours for the Markdown.
 - **Tables** (`.csv`, `.tsv`): a table or the text. A big table shows 500 rows at a time.
-- **Text with colours**: JSON, YAML, TOML, INI, HTML, XML, CSS, JavaScript, TypeScript, Python, shell, PowerShell, SQL, Go, Rust, C, C++, C#, Java, Kotlin, Lua, Ruby, diffs and Dockerfiles. Any other text file opens as plain text.
+- **HTML pages** (`.html`, `.htm`): shown as a page, kept apart from your notes. Its scripts don't run, its links don't open, and it loads nothing from the web, so a page someone else made can't do any harm.
+- **Text with colours**: JSON, YAML, TOML, INI, XML, CSS, JavaScript, TypeScript, Python, shell, PowerShell, SQL, Go, Rust, C, C++, C#, Java, Kotlin, Lua, Ruby, diffs and Dockerfiles. Any other text file opens as plain text.
 - **Pictures** (`.png`, `.jpg`, `.gif`, `.webp`, `.svg` and more): shown.
 - **PDFs**: shown in the page, or opened in a new tab.
 - **Audio and video** (`.mp3`, `.m4a`, `.wav`, `.ogg`, `.flac`, `.mp4`, `.webm`, `.mov` and more): a small player (below).

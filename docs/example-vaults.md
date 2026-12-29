@@ -73,6 +73,7 @@ example-vault/
 ├── Data/
 │   ├── Reading list.csv         a CSV file, opened as a table
 │   ├── Pantry.tsv               a TSV file: tabs between the cells, commas inside them
+│   ├── Garden report.html       an HTML page: Read shows the page, Edit its source
 │   ├── settings.json            JSON, opened as text with colours
 │   └── word_count.py            a Python script, opened as text with colours
 └── Attachments/
