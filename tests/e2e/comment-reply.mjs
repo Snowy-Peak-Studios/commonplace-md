@@ -80,6 +80,8 @@ try {
     for (let i = 0; i < 12; i++) { await page.keyboard.press('Enter'); await page.keyboard.type('More'); }
     const full = await box();
     assert.ok(full.height < 220 && full.scrolls, `a long comment scrolls inside the box: ${JSON.stringify(full)}`);
+    // Emptied, so leaving the note asks nothing.
+    await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control'); await page.keyboard.press('Backspace');
   }
   console.log('PASS the Comments box is one line when empty, grows with its text, then scrolls (desktop and phone, light and dark)');
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);

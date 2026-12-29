@@ -651,13 +651,16 @@ function renderNudge() {
   $("#nudge").hidden = !tree?.newer;
 }
 
-/** Reads the repo again from GitHub, asking first when the open note has unsaved changes or text in its New tasks box. */
+/** Reads the repo again from GitHub, asking first, once, when the open note has text that would be lost. */
 async function reloadFromGitHub() {
   if (app.file?.imageUpload) return toast("Wait for the upload to finish.", "info");
-  const typed = hasCaptureDraft(app.file), lost = app.file?.dirty
-    ? `Your unsaved changes to this note${typed ? ", and the text in the New tasks box that isn't added yet," : ""} will be lost.`
-    : typed ? "The text in the New tasks box isn't added yet and will be lost." : "";
-  if (lost && !(await confirmDialog(isLocal(app.repo) ? "Reload the notes?" : "Reload from GitHub?", lost, "Reload", true))) return;
+  const lost = [
+    app.file?.dirty && "your unsaved changes to this note",
+    hasCaptureDraft(app.file) && "the text in the New tasks box that isn't added yet",
+    hasCommentDraft(app.file) && "your comment that isn't posted yet",
+  ].filter(Boolean);
+  const text = `This will be lost: ${new Intl.ListFormat("en").format(lost)}.`;
+  if (lost.length && !(await confirmDialog(isLocal(app.repo) ? "Reload the notes?" : "Reload from GitHub?", text, "Reload", true))) return;
   if (app.file) dropDraft(app.file);
   if (app.repo) {
     app.trees.delete(app.repo.id);
@@ -1316,8 +1319,12 @@ async function mayLeave(depthBefore) {
     toast("Wait for the upload to finish.", "info");
     return restoreNoteRoute(f, depthBefore);
   }
-  if (hasCaptureDraft(f)) {
-    const leave = await confirmDialog("Leave unapplied ideas?", "Use Add or Keep changes before leaving to keep the text in the New tasks box. Leaving now discards that text.", "Leave without adding", true);
+  if (hasBoxText(f)) {
+    const leave = await confirmDialog(...(!hasCommentDraft(f)
+      ? ["Leave unapplied ideas?", "Use Add or Keep changes before leaving to keep the text in the New tasks box. Leaving now discards that text.", "Leave without adding"]
+      : hasCaptureDraft(f)
+        ? ["Leave without adding or posting?", "The text in the New tasks box isn't added yet, and your comment isn't posted yet. Leaving now discards both.", "Leave anyway"]
+        : ["Leave without posting?", "Press Post before leaving to keep your comment. Leaving now discards it.", "Leave without posting"]), true);
     if (!leave) return restoreNoteRoute(f, depthBefore);
   }
   if (!f.dirty) return true;
@@ -3788,6 +3795,17 @@ function hasCaptureDraft(f) {
 
 // ---- comments: inline posting in a Markdown note ----
 
+/** Whether a comment is typed but not posted; the mention the box starts a reply with doesn't count. */
+function hasCommentDraft(f) {
+  return !!f?.commentEditors?.some((c) => {
+    const typed = c?.view.state.doc.toString().trim();
+    return typed && typed !== c.suggested.trim();
+  });
+}
+
+/** Text typed in the note's boxes: it's in neither the note nor its draft, so it goes when the note closes. */
+const hasBoxText = (f) => hasCaptureDraft(f) || hasCommentDraft(f);
+
 function fillComments(root, f) {
   const previous = f.commentEditors ?? [];
   const boxes = canEdit(f)
@@ -4237,7 +4255,7 @@ window.addEventListener("storage", (event) => {
     if (none && app.repos.length && !$("#main .settings-page")) route(); // the first vault: no more "nothing here yet"
     const open = app.file?.repo;
     if (open && had.some((r) => r.id === open.id) && !app.repos.some((r) => r.id === open.id)) {
-      toast(`${open.label} was removed in another tab. ${app.file.dirty || hasCaptureDraft(app.file) ? "Copy the text you haven't saved before you leave this note." : app.repos.length ? "Pick another vault to go on." : ""}`, "error", 12000);
+      toast(`${open.label} was removed in another tab. ${app.file.dirty || hasBoxText(app.file) ? "Copy the text you haven't saved before you leave this note." : app.repos.length ? "Pick another vault to go on." : ""}`, "error", 12000);
     }
   }
   if (event.key === "commonplace:vaultFolders") renderRepoPicker();
@@ -6833,7 +6851,7 @@ function unsavedIn(repo, path) {
   if (f.imageUpload) return "an upload under way";
   if (f.dirty) return "unsaved changes";
   if (hasCaptureDraft(f)) return "ideas in its New tasks box that aren't added yet";
-  return f.commentEditors?.some((c) => c && c.view.state.doc.toString().trim() !== c.suggested.trim()) ? "a comment that isn't posted yet" : "";
+  return hasCommentDraft(f) ? "a comment that isn't posted yet" : "";
 }
 
 /** Why a note can't be moved, or "". The pages the vault's settings name by their path stay where the settings say. */
@@ -8230,7 +8248,7 @@ async function removeLocalVault(r) {
     toast(`${r.label} changed in another tab, so nothing was removed. Look at the list again.`, "error");
     return refreshSettings();
   }
-  if (app.file?.repo.id === r.id && (app.file.dirty || hasCaptureDraft(app.file))) return toast(`Not removed: ${shownName(app.file.path)} has unsaved changes. Save or discard them first.`, "error");
+  if (app.file?.repo.id === r.id && (app.file.dirty || hasBoxText(app.file))) return toast(`Not removed: ${shownName(app.file.path)} has unsaved changes. Save or discard them first.`, "error");
   try { await local.remove(r); } catch (e) { toast(e.message, "error"); }
   keepRepos(app.repos.filter((x) => x.id !== r.id));
   const open = readingVault() && app.repo.id === r.id;
@@ -9103,7 +9121,7 @@ function start() {
   addEventListener("pagehide", flushDraft);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else { checkForNewer(); uploadWaiting(); } });
   setInterval(() => { checkForNewer(); if (!document.hidden) readFailedSetups(); uploadWaiting(); }, CHECK_EVERY);
-  addEventListener("beforeunload", (e) => { if (app.file?.dirty || taskTurns.size || app.file?.imageUpload || hasCaptureDraft(app.file)) e.preventDefault(); });
+  addEventListener("beforeunload", (e) => { if (app.file?.dirty || taskTurns.size || app.file?.imageUpload || hasBoxText(app.file)) e.preventDefault(); });
   // Drawn at once, a button of the task's form would be gone between the press and its click.
   matchMedia("(min-width: 1180px)").addEventListener("change", () => applyMode(false, redrawNote));
   // Diagrams are drawn in the scheme's colours, so a scheme change redraws them.

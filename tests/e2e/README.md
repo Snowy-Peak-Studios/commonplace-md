@@ -137,7 +137,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## Calendar and the copy on this device
 
-`node calendar.mjs <screenshots-folder>` and `node device-copy.mjs <screenshots-folder>` use fictional vaults with every GitHub request answered in the script. The first checks the calendar block; the second closes the app part of the way through a download and checks what the next start shows, and that dropping or moving a copy asks first while a save waits. No real repository is changed.
+`node calendar.mjs <screenshots-folder>` and `node device-copy.mjs <screenshots-folder>` use fictional vaults with every GitHub request answered in the script. The first checks the calendar block; the second closes the app part of the way through a download and checks what the next start shows, that dropping or moving a copy asks first while a save waits, and that **Allow the folder** keeps the open note's unsaved text. No real repository is changed.
 
 `node remove-vault.mjs <screenshots-folder>` checks that removing a vault, or disconnecting, offers to delete its notes from this browser, names a save that isn't on GitHub first, and lists the notes that were kept. Its vaults are fictional too.
 
@@ -173,7 +173,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## New tasks box
 
-`node newtasks.mjs <screenshots-folder>` and `node capture-attachments.mjs <screenshots-folder>` use fictional vaults kept in the browser and fail on any GitHub call. The first checks that Add saves the note at once, a failed save (the ideas stay as an unsaved change, also through a draft), an edit made by another tool, Windows line endings, editing the list, and that every Reload asks before it drops text that isn't added yet. The second checks pasted and picked files. Desktop/phone light/dark screenshots.
+`node newtasks.mjs <screenshots-folder>` and `node capture-attachments.mjs <screenshots-folder>` use fictional vaults kept in the browser and fail on any GitHub call. The first checks that Add saves the note at once, a failed save (the ideas stay as an unsaved change, also through a draft), an edit made by another tool, Windows line endings, editing the list, that every Reload asks before it drops text that isn't added yet, and that Reload, leaving the note and closing the tab ask before they drop a comment that isn't posted (one question for a comment and an idea, none for an empty box or a posted comment). The second checks pasted and picked files. Desktop/phone light/dark screenshots.
 
 ## Changing properties
 

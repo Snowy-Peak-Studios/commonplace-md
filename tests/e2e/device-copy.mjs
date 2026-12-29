@@ -230,5 +230,38 @@ try {
   assert.deepEqual(await pending(), []);
   console.log("PASS leaving a folder says its files stay; the same folder picked again keeps what waits");
   console.log("PASS once agreed the copy is dropped, and with nothing waiting nothing is asked");
+
+  // Opened again, the browser wants an OK for the folder first. "Allow the folder" keeps all that's typed in the open note.
+  docs["Talk.md"] = "# Talk\n\n```new-tasks\nowner: Ann Example\n- An old idea\n```\n\n```comments\n```\n";
+  online = true;
+  await later.evaluateOnNewDocument(() => {
+    let allowed = false; window.__allowed = () => allowed;
+    FileSystemHandle.prototype.queryPermission = async () => (allowed ? "granted" : "prompt");
+    FileSystemHandle.prototype.requestPermission = async () => { allowed = true; return "granted"; };
+  });
+  await later.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
+  await later.goto(BASE + "#/copy/Talk.md");
+  await later.reload({ waitUntil: "load" });
+  await later.waitForSelector(".newtasks-add textarea");
+  await later.waitForSelector(".comment-add .cm-content");
+  await later.waitForFunction(() => /Allow the folder/.test(document.querySelector("#local-note").textContent));
+  await later.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Edit").click());
+  await later.waitForSelector(".editor-pane .cm-content");
+  await later.click(".editor-pane .cm-line");
+  await later.keyboard.type("Unsaved words. ");
+  await later.evaluate(() => [...document.querySelectorAll("#mode button")].find((b) => b.textContent.trim() === "Read").click());
+  await later.waitForFunction(() => /Unsaved words/.test(document.querySelector(".preview").innerText));
+  await later.click(".newtasks-add textarea"); await later.keyboard.type("An idea in the box");
+  await later.click(".comment-add .cm-content"); await later.keyboard.type("A comment not posted");
+  const typed = () => later.evaluate(() => ({ unsaved: /Unsaved words/.test(document.querySelector(".preview")?.innerText ?? "") && !document.querySelector("#save-btn").disabled,
+    idea: document.querySelector(".newtasks-add textarea")?.value, comment: document.querySelector(".comment-add .cm-content")?.innerText.trim(), asked: !!document.querySelector("dialog[open]") }));
+  const all = { unsaved: true, idea: "An idea in the box", comment: "A comment not posted", asked: false };
+  assert.deepEqual(await typed(), all);
+  await later.evaluate(() => [...document.querySelectorAll("#local-note button")].find((b) => b.textContent.trim() === "Allow the folder").click());
+  await new Promise((r) => setTimeout(r, 2500)); // time to draw the note again, if it would
+  await later.screenshot({ path: `${OUT}/device-copy-allowed.png` });
+  assert(await later.evaluate(() => window.__allowed()), "the browser was asked for the folder");
+  assert.deepEqual(await typed(), all, "after Allow the folder");
+  console.log("PASS Allow the folder keeps unsaved changes, an idea in the box and a comment that isn't posted");
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
 } finally { await browser.close(); }

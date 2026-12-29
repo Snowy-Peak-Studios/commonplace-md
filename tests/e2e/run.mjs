@@ -685,6 +685,9 @@ check(await page.$$eval(commentOption, (options) => options.some((option) => opt
 const commentPerson = await page.$$eval(commentOption, options => options.find(o => o.textContent.includes("@your-github-login"))?.id);
 await page.click(`${commentOption}[id="${commentPerson}"]`);
 check(await commentText() === replyDraft + "Ask @your-github-login", "choosing a person completes the mention in the comment");
+// Emptied, so leaving the note later asks nothing about it.
+await page.keyboard.down("Control"); await page.keyboard.press("a"); await page.keyboard.up("Control"); await page.keyboard.press("Backspace");
+check(await commentText() === "", "the comment box can be emptied");
 await page.click('.note-section[data-section="work-history"] > summary');
 check(await page.$eval('.note-section[data-section="work-history"]', (history) => history.open), "Work History opens to show its entries");
 await page.click(criteriaSelector + ":not([checked])");

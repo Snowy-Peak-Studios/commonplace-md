@@ -145,6 +145,8 @@ try {
   assert(await page.$eval(".preview", (e) => /hello/.test(e.innerText)), "the comments still show");
   await redraw(false);
   assert(await page.$eval(".comment-input", (e) => /Half a comment/.test(e.textContent)), "the typed comment is back");
+  await page.click(".comment-input .cm-content"); // emptied, so leaving the note asks nothing
+  await page.keyboard.down("Control"); await page.keyboard.press("a"); await page.keyboard.up("Control"); await page.keyboard.press("Backspace");
   console.log("PASS a block that fails after loading says so, and a typed comment survives");
 
   await page.evaluate(() => { location.hash = "#/garden/Tasks/Weed.md"; });
