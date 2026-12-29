@@ -7713,14 +7713,15 @@ const inUse = (f) => f.dirty || hasBoxText(f) || !!f.imageUpload || app.saving |
  */
 async function readCopy(r) {
   renderHeader(); // the folder isn't asked for any more
+  const open = app.file, sha = open?.sha;
   let tree;
   try { tree = await loadTree(r, true); } catch (e) { return toast(`The folder is allowed, but the files couldn't be read again: ${e.message}`, "error"); }
   if (app.repo !== r) return;
   renderTree();
   renderShortcuts();
   const f = app.file;
-  // With no connection the folder can be behind what's open: that stays.
-  if (f?.repo === r && !tree.offline && tree.files.get(f.path) !== f.sha && !inUse(f)) {
+  // With no connection the folder can be behind what's open, and so can the list when a save ended meanwhile: the note stays.
+  if (f?.repo === r && f === open && f.sha === sha && !tree.offline && tree.files.get(f.path) !== f.sha && !inUse(f)) {
     closeFile();
     return route();
   }
@@ -7786,7 +7787,7 @@ function renderLocalNote() {
       const nav = app.nav;
       if (!(await mirror.allow(r))) return toast("The browser didn't allow the folder.", "error");
       if (app.repo !== r) return forgetTrees([r.id]);
-      if (app.file || nav !== app.nav) return readCopy(r);
+      if (app.file || nav !== app.nav || parseHash().parts[0] === "settings") return readCopy(r); // Settings keeps what's typed in it
       app.trees.delete(r.id);
       el.dataset.key = "";
       app.repo = null;

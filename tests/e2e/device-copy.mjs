@@ -331,5 +331,16 @@ try {
   await allowedView("on a page only the folder has");
   await later.waitForFunction(() => document.querySelector(".preview h1")?.textContent.trim() === "Extra");
   console.log("PASS Allow the folder works with no note open too");
+
+  // In Settings, what's typed in its fields stays too.
+  await openAgain("#/copy/Cheese.md", () => /From the folder|Version 3/.test(document.querySelector(".preview")?.innerText ?? ""));
+  await later.evaluate(() => { location.hash = "#/settings"; });
+  await later.waitForSelector('#main input[type="password"]');
+  await barShows();
+  await later.$eval('#main input[type="password"]', (e) => { e.value = "typed, not saved"; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  await allowFolder();
+  await allowedView("in Settings");
+  assert.equal(await later.$eval('#main input[type="password"]', (e) => e.value), "typed, not saved", "a field in Settings keeps its text");
+  console.log("PASS Allow the folder in Settings keeps what's typed there");
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
 } finally { await browser.close(); }
