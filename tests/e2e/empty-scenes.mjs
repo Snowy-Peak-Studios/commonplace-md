@@ -55,6 +55,10 @@ try {
       ".commonplace.json": JSON.stringify({ tasks: { folder: "Jobs", fields: { status: { prop: "stage", values: ["To Do", "Testing", "Done"] }, type: { on: true } } } }),
       "Template.md": "---\nstage:\n---\n\n# {{title}}\n",
       "Later.md": "# Later\n\n```board\ncolumns: Testing, Done\n```\n",
+      "Mine.md": "# Mine\n\n```needs-attention\nshow: assignments\nowner: Ann Example\n```\n",
+      "Jobs/Mend the roof.md": "---\nstage: To Do\ntype: Epic\n---\n\n# Mend the roof\n",
+      "Old/Tasks/Sweep.md": "# Sweep\n",
+      "Finished.md": "# Finished\n\n```board\ncolumns: Done\n```\n",
       "Bugs.md": "# Bugs\n\n```board\ntype: Bug\n```\n",
     }).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })) });
     localStorage.setItem("commonplace:repos", JSON.stringify([repo, far, shed]));
@@ -163,6 +167,32 @@ try {
   await go("#/shed/Bugs.md", ".scene-mug");
   await holds(async () => assert.equal(flat(await page.$eval(".task-board .scene-state", (e) => e.innerText)), "Nothing on the board. Take a break."));
   console.log("PASS a new task starts in one of the board's own columns; a board that filters its tasks offers no button");
+
+  // Notes in another folder called Tasks aren't this vault's tasks: the box doesn't look at them, so it doesn't miss them.
+  await go("#/shed/Mine.md", ".attention-done .scene-cat");
+  await page.reload({ waitUntil: "networkidle0" });
+  await page.waitForSelector(".attention-done .scene-cat");
+  // A note that can't be read: the box says so instead of "All done", and an empty board keeps its columns.
+  await go("#/shed/Finished.md", ".scene-mug");
+  await page.evaluate(async () => {
+    const { LocalSource } = await import("./src/local.js"), repo = JSON.parse(localStorage.getItem("commonplace:repos")).find((r) => r.id === "shed");
+    await new LocalSource().writeText(repo, "Jobs/Broken.md", "---\nstage: Testing\n---\n", null, "Add");
+    for (const name of ["readText", "readBlobText"]) {
+      const real = LocalSource.prototype[name];
+      LocalSource.prototype[name] = async function (r, what, ...rest) {
+        const found = await real.call(this, r, what, ...rest);
+        if ((found.text ?? found) === "---\nstage: Testing\n---\n") throw new Error("made to fail");
+        return found;
+      };
+    }
+    document.querySelector("#reload-btn").click();
+  });
+  await page.waitForSelector(".task-board .board-unread");
+  await holds(async () => assert.deepEqual([await page.$(".task-board .scene"), await page.$$eval(".board-column", (e) => e.length)], [null, 1]));
+  await go("#/shed/Mine.md", ".attention-list");
+  await holds(async () => assert.match(await page.$eval(".attention-list", (e) => e.innerText), /^1 note couldn't be read just now/));
+  assert.equal(await page.$(".attention .scene"), null);
+  console.log("PASS a box counts only the notes it looks through, and says when one can't be read; so does an empty board");
 
   // The browser's storage fails: a vault on this device isn't "offline", and nothing says its notes are safe.
   const broken = await browser.newPage();

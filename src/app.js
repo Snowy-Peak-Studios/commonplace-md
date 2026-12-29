@@ -4330,10 +4330,10 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
     !seen && canMark ? h("button", { class: "btn small ghost attention-seen-btn", type: "button", title: "Mark it as seen: it folds under Seen, and the Inbox dot stops counting it", onclick: () => markSeen([m]) }, icon("check"), "Seen") : null,
     h("span", { class: "attention-text" }, m.text));
   // How many of the notes this block looks through couldn't be read: with those missing, "All done" could be wrong.
-  const unreadFor = (all, tasks) => {
+  const unreadNow = () => {
     const mentions = baseCache("mentions5", repo), props = baseCache("baseProps", repo), setup = taskSetupOf(repo);
-    return [...tree.files].filter(([p, sha]) => (all && /\.md$/i.test(p) && !Object.hasOwn(mentions, sha))
-      || (tasks && (isTaskPath(p) || isSetupTask(setup, p)) && !Object.hasOwn(props, sha))).length;
+    return [...tree.files].filter(([p, sha]) => (askM && /\.md$/i.test(p) && !Object.hasOwn(mentions, sha))
+      || (((askQ && isTaskPath(p)) || ((askR || askA) && isSetupTask(setup, p))) && !Object.hasOwn(props, sha))).length;
   };
   Promise.all([
     askR ? loadReviews(repo, owner, login, reviewStatuses, true) : [],
@@ -4373,7 +4373,7 @@ function attentionBox(repo, { owner = "", login = "", show = ["questions", "ment
       ...reviews.map(reviewRow), ...asked.map(questionRow),
       ...assigned.open.map((t) => assignmentRow(t)), ...ms.open.map((m) => mentionRow(m)),
     ].filter(Boolean);
-    const unread = rows.length ? 0 : unreadFor(!!askM, !!(askR || askQ || askA));
+    const unread = rows.length ? 0 : unreadNow();
     if (unread) rows.push(h("li", { class: "muted", role: "status" }, `${unread} ${unread === 1 ? "note" : "notes"} couldn't be read just now, so something may be missing. Reload to try again.`));
     else if (!rows.length) rows.push(h("li", { class: "attention-done" }, sceneState("cat", "All done.", "Nothing needs you right now.")));
     if (answered.length) rows.push(h("li", { class: "attention-answered" }, h("details", {}, h("summary", { class: "muted", title: "Your answers are on these tasks. Each leaves the list once the agent acts on it." }, `Answered, waiting for the agent (${answered.length})`), h("ol", { class: "attention-list" }, answered.map(questionRow)))));
