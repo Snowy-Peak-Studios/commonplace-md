@@ -384,6 +384,21 @@ test("no ingredient goes missing without a word: numbered lists, text and tables
   assert.deepEqual(raw("## Ingredients\n\n- ~~200 g butter,\n  soft~~\n- 1 egg\n"), ["1 egg"], "an item struck out over two lines isn't bought");
 });
 
+test("numbered steps after numbered ingredients aren't bought, and a dated note is no amount", () => {
+  const raw = (text) => readRecipe(text).items.map((x) => x.raw);
+  assert.deepEqual(raw("**Ingredients**\n\n1. 200 g flour\n2. Salt\n\n1. Mix.\n2. Bake.\n"), ["200 g flour", "Salt"]);
+  assert.deepEqual(raw("**Ingredients**\n\n1. 200 g flour\n1. Salt\n1. 2 eggs\n"), ["200 g flour", "Salt", "2 eggs"], "every number may be 1");
+  assert.deepEqual(readRecipe("## Ingredients\n\n- 1 egg\n\n## Method\n\n1. Mix.\n\n## Changes\n\n- 2026-01-02 less salt\n- 2.1.2026 more salt\n").notes, []);
+});
+
+test("a huge recipe is read quickly", () => {
+  const body = "## Ingredients\n\n- 1 egg\n\n", start = performance.now();
+  for (const [head, line] of [["## Method", "1. Mix"], ["## Method", "- 2 eggs"], ["## For the sauce", "- 2 eggs"], ["**Ingredients**", "1. Mix"], ["**Ingredients**", "1. a\n2. 2 eggs"], ["**Ingredients**", "- a\n1. b"], ["", "## For x\n- 1 egg"], ["## Method", "## Part\n1. Mix"]]) {
+    const text = `${body}${head}\n\n`; readRecipe(text + `${line}\n`.repeat(Math.floor((199000 - text.length) / (line.length + 1))));
+  }
+  assert.ok(performance.now() - start < 15000, `${Math.round(performance.now() - start)} ms`);
+});
+
 test("“for 2 box” is a number of boxes, not a doubling", () => {
   const m = parseMeal("[[A]] for 2 box");
   assert.deepEqual([m.thing, m.multiply, m.why], ["box", null, ""]);

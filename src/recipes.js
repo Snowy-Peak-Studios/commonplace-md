@@ -283,11 +283,16 @@ export function readRecipe(text, heading = "") {
 
   // The list right under a heading, and whether it's mostly clear amounts.
   const listAt = lines.map((l) => { const m = l.title === undefined && (BULLET.exec(l.text.replace(/^\s*(?:>\s*)+/, "")) ?? NUMBERED.exec(l.text)); return m ? plainText(m[2]) : ""; });
-  const amounts = (item) => { const x = parseIngredient(item); return x.clear ? !NOT_INGREDIENTS.test(x.name) : /^\d/.test(item) && !/time/.test(x.why) && !NOT_INGREDIENTS.test(item.replace(/^[\d\s.,–-]+/, "")); };
+  const amounts = (item) => { if (/^\d{1,4}([-./])\d{1,2}\1\d/.test(item)) return false; const x = parseIngredient(item); return x.clear ? !NOT_INGREDIENTS.test(x.name) : /^\d/.test(item) && !/time/.test(x.why) && !NOT_INGREDIENTS.test(item.replace(/^[\d\s.,–-]+/, "")); };
   const listUnder = (i) => { const end = lines.findIndex((l, j) => j > i && l.title !== undefined); return listAt.slice(i + 1, end < 0 ? undefined : end).filter(Boolean); };
   // A numbered list may be the ingredients or the steps: all its items decide together.
-  const numberedFrom = (i) => { const end = lines.findIndex((l, j) => j > i && (l.title !== undefined || BULLET.test(l.text))); return lines.slice(i, end < 0 ? undefined : end).map((l, j) => (NUMBERED.test(l.text) ? listAt[i + j] : "")).filter(Boolean); };
-  const mostly = (i) => { const list = listUnder(i); return list.length > 0 && list.filter(amounts).length * 2 >= list.length; };
+  // One that starts again at 1 is another list.
+  let before = 0;
+  const again = lines.map((l) => { if (l.title !== undefined) before = 0; const n = /^(\d{1,9})[.)]\s/.exec(l.text); if (!n) return false; const is = Number(n[1]) === 1 && before > 1; before = Number(n[1]); return is; });
+  const numberedFrom = (i) => { const end = lines.findIndex((l, j) => j > i && (l.title !== undefined || again[j] || BULLET.test(l.text))); return lines.slice(i, end < 0 ? undefined : end).map((l, j) => (NUMBERED.test(l.text) ? listAt[i + j] : "")).filter(Boolean); };
+  const known = new Map(); // once for each heading: a recipe may be long
+  const mostly = (i) => { if (!known.has(i)) known.set(i, mostlyUnder(i)); return known.get(i); };
+  const mostlyUnder = (i) => { const list = listUnder(i); return list.length > 0 && list.filter(amounts).length * 2 >= list.length; };
 
   // Each line's part: the ingredients, the preferences, or neither.
   let part = "", level = 0, headed = false, steps = false, bullets = false, counted = false, words = false;
@@ -297,10 +302,10 @@ export function readRecipe(text, heading = "") {
         if (BULLET.test(l.text)) { bullets = true; counted = false; }
         const number = NUMBERED.exec(l.text);
         words ||= !number && !BULLET.test(l.text) && !!l.text.trim();
-        if (number && !number[1] && (level === 7 || bullets) && !counted) {
+        if (number && !number[1] && (level === 7 || bullets) && (!counted || again[i])) {
           const run = numberedFrom(i);
           // The first list under "Ingredients" is the ingredients, whatever it says.
-          if ((!bullets && !words) || run.filter(amounts).length * 2 >= run.length) counted = true;
+          if ((!bullets && !words && !counted) || run.filter(amounts).length * 2 >= run.length) counted = true;
           else { part = ""; steps = true; } // the steps begin with no heading
         }
       } else if (NUMBERED.test(l.text)) steps = true;
