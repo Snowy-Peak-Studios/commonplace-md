@@ -234,9 +234,9 @@ try {
   label:document.querySelector('.sprint-capacity ul')?.getAttribute('aria-label')??'',text:document.querySelector('.sprint-box').textContent})));
  await open('Sprints/Load.md');
  const load=await box();
- assert.deepEqual(load.rows,[['Alex','Over by 2 points','10 of 8 points'],['Sam','0 of 5 points'],['Robin','2 of 2 points · 1 task without an estimate'],
+ assert.deepEqual(load.rows,[['Alex','Over by 2 points','10 planned of 8 points'],['Sam','0 planned of 5 points'],['Robin','2 planned of 2 points · 1 task without an estimate'],
   ['Kim Longname-Example of the Night Shift','3 points, no capacity set']]);
- assert.equal(load.over,1);assert.match(load.bad,/^Not read in capacity: “Jo lots”\./);assert.match(load.label,/capacity per person/);
+ assert.equal(load.over,1);assert.match(load.bad,/^Can't read in capacity: “Jo lots”\./);assert.match(load.label,/capacity per person/);
  console.log('PASS the sprint block shows each person\'s planned estimate against capacity, who is over, and an entry it can\'t read');
  for(const scheme of ['light','dark']){
   await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);
@@ -251,7 +251,7 @@ try {
  await page.setViewport({width:1280,height:900});
  console.log('PASS capacity fits the sprint box on desktop and phone, light and dark');
  await open('Sprints/Load map.md');
- assert.deepEqual((await box()).rows,[['Alex','0 of 8 points'],['Sam','0 of 5 points']]);
+ assert.deepEqual((await box()).rows,[['Alex','0 planned of 8 points'],['Sam','0 planned of 5 points']]);
  await open('Load progress.md');
  const short=await box();assert.deepEqual(short.rows,[]);assert.match(short.text,/tasks done/);
  await open('Sprints/Sprint 3.md');

@@ -3030,12 +3030,12 @@ function sprintBox(f, setup, path = null, opts = {}) {
 function capacityList(load) {
   if (!load) return null;
   return h("div", { class: "sprint-capacity" }, h("div", { class: "capacity-head" }, "Capacity"),
-    load.people.length ? h("ul", { class: "st-list", "aria-label": "Planned work and capacity per person" }, load.people.map((p) => h("li", {},
+    load.people.length ? h("ul", { class: "st-list", role: "list", "aria-label": "Planned work and capacity per person" }, load.people.map((p) => h("li", {},
       h("span", { class: "capacity-name" }, p.name),
       p.over ? h("span", { class: "capacity-over" }, icon("warning"), `Over by ${amount(p.over, load.unit)}`) : null,
-      h("span", { class: "st-count" }, (p.capacity == null ? `${amount(p.planned, load.unit)}, no capacity set` : `${p.planned} of ${amount(p.capacity, load.unit)}`)
+      h("span", { class: "st-count" }, (p.capacity == null ? `${amount(p.planned, load.unit)}, no capacity set` : `${p.planned} planned of ${amount(p.capacity, load.unit)}`)
         + (p.unestimated ? ` · ${p.unestimated} task${p.unestimated === 1 ? "" : "s"} without an estimate` : ""))))) : null,
-    load.bad.length ? h("p", { class: "st-note capacity-bad" }, `Not read in capacity: ${load.bad.map((x) => `“${x}”`).join(", ")}. Write each person once, with a number, like “Alex 8”.`) : null);
+    load.bad.length ? h("p", { class: "st-note capacity-bad" }, `Can't read in capacity: ${load.bad.map((x) => `“${x}”`).join(", ")}. Write each person once, with a number, like “Alex 8” or “Alex 7.5”.`) : null);
 }
 
 /**
