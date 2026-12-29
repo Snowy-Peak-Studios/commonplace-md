@@ -8669,7 +8669,7 @@ const showTab = (tab) => tab.scrollIntoView({ block: "nearest", inline: "nearest
  * at once, apart from the form above it, and changes only the list on this device.
  */
 function vaultFolderSettings() {
-  const folderRows = h("ul", { class: "checks" }), vaultRows = h("div", { class: "vault-places", role: "group", "aria-label": "Folder for each vault" });
+  const folderRows = h("ul", { class: "folder-rows" }), vaultRows = h("div", { class: "vault-places", role: "group", "aria-label": "Folder for each vault" });
   const keep = (state, said, places = true) => {
     if (!store.set("vaultFolders", state)) { toast("Can't keep this in this browser.", "error"); draw(); return false; }
     renderRepoPicker();
