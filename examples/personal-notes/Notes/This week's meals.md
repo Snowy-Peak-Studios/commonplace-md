@@ -5,7 +5,7 @@ parent: "[[Home]]"
 # This week's meals
 
 ```meal-plan
-Mon: Dinner: [[Lemon chickpea bowls]] for 4
+Mon: Dinner: [[Lemon chickpea bowls]] for 4 bowls
 Tue: Breakfast: [[Apple oat jars]]
 Wed: Leftover chickpea bowls
 Thu: Breakfast: [[Apple oat jars]]

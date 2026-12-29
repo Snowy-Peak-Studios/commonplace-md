@@ -25,13 +25,16 @@ const SIGNS = { "½": [1, 2], "⅓": [1, 3], "⅔": [2, 3], "¼": [1, 4], "¾": 
 const SIGN_FOR = new Map(Object.entries(SIGNS).map(([sign, [n, d]]) => [`${n}/${d}`, sign]));
 const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
-/** A number as people write it: "1½", "3/7"; with `decimal`, "1.25" when three decimals are enough. */
+/** A number to three decimals, for one no fraction shows well. */
+const decimals = (x, digits) => {
+  const by = 10n ** BigInt(digits), all = (x.n * by * 2n + x.d) / (x.d * 2n), rest = String(all % by).padStart(digits, "0").replace(/0+$/, "");
+  return `${all / by}${rest ? `.${rest}` : ""}`;
+};
+
+/** A number as people write it: "1½", "3/7"; with `decimal`, "1.2345". The sum stays exact when only "about 3.471" is shown. */
 export function numberText(x, decimal = false) {
-  if (decimal && 1000n % x.d === 0n) {
-    const thousandths = (x.n * 1000n) / x.d;
-    const rest = String(thousandths % 1000n).padStart(3, "0").replace(/0+$/, "");
-    return `${thousandths / 1000n}${rest ? `.${rest}` : ""}`;
-  }
+  if (decimal && 1000000n % x.d === 0n) return decimals(x, 6);
+  if (x.d > 1000n) return `about ${decimals(x, 3)}`;
   const whole = x.n / x.d, part = x.n % x.d;
   if (!part) return String(whole);
   const sign = SIGN_FOR.get(`${part}/${x.d}`);
@@ -46,8 +49,8 @@ export function readNumber(text) {
   let m;
   const found = (value) => (value.n > 0n ? { value, rest: text.slice(m[0].length) } : null);
   if ((m = /^(\d{0,6})\s?([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅛⅜⅝⅞⅑⅒])/.exec(text))) return found(add(frac(m[1] || 0), frac(...SIGNS[m[2]])));
-  if ((m = /^(?:(\d{1,6})\s+)?(\d{1,4})\/(\d{1,4})(?![\d/.,])/.exec(text))) { // 11/2 may be 1 1/2 with its space lost
-    return Number(m[2]) < Number(m[3]) ? found(add(frac(m[1] || 0), frac(m[2], m[3]))) : null;
+  if ((m = /^(?:(\d{1,6})\s+)?(\d{1,4})\/(\d{1,4})(?![\d/.,])/.exec(text))) { // 11/2 may be 1 1/2 with its space lost, and nobody cooks with 5/1201
+    return Number(m[2]) < Number(m[3]) && Number(m[3]) <= 100 ? found(add(frac(m[1] || 0), frac(m[2], m[3]))) : null;
   }
   if ((m = /^(\d{1,6})[.,](\d{1,4})(?![\d/]|[.,]\d)/.exec(text))) { // 1,000 and 1.000 are a thousand or one
     return m[2].length === 3 && m[1] !== "0" ? null : found(add(frac(m[1]), frac(m[2], 10 ** m[2].length)));
@@ -84,15 +87,17 @@ unit(["tsp", "tsps", "teaspoon", "teaspoons"], { measure });
 unit(["tbsp", "tbsps", "tbs", "tablespoon", "tablespoons"], { measure });
 unit(["cup", "cups"], { many: "cups", measure });
 unit(["oz", "ounce", "ounces"], { measure });
-unit(["fl oz", "fluid ounce", "fluid ounces"], { measure });
+unit(["fl oz", "fluid ounce", "fluid ounces", "fluid oz"], { measure });
 unit(["lb", "lbs", "pound", "pounds"], { measure });
 unit(["pint", "pints"], { many: "pints", measure });
 for (const word of ["tin", "can", "jar", "pack", "packet", "package", "bag", "bottle", "carton", "tub", "punnet", "sachet", "clove", "slice", "handful",
   "sprig", "stick", "stalk", "head", "piece", "portion", "cube", "rasher", "fillet", "sheet"]) unit([word, `${word}s`], { many: `${word}s` });
 for (const word of ["bunch", "box", "pouch"]) unit([word, `${word}es`], { many: `${word}es` });
 
-const UNIT_WORDS = /^(fl\.? ?oz|fluid ounces?|\p{L}+)\.?(?=$|[\s,(])/iu;
-const PACKS = /^(?:tins?|cans?|jars?|packs?|packets?|packages?|bags?|bottles?|cartons?|tubs?|punnets?|sachets?|box(?:es)?|pouch(?:es)?|blocks?|pots?)\b/i;
+const UNIT_WORDS = /^(fl\.? ?oz|fluid (?:ounces?|oz)|\p{L}+)\.?(?=$|[\s,(])/iu;
+const PACKS = /^[^,(]*\b(?:tins?|cans?|jars?|packs?|packets?|packages?|bags?|bottles?|cartons?|tubs?|punnets?|sachets?|box(?:es)?|pouch(?:es)?|blocks?|pots?)\b/i;
+/** Words after a number that make it a name or a time, not an amount: "7 grain bread", "1 pound cake", "3 minutes of rest". */
+const PRODUCTS = /^(?:(?:up|grain|seed|spice|bean|cheese|way|layer)\b|(?:pound|cup) cakes?\b|can openers?\b)/i, TIMES = /^(?:sec(?:ond)?s?|min(?:ute)?s?|h|hrs?|hours?|days?|weeks?)\b/i;
 
 /** An amount in a family's base unit, with its unit: 1200 of "g" is "1.2 kg". */
 export function amountText(x, of) {
@@ -107,17 +112,18 @@ export function amountText(x, of) {
 // ---- one ingredient ----
 
 const LONGEST_LINE = 300;
+const STRUCK = /~~(?=\S)[^\n]*?\S~~|<(del|s|strike)>[^\n]*?<\/\1>/gi;
 /** A line cut to a length the patterns below read quickly; an ingredient that long is never clear anyway. */
 const cut = (line) => (line.length > 1000 ? `${line.slice(0, 1000)}…` : line);
-/** A line of someone's Markdown as plain words: no emphasis, links as their words. HTML stays as the letters it is. */
-export const plainText = (text) => cut(String(text ?? ""))
+/** A line of someone's Markdown as plain words: no emphasis, links as their words, what is struck out gone. HTML stays as the letters it is. */
+export const plainText = (text) => cut(String(text ?? "")).replace(STRUCK, "")
   .replace(/!?\[\[([^[\]\n]*)\]\]/g, (all, inner) => { const { target, heading, alias } = parseWikilink(inner); return alias || target || heading || ""; })
   .replace(/!?\[([^[\]\n]*)\]\([^()\n]*\)/g, "$1")
-  .replace(/(\*\*|__|~~|==)(?=\S)([^\n]*?\S)\1/g, "$2").replace(/(^|[\s(])([*_])(?=\S)([^*_\n]*\S)\2(?![\p{L}\p{N}])/gu, "$1$3")
+  .replace(/(\*\*|__|==)(?=\S)([^\n]*?\S)\1/g, "$2").replace(/(^|[\s(])([*_])(?=\S)([^*_\n]*\S)\2(?![\p{L}\p{N}])/gu, "$1$3")
   .replace(/`([^`\n]+)`/g, "$1").replace(/\\([!-/:-@[-`{-~])/g, "$1").replace(/\s+/g, " ").trim();
 
-const OTHER_NUMBER = new RegExp(`\\p{N}|\\b(?:${NUMBER_WORDS.join("|")}|half(?![- ]fat)|quarter|third|dozen|couple|few|several|pair)\\b`, "iu");
-const UNSURE_WORDS = /\b(?:or|about|approx\w*|around|roughly|plus|minus|more|less|optional|optionally|each|per|to taste|as needed|if needed|as required)\b|[+/~?&]/i;
+const OTHER_NUMBER = new RegExp(`\\p{N}|\\b(?:${NUMBER_WORDS.join("|")}|half(?![- ]fat)|quarter|third|dozen|couple|few|several|pair|hundred|thousand|million|score)\\b`, "iu");
+const UNSURE_WORDS = /\b(?:or|oder|lub|albo|bis|about|approx\w*|around|roughly|plus|minus|more|less|optional|optionally|each|per|to taste|as needed|if needed|as required)\b|[+/~?&]/i;
 
 /** The words two lines must share to be one ingredient: capitals, spaces and a last full stop don't count. */
 export const ingredientKey = (name) => name.normalize("NFC").toLowerCase().replace(/\s+/g, " ").replace(/[\s.;,:]+$/, "").trim();
@@ -140,7 +146,18 @@ export function parseIngredient(line) {
   if (OTHER_NUMBER.test(read.rest)) return unclear("more than one number");
   const doubt = UNSURE_WORDS.exec(read.rest);
   if (doubt) return unclear(`“${doubt[0]}” leaves it open`);
-  const rest = read.rest.trim(), word = UNIT_WORDS.exec(rest);
+  if (/^\s*(?:["”″']|(?:cm|mm|inch(?:es)?|in)\b)/i.test(read.rest)) return unclear("a length, not an amount");
+  if (/^\s*and\b|^\s*\S+\s+and an?\b/i.test(read.rest)) return unclear("“and” leaves it open");
+  // "½ a lemon" is half of one.
+  const rest = read.rest.trim().replace(compare(read.value, ONE) < 0 ? /^(?:of )?an? (?=\S)/i : /^$/, ""), word = UNIT_WORDS.exec(rest), letter = word?.[1].length === 1 ? word[1] : "";
+  if (/^t$/i.test(letter)) return unclear(`“${letter}” may be a teaspoon or a tablespoon`);
+  if (letter && !/^[gl]$/i.test(letter)) return unclear(`“${letter}” isn't a clear unit`);
+  if (letter === "L" && /[^s\s]s$/i.test(rest.slice(word[0].length).split(/[,(]/)[0].trim())) return unclear("“L” may be litres or large ones");
+  if (/^(?:st|nd|rd|th|ish)\b/i.test(read.rest)) return unclear("not one clear number");
+  if (TIMES.test(rest)) return unclear("a time, not an amount");
+  // "Five spice powder", "One pot noodle": a name that starts with a number.
+  const spelled = /^\p{L}/u.test(all) && !/^(?:an? |one )?(?:half|quarter|third)\b/i.test(all);
+  if (PRODUCTS.test(rest) || (spelled && (compare(read.value, ONE) > 0 ? !/s\b/i.test(rest.split(/[,(]/)[0]) : /^(?:pot|pan)\b/i.test(rest)))) return unclear("the number may be part of the name");
   let of = word ? UNITS.get(word[1].toLowerCase().replace(/^fl\.? ?oz$/, "fl oz")) ?? null : null;
   let name = (of ? rest.slice(word[0].length) : rest).trim().replace(/^of\s+/i, "");
   if (of && !/^[\p{L}(]/u.test(name)) { // "2 cloves": what is counted is the ingredient itself
@@ -156,23 +173,39 @@ export function parseIngredient(line) {
 // ---- a recipe ----
 
 const LONGEST_RECIPE = 200000, MOST_INGREDIENTS = 200, MOST_PREFERENCES = 40;
-const BULLET = /^(\s*)[-*+]\s+(?:\[[ xX]\]\s+)?(.*)$/, NUMBERED = /^(\s*)\d{1,9}[.)]\s+(.*)$/;
-const INGREDIENTS = /^[^\p{L}]*ingredients\b/iu, STEPS = /^[^\p{L}]*(?:method|steps|instructions|directions|preparation|how to)\b/iu, PREFERENCES = /^[^\p{L}]*check against preferences\b/iu;
+const BULLET = /^(\s*)[-*+•]\s+(?:\[[ xX]\]\s+)?(.*)$/, NUMBERED = /^(\s*)\d{1,9}[.)]\s+(.*)$/;
+const INGREDIENTS = /\bingredients\b/iu, STEPS = /^[^\p{L}]*(?:method|steps|instructions|directions|prepar\w*|how to)\b/iu, PREFERENCES = /^[^\p{L}]*check against preferences\b/iu;
+/** Headings beside "Ingredients" that surely hold ingredients too, and those that don't. */
+const MORE_INGREDIENTS = /^[^\p{L}]*(?:for (?:the|an?)|to serve|toppings?|sauces?|dressings?|fillings?|garnish|marinade|glaze|icing|frosting|dough|crust|base)\b/iu;
+const OTHER_PARTS = /^[^\p{L}]*(?:notes?|my notes|about|tips?|substitut\w*|variations?|equipment|tools|utensils|nutrition\w*|sources?|storage|storing|history|comments?|tags|links|unsure|times?)\b/iu;
+const PEOPLE = "people|persons?|servings?|portions?|adults?|guests?";
+const NOT_INGREDIENTS = new RegExp(`^(?:${PEOPLE}|kcal|calories|kj|stars?|cm|mm)\\b`, "i");
 const YIELD_LINE = /^(?:makes|serves|yields?|servings?|portions?)\b/i;
 const YIELD_NUMBER = /^(?:(?:makes|serves|yields?|servings?|portions?|for)\b\s*:?\s*)?/i;
 const NOT_A_YIELD = /^\s*(?:[-–—+.,:/%x×*]|(?:cm|mm|inch(?:es)?|in|min(?:ute)?s?|hours?|h)\b)/i;
 
-/** What a recipe says it makes: { text, number }; the number only when it's one clear number of people or things. */
-function yieldOf(texts) {
-  const said = [...new Set(texts.map(plainText).filter(Boolean))].slice(0, 3).map((t) => (t.length > 120 ? `${t.slice(0, 120)}…` : t));
-  const numbers = said.map((text) => {
-    const read = readNumber(text.replace(YIELD_NUMBER, "").replace(/[.!]$/, ""));
-    if (!read || NOT_A_YIELD.test(read.rest) || OTHER_NUMBER.test(read.rest) || UNSURE_WORDS.test(read.rest)) return null;
-    const word = UNIT_WORDS.exec(read.rest.trim());
-    return word && UNITS.get(word[1].toLowerCase())?.measure ? null : read.value;
+/** The thing some words count: "breakfast jars of oats" are "breakfast jars"; "" for people, servings and portions. */
+const thingOf = (words) => { const thing = plainText(words).split(/[,(.]|\bof\b/i)[0].trim().toLowerCase(); return new RegExp(`^(?:${PEOPLE})\\b`, "i").test(thing) ? "" : thing; };
+/** Whether two things are the same: their last words are, one or many ("jars", "breakfast jar"). */
+const sameThing = (a, b) => { const [x, y] = [a, b].map((t) => singular(t.split(" ").at(-1).replace(/ves$/, "f"))); return !!x && x === y; };
+
+/**
+ * What a recipe says it makes, from [{ text, people }]: { text, number, people, thing }. The number only when it's one
+ * clear number; `people` when it counts them, or servings; else `thing` is what it counts, if it says so.
+ */
+function yieldOf(stated) {
+  const said = stated.map((x) => ({ ...x, text: plainText(x.text) })).filter((x) => x.text).slice(0, 3);
+  const read = said.map(({ text, people }) => {
+    const start = YIELD_NUMBER.exec(text)[0], got = readNumber(text.slice(start.length).replace(/[.!]$/, ""));
+    if (!got || compare(got.value, frac(1000)) > 0 || NOT_A_YIELD.test(got.rest) || OTHER_NUMBER.test(got.rest) || UNSURE_WORDS.test(got.rest)) return null;
+    const words = got.rest.trim(), word = UNIT_WORDS.exec(words);
+    if (word && UNITS.get(word[1].toLowerCase())?.measure) return null;
+    const counts = people || /^(?:serves|servings?|portions?|for)\b/i.test(start) || new RegExp(`^(?:${PEOPLE})\\b`, "i").test(words);
+    return { number: got.value, people: counts, thing: counts ? "" : thingOf(words) };
   });
-  const same = numbers.length && numbers.every((x) => x && compare(x, numbers[0]) === 0);
-  return { text: said.join(" · "), number: same ? numbers[0] : null };
+  const same = read.length && read.every((x) => x && compare(x.number, read[0].number) === 0 && x.people === read[0].people);
+  const text = [...new Set(said.map((x) => (x.text.length > 120 ? `${x.text.slice(0, 120)}…` : x.text)))].join(" · ");
+  return { text, ...(same ? read[0] : { number: null, people: false, thing: "" }) };
 }
 
 /** The note's own lines, with code, comments and front matter emptied: { text, level, title } where level 7 is a bold line. */
@@ -182,7 +215,7 @@ function recipeLines(text) {
   return src.slice(front?.length ?? 0).replace(/<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?%%/g, (all) => all.replace(/[^\n]/g, "")).split("\n").map((whole) => {
     const line = cut(whole.trimEnd());
     const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-    if (fence) { if (mark?.startsWith(fence)) fence = ""; return { text: "" }; }
+    if (fence) { if (mark?.startsWith(fence)) { fence = ""; return { text: "" }; } return { text: "", code: line.trim() }; }
     if (mark) { fence = mark; return { text: "" }; }
     const heading = /^ {0,3}(#{1,6})\s+(.*)$/.exec(line) ?? /^ {0,3}(?:\*\*|__)([^*_]+)(?:\*\*|__)\s*:?\s*$/.exec(line);
     if (heading) return { text: line, level: heading[2] === undefined ? 7 : heading[1].length, title: plainText((heading[2] ?? heading[1]).replace(/\s#+$/, "")) };
@@ -193,23 +226,31 @@ function recipeLines(text) {
 /** The list items in some lines, each parsed, with the small heading it stands under; `other` is text that is no list. */
 function ingredientItems(lines) {
   const items = [], other = [];
-  let group = "", first = null, blank = true;
-  for (const { text, title } of lines) {
-    if (title !== undefined) { group = title.replace(/:$/, ""); first = null; blank = true; continue; }
-    if (!text.trim()) { blank = true; continue; }
+  let title = "", group = "", base = null, label = null, blank = true;
+  // A list in a quote or a callout is a list too, and a drawn line is nothing.
+  const plain = (text) => { const inner = text.replace(/^(?:\s*>\s?)+(?:\[![\w-]+\][+-]?)?/, ""); return /^\s*([-*_])(?:\s*\1){2,}\s*$/.test(inner) ? "" : inner; };
+  lines = lines.map((l) => (l.title === undefined ? { ...l, text: plain(l.text) } : l));
+  lines.forEach((l, at) => {
+    const { text } = l;
+    if (l.title !== undefined) { title = group = l.title.replace(/:$/, ""); base = label = null; blank = true; return; }
+    if (l.code) other.push(l.code);
+    if (!text.trim()) { blank = true; return; }
     const m = BULLET.exec(text) ?? NUMBERED.exec(text), last = items.at(-1);
     if (!m) {
-      if (last && first !== null && (!blank || /^\s{2,}/.test(text))) last.text += ` ${text.trim()}`; // the item goes on
+      if (last && base !== null && (!blank || /^\s{2,}/.test(text))) last.text += ` ${text.trim()}`; // the item goes on
       else other.push(plainText(text));
       blank = false;
-      continue;
+      return;
     }
-    const indent = m[1].replace(/\t/g, "    ").length;
-    first ??= indent;
-    if (indent < first + 2 && /:\s*(?:\*\*|__)?\s*$/.test(m[2]) && !/^\d/.test(plainText(m[2]))) group = plainText(m[2]).replace(/:$/, "");
-    else if (plainText(m[2])) items.push({ text: m[2], group, under: indent >= first + 2 && !!last && last.group === group && last.text });
     blank = false;
-  }
+    const indent = m[1].replace(/\t/g, "    ").length, words = plainText(m[2]);
+    if (base !== null && indent < base && label !== null) { group = title; label = null; base = indent; } // back out of a "Sauce:" list
+    if (base === null || indent < base) base = indent;
+    const next = lines.slice(at + 1).find((x) => x.text.trim());
+    const inside = next && next.title === undefined && (/^\s*/.exec(next.text)[0].replace(/\t/g, "    ").length > indent);
+    if (indent < base + 2 && /:$/.test(words) && !/^\d/.test(words) && (inside || /^for\b/i.test(words))) { group = words.replace(/:$/, ""); label = indent; base = null; return; }
+    if (words) items.push({ text: m[2], group, under: indent >= base + 2 && last ? last.text : "" });
+  });
   return {
     other: other.filter(Boolean),
     items: items.slice(0, MOST_INGREDIENTS).map(({ text, group: inGroup, under }) => {
@@ -223,11 +264,11 @@ function ingredientItems(lines) {
 const asText = (v) => (Array.isArray(v) ? v.map(asText).filter(Boolean).join(", ") : ["string", "number"].includes(typeof v) ? plainText(v) : "");
 
 /**
- * A recipe note: { items, yield: { text, number }, review, preferences: [lines], notes: [what couldn't be read] }.
+ * A recipe note: { items, yield (yieldOf), review, preferences: [lines], notes: [what couldn't be read] }.
  * With `heading`, only that part of the note; null when it has no such heading.
  */
 export function readRecipe(text, heading = "") {
-  const recipe = { items: [], yield: { text: "", number: null }, review: "", preferences: [], notes: [] };
+  const recipe = { items: [], yield: { text: "", number: null, people: false, thing: "" }, review: "", preferences: [], notes: [] };
   if (text.length > LONGEST_RECIPE) return { ...recipe, notes: ["This note is too long to read as a recipe."] };
   const props = Object.fromEntries(Object.entries(noteProps(text)).map(([k, v]) => [k.toLowerCase(), asText(v)]));
   let lines = recipeLines(text);
@@ -239,27 +280,43 @@ export function readRecipe(text, heading = "") {
   }
   recipe.review = (props.review ?? "").slice(0, 80);
 
+  // The list right under a heading, and whether it's mostly clear amounts.
+  const listAt = lines.map((l) => { const m = l.title === undefined && (BULLET.exec(l.text.replace(/^\s*(?:>\s*)+/, "")) ?? NUMBERED.exec(l.text)); return m ? plainText(m[2]) : ""; });
+  const amounts = (item) => { const x = parseIngredient(item); return x.clear ? !NOT_INGREDIENTS.test(x.name) : /^\d/.test(item) && !/time/.test(x.why) && !NOT_INGREDIENTS.test(item.replace(/^[\d\s.,–-]+/, "")); };
+  const listUnder = (i) => { const end = lines.findIndex((l, j) => j > i && l.title !== undefined); return listAt.slice(i + 1, end < 0 ? undefined : end).filter(Boolean); };
+  const mostly = (i) => { const list = listUnder(i); return list.length > 0 && list.filter(amounts).length * 2 >= list.length; };
+
   // Each line's part: the ingredients, the preferences, or neither.
-  let part = "", level = 0;
-  const parts = lines.map((l) => {
-    const pseudo = l.level === 7;
-    if (l.title !== undefined) {
-      if (PREFERENCES.test(l.title)) { part = "preferences"; level = l.level; return "heading"; }
-      if (STEPS.test(l.title)) { part = ""; return "heading"; }
-      if (INGREDIENTS.test(l.title) && (part !== "ingredients" || l.level <= level)) { part = "ingredients"; level = l.level; return "heading"; }
-      if (part && !(pseudo || l.level > level)) part = "";
-    } else if (part === "ingredients" && level === 7 && NUMBERED.test(l.text)) part = ""; // a bold "Ingredients" has no level that ends it
+  let part = "", level = 0, headed = false, steps = false, bullets = false;
+  const parts = lines.map((l, i) => {
+    if (l.title === undefined) {
+      if (part === "ingredients") {
+        bullets ||= BULLET.test(l.text);
+        const number = NUMBERED.exec(l.text);
+        if (number && !number[1] && (level === 7 || bullets) && !amounts(listAt[i])) { part = ""; steps = true; } // the steps begin with no heading
+      } else if (NUMBERED.test(l.text)) steps = true;
+      return part;
+    }
+    const deeper = l.level === 7 || l.level > level, inside = part === "ingredients" && deeper;
+    if (PREFERENCES.test(l.title)) { part = "preferences"; level = l.level; return "heading"; }
+    if (STEPS.test(l.title) && !(inside && mostly(i))) { part = ""; steps = true; return "heading"; }
+    if (inside) return part;
+    const named = INGREDIENTS.test(l.title) && !OTHER_PARTS.test(l.title);
+    if (named || (headed && !steps && !OTHER_PARTS.test(l.title) && (mostly(i) || (MORE_INGREDIENTS.test(l.title) && listUnder(i).length)))) {
+      part = "ingredients"; level = l.level; headed = true; bullets = false;
+      return /^\P{L}*ingredients\P{L}*$/iu.test(l.title) ? "heading" : part; // "Sauce ingredients" names its group
+    }
+    if (part && !deeper) part = "";
     return part;
   });
   let ingredients = lines.filter((_, i) => parts[i] === "ingredients");
-  const headed = parts.some((p, i) => p === "heading" && INGREDIENTS.test(lines[i].title));
   recipe.preferences = lines.filter((_, i) => parts[i] === "preferences").map((l) => plainText((l.title ?? l.text).replace(BULLET, "$2"))).filter(Boolean);
   if (recipe.preferences.length > MOST_PREFERENCES) recipe.preferences.splice(MOST_PREFERENCES, Infinity, "… Open the recipe to read the rest.");
   if (!headed) { // the first bulleted list before the steps
-    const steps = lines.findIndex((l, i) => !parts[i] && NUMBERED.test(l.text));
+    const first = lines.findIndex((l, i) => (!parts[i] && NUMBERED.test(l.text)) || (l.title !== undefined && STEPS.test(l.title)));
     const lists = [];
     let list = null, blank = false;
-    lines.slice(0, Math.max(steps, 0)).forEach((l, i) => {
+    lines.slice(0, Math.max(first, 0)).forEach((l, i) => {
       if (!l.text.trim()) { blank = true; return; }
       if (!parts[i] && l.title === undefined && BULLET.test(l.text)) { if (!list) lists.push(list = []); list.push(l); }
       else if (list && l.title === undefined && (!blank || /^\s{2,}/.test(l.text))) list.push(l);
@@ -269,18 +326,31 @@ export function readRecipe(text, heading = "") {
     ingredients = lists[0] ?? [];
     if (lists.length > 1) recipe.notes.push("It has more than one list before its steps: only the first is read. Put the ingredients under a heading “Ingredients”.");
   }
+  // Any other list that may be ingredients is named, so nothing goes missing without a word.
+  const read = new Set(ingredients), left = new Map();
+  let under = -1, done = false;
+  lines.forEach((l, i) => {
+    if (l.title !== undefined) under = i;
+    done ||= !read.has(l) && (NUMBERED.test(l.text) || (l.title !== undefined && STEPS.test(l.title)));
+    if (!listAt[i] || read.has(l) || parts[i] === "preferences" || (!headed && !done)) return;
+    const title = under < 0 ? "" : lines[under].title;
+    if (OTHER_PARTS.test(title)) return; // notes, tips and the like may name amounts that nobody buys
+    const maybe = STEPS.test(title) ? mostly(under) : NUMBERED.test(l.text) ? false : amounts(listAt[i]) || (headed && !done && i > parts.indexOf("ingredients") && under >= 0);
+    if (maybe && !left.has(title)) left.set(title, listAt[i]);
+  });
+  for (const [title, item] of [...left].slice(0, 5)) recipe.notes.push(`A list ${title ? `under “${title.slice(0, 80)}”` : "outside Ingredients"} isn't read: “${item.slice(0, 80)}”… If you need it, put it under “Ingredients”.`);
   const { items, other, more } = ingredientItems(ingredients);
   recipe.items = items;
   if (more) recipe.notes.push(`Only its first ${MOST_INGREDIENTS} ingredients are read.`);
   if (!items.length) recipe.notes.push("No list of ingredients found, so nothing from it is in the shopping list. Put them in a list under a heading “Ingredients”.");
   else if (other.length) recipe.notes.push(`Under Ingredients there is also text that isn't in a list, so it isn't counted: “${other.join(" ").slice(0, 160)}”`);
 
-  const stated = ["yield", "servings"].map((key) => props[key]).filter(Boolean);
+  const stated = ["yield", "servings"].filter((key) => props[key]).map((key) => ({ text: props[key], people: key === "servings" }));
   if (!stated.length) {
     const inLines = lines.filter((l, i) => parts[i] !== "ingredients" && !ingredients.includes(l) && l.title === undefined)
       .map((l) => plainText(l.text.replace(BULLET, "$2"))).filter((t) => YIELD_LINE.test(t));
     const numbered = inLines.filter((t) => OTHER_NUMBER.test(t));
-    stated.push(...(numbered.length ? numbered : inLines.slice(0, 1)));
+    stated.push(...(numbered.length ? numbered : inLines.slice(0, 1)).map((t) => ({ text: t, people: false })));
   }
   recipe.yield = yieldOf(stated);
   return recipe;
@@ -303,23 +373,41 @@ function dayOf(value) {
 
 const decoded = (path) => { try { return decodeURIComponent(path); } catch { return path; } };
 
-/** A meal's text after its day: { before, label, target, heading, name, link, text, servings, multiply, said, why }. */
+/** "for 4", "for 4 jars", "x2" or "2x": { servings, thing } or { multiply }; null when it's anything else. */
+function mealAmount(text) {
+  const people = /^for\s+(\S.*)$/i.exec(text), by = /^[x×]\s*(\S.*)$/i.exec(text) ?? /^(\S.*?)\s*[x×]$/i.exec(text);
+  if (by) { const multiply = wholeNumber(by[1]); return multiply && { multiply }; }
+  const read = people && readNumber(people[1]), rest = read?.rest.trim() ?? "";
+  if (!read || compare(read.value, frac(1000)) > 0 || (rest && (!/^\p{L}[\p{L}\s'-]*$/u.test(rest) || OTHER_NUMBER.test(rest) || UNSURE_WORDS.test(rest)))) return null;
+  return { servings: read.value, thing: thingOf(rest) };
+}
+
+/**
+ * A meal's text after its day: { before, label, target, heading, name, link, text, servings, thing, multiply, said, why }.
+ * `before` is the label as written, `said` everything after the link. With `why`, some of its words aren't understood.
+ */
 export function parseMeal(value) {
   const m = LINK.exec(value);
-  const meal = { before: "", label: "", target: "", heading: "", name: "", link: "", text: "", servings: null, multiply: null, said: "", why: "" };
+  const meal = { before: "", label: "", target: "", heading: "", name: "", link: "", text: "", servings: null, thing: "", multiply: null, said: "", why: "" };
   if (!m) return { ...meal, text: plainText(value) };
   const wiki = m[1] === undefined ? null : parseWikilink(m[1]);
   const [path, heading] = wiki ? [wiki.target, wiki.heading] : m[3].replace(/^<|>$/g, "").split("#").map(decoded);
-  Object.assign(meal, { before: value.slice(0, m.index), label: plainText(value.slice(0, m.index)).replace(/\s*:$/, ""), target: path.replace(/^(?:\.\.?\/)+/, ""), heading: heading || "", link: m[0], said: value.slice(m.index + m[0].length).trim() });
+  // An amount may stand before the link too: "Dinner: 2x [[Soup]]".
+  const front = value.slice(0, m.index).replace(/!$/, ""), early = /(?:^|\s)((?:for\s+\S.*?|[x×]\s*\S+|\S+\s*[x×]|\d+\s+\d+\/\d+\s*[x×]))\s*:?\s*$/i.exec(front), first = early && mealAmount(early[1]);
+  const before = first ? front.slice(0, early.index) : front;
+  Object.assign(meal, { before: before.trim() ? `${before.trim()} ` : "", label: plainText(before).replace(/\s*:$/, ""), target: path.replace(/^(?:\.\.?\/)+/, ""), heading: heading || "", link: m[0], said: value.slice(m.index + m[0].length).trim() });
   meal.name = plainText(wiki?.alias || (wiki ? "" : m[2])) || meal.target.replace(/\.md$/i, "").split("/").at(-1) || meal.heading;
-  if (!meal.said) return meal;
-  if (LINK.test(meal.said)) return { ...meal, why: "Only the first recipe on a line is counted. Put each on a line of its own." };
-  const people = /^for\s+(.+?)(?:\s+(?:people|persons?|servings?|portions?))?$/i.exec(meal.said), by = /^[x×]\s*(\S.*)$/i.exec(meal.said);
-  if (people) meal.servings = wholeNumber(people[1]);
-  else if (by) meal.multiply = wholeNumber(by[1]);
-  if (!meal.servings && !meal.multiply) meal.why = `“${plainText(meal.said)}” isn't understood, so the amounts stay as in the recipe. Write “for 4” or “x2”.`;
-  return meal;
+  if (LINK.test(meal.said)) return { ...meal, before: front, label: plainText(front).replace(/\s*:$/, ""), why: "Only the first recipe on a line is counted. Put each on a line of its own." };
+  const last = meal.said ? mealAmount(meal.said.replace(/^[,(\s]+|[)\s.]+$/g, "")) : null;
+  const lost = (text) => ({ ...meal, before: front, why: `“${plainText(text)}” isn't understood, so the amounts stay as in the recipe. Write “for 4” or “x2” after the link.` });
+  if (meal.said && !last) return lost(meal.said);
+  if (first && last) return lost(`${early[1]} … ${meal.said}`);
+  if (!first && !/:\s*$/.test(before) && (OTHER_NUMBER.test(before) || /\b(?:for|x|double|twice|triple)\b|×/i.test(before))) return lost(before);
+  return { ...meal, ...(first || last || {}) };
 }
+
+/** What a meal's amount says: "for 4", "for 4 jars", "×2", or "". */
+export const mealAmountText = ({ servings, thing, multiply }) => (servings ? `for ${numberText(servings)}${thing ? ` ${thing}` : ""}` : multiply ? `×${numberText(multiply)}` : "");
 
 /** The words between ```meal-plan and its end: { week, meals, have, checked, same, wrong }, each with its line number. */
 export function parsePlan(source) {
@@ -368,13 +456,15 @@ export function pantryProblem(checked, week, today) {
 export function scaleOf(meal, recipe) {
   if (meal.multiply) return { by: meal.multiply, note: "", why: "" };
   if (!meal.servings) return { by: ONE, note: "", why: meal.why };
-  const { text: said = "", number } = recipe?.yield ?? {}, text = said.replace(/\.$/, "");
-  if (number) {
+  const { text: said = "", number, people, thing } = recipe?.yield ?? {}, text = said.replace(/\.$/, "");
+  if (number && (meal.thing ? !people && sameThing(meal.thing, thing) : people)) {
     const by = divide(meal.servings, number);
     return { by, note: `The recipe says “${text}”, so its amounts are ×${numberText(by)}.`, why: "" };
   }
-  return { by: ONE, note: "", why: text ? `The recipe says “${text}”, which isn't one clear number, so the amounts stay as written.`
-    : "The recipe doesn't say how much it makes, so the amounts stay as written." };
+  const why = !text ? "The recipe doesn't say how much it makes, so the amounts stay as written."
+    : !number ? `The recipe says “${text}”, which isn't one clear number, so the amounts stay as written.`
+      : `The recipe says “${text}”, which doesn't count ${meal.thing || "people"}, so the amounts stay as written. ${people ? "Write “for 4”" : thing ? `Write “for 4 ${thing}”` : "Write a number of times"}${people || thing ? " or a number of times" : ""}, like “x2”.`;
+  return { by: ONE, note: "", why };
 }
 
 // ---- the shopping list ----
@@ -444,11 +534,26 @@ export function shoppingList(planned, { have = [], same = [], usable = true } = 
   return { lines: all, unclear, pantry };
 }
 
-/** Someone else's words in a note of yours: no Markdown, HTML, link, tag or @mention may come alive. */
-const asMarkdown = (text) => text.replace(/[\\`*_[\]<>~|$^]|==|%%|(?<![\p{L}\p{N}])[@#]|&(?=#?\w+;)/gu, (c) => [...c].map((x) => `\\${x}`).join(""));
+/** Someone else's words in a note of yours: no Markdown, HTML, link, web address, tag or @mention may come alive. */
+const asMarkdown = (text) => text.replace(/[\\`*_[\]<>~|$^]|==|%%|@|(?<![\p{L}\p{N}])#|&(?=#?\w+;)|:(?=\/\/)|(?<=[\p{L}\p{N}])\.(?=\p{L})/gu, (c) => [...c].map((x) => `\\${x}`).join(""));
+
+/**
+ * What a list from these meals may lack or have wrong, as [{ name, text }], each once: recipes that couldn't be read
+ * (`missing`), parts of one that weren't, and amounts that weren't fitted; `wrong` are the block's lines that aren't read.
+ */
+export function listWarnings(planned, wrong = []) {
+  const all = new Map(), say = (name, text) => all.set(`${name}\n${text}`, { name, text });
+  for (const { meal, recipe, missing, why } of planned) {
+    if (missing) say(meal.name, `Its ingredients aren't in this list. ${missing}`);
+    for (const note of recipe?.notes ?? []) say(meal.name, note);
+    if (why) say(meal.name, why);
+  }
+  for (const { text, why } of wrong) say(`“${text}”`, `This line of the plan isn't used. ${why}`);
+  return [...all.values()];
+}
 
 /** The list as Markdown checkboxes. What's at home already is ticked, so nothing goes missing without a word. */
-export function checklist({ lines, unclear }, unread = []) {
+export function checklist({ lines, unclear }, warnings = []) {
   const said = ({ amount, name }) => `${amount} ${name}`;
   return [
     ...lines.map((line) => {
@@ -457,7 +562,7 @@ export function checklist({ lines, unclear }, unread = []) {
       return `- [${none ? "x" : " "}] ${asMarkdown(said(itemText(line, none ? line.total : line.left)))}${notes ? ` (${notes})` : ""}`;
     }),
     ...unclear.map(({ item, meal, by }) => `- [ ] ${asMarkdown(item.raw)} (check: ${asMarkdown(meal.name)}${compare(by, ONE) ? `, recipe ×${numberText(by)}` : ""})`),
-    ...unread.map((name) => `- [ ] Check ${asMarkdown(name)}: its ingredients aren't in this list`),
+    ...warnings.map(({ name, text }) => `- [ ] Check ${asMarkdown(name)}: ${asMarkdown(text)}`),
   ];
 }
 
@@ -476,6 +581,24 @@ export function editPlan(text, start, close, source, change) {
   const eol = lines[start].endsWith("\r") ? "\r" : "", kept = new Map(inside.map((line) => [bare(line), line]));
   const next = change(inside.map(bare)).map((line) => kept.get(line) ?? line + eol);
   return [...lines.slice(0, start + 1), ...next, ...lines.slice(close)].join("\n");
+}
+
+/** The name closest to one that no note has, when only a few letters differ ("Been chili" and "Bean chilli"); else "". */
+export function nearestName(typed, names) {
+  const want = ingredientKey(typed).slice(0, 60), most = Math.min(4, Math.floor(want.length / 3));
+  let best = "", least = most + 1;
+  for (const name of most ? names : []) {
+    const have = ingredientKey(name.split("/").at(-1));
+    if (Math.abs(have.length - want.length) >= least) continue;
+    let row = Array.from({ length: have.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= want.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= have.length; j++) next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (want[i - 1] === have[j - 1] ? 0 : 1)));
+      row = next;
+    }
+    if (row[have.length] < least) [best, least] = [name, row[have.length]];
+  }
+  return best;
 }
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();

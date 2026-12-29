@@ -181,8 +181,11 @@ main { flex: 1; overflow: auto; min-height: 0; scroll-padding-top: 16px; }
 body:has(.welcome) .suggestion-box,
 body:has(dialog[open]) .suggestion-box,
 body:has(#toast.show) .suggestion-box,
-body:has(.cm-focused) .suggestion-box,
-body:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .suggestion-box { display: none; }
+body:has(.cm-focused) .suggestion-box { display: none; }
+/* While someone fills in a form, on its buttons too, and while one of them is pressed: the field has lost the focus by
+   then, and a card that comes back under the finger takes the press. It's only unseen, so Tab still goes to its link. */
+body:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .suggestion-box:not(:focus),
+body:has(#main form:is(:focus-within, :active)) .suggestion-box:not(:focus) { opacity: 0; pointer-events: none; }
 @media (max-width: 860px) {
   body.side-open .suggestion-box { display: none; }
   .suggestion-box { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }

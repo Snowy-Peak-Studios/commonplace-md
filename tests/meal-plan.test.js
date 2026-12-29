@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { add, amountText, checklist, compare, divide, editPlan, frac, hasListBelow, itemText, numberText, pantryProblem, parseIngredient, parseMeal, parsePlan, plainText, readNumber, readRecipe,
+import { add, amountText, checklist, compare, divide, editPlan, frac, hasListBelow, itemText, listWarnings, mealAmountText, nearestName, numberText, pantryProblem, parseIngredient, parseMeal, parsePlan, plainText, readNumber, readRecipe,
   scaleOf, shoppingList, subtract, times, wholeNumber, withChecklist, withMeal, withOption } from "../src/recipes.js";
 
 /** An ingredient in short: "200 g|flour", or "?" when it isn't clear. */
@@ -31,6 +31,8 @@ test("numbers are written as people write them", () => {
   assert.equal(numberText(frac(5, 4), true), "1.25");
   assert.equal(numberText(frac(1, 3), true), "⅓");
   assert.equal(numberText(frac(1001, 1000), true), "1.001");
+  assert.equal(read("1234.5 g flour"), "1.2345 kg|flour");
+  assert.equal(numberText(frac(10007, 5003)), "about 2", "a fraction nobody can use is a rounded number that says so");
 });
 
 test("one clear number is read, however it is written", () => {
@@ -96,7 +98,7 @@ test("a same: line joins names, over several lines too, but never units", () => 
   assert.deepEqual(totals(shop([[["2 scallions"]], [["1 spring onion"]], [["3 green onions"]]], { same })), ["6 × scallion"]);
   assert.deepEqual(totals(shop([[["1 cup oats"]], [["100 g rolled oats"]]], { same: [["oats", "rolled oats"]] })).length, 2);
   assert.deepEqual(totals(shop([[["1 onion"]], [["1 onion, chopped"]]], { same: [["onion", "onion, chopped"]] })), ["2 × onion"]);
-  assert.deepEqual(totals(shop([[["1 a b"]], [["1 c d"]], [["1 e f"]]], { same: [["a b", "c d"], ["e f", "g h"], ["g h", "a b"]] })).length, 1);
+  assert.deepEqual(totals(shop([[["1 red pear"]], [["1 soft pear"]], [["1 ripe pear"]]], { same: [["red pear", "soft pear"], ["ripe pear", "good pear"], ["good pear", "red pear"]] })).length, 1);
 });
 
 test("unclear lines stay apart, as written, also when the recipe is made twice", () => {
@@ -106,9 +108,15 @@ test("unclear lines stay apart, as written, also when the recipe is made twice",
   assert.match(checklist(list)[1], /^- \[ \] a pinch of salt \(check: R1, recipe ×2\)$/);
 });
 
-test("for N fits a recipe only when what it makes is one clear number; x2 always works", () => {
+test("for N fits a recipe only when what it makes is one clear number of people, or of what is asked for; x2 always works", () => {
   const by = (said, makes) => { const r = recipe(["1 egg"], makes), s = scaleOf(meal("R", said), r); return s.why ? "as written" : numberText(s.by); };
-  assert.equal(by("for 4", "Makes two bowls."), "2");
+  assert.equal(by("for 4", "Serves two."), "2");
+  assert.equal(by("for 4", "Makes 2 portions of soup"), "2");
+  assert.equal(by("for 4 bowls", "Makes two bowls."), "2");
+  assert.equal(by("for 1 jar", "Makes two breakfast jars"), "½");
+  assert.equal(by("for 2 loaves", "Makes 1 loaf"), "2");
+  for (const [said, makes] of [["for 4", "Makes 1 loaf"], ["for 4", "Makes two bowls."], ["for 4", "Makes 12"], ["for 4 bowls", "Serves 2"], ["for 4 jars", "Makes 2 bowls"]]) assert.equal(by(said, makes), "as written", `${said}, ${makes}`);
+  assert.match(scaleOf(meal("R", "for 4"), recipe(["1 egg"], "Makes 1 loaf.")).why, /“Makes 1 loaf”, which doesn't count people.*“for 4 loaf”.*“x2”/);
   assert.equal(by("for 3 people", "Serves 4"), "¾");
   assert.equal(by("for 1½", "**Serves:** 3"), "½");
   for (const makes of ["", "Serves 4–6", "Serves 4 to 6", "Makes 1 dozen", "Makes 500 g of jam", "Makes about 4", "Makes 1,000", "Serves a crowd", "Serves 4+", "Makes 1 loaf, 8 slices"]) {
@@ -253,10 +261,12 @@ test("the list goes under the block, and a list that is there stays", () => {
 
 test("a recipe's words can't become Markdown, HTML, a link or a mention in the list", () => {
   const list = shop([[["1 <img src=x> [[Secret]] @someone #tag `x`", "a **bold** pinch of *salt* ![x](y)"]]]);
-  const lines = checklist(list, ["<b>Old</b>"]);
+  const lines = checklist(list, [{ name: "<b>Old</b>", text: "its ingredients aren't in this list" }]);
   assert.equal(lines[0], "- [ ] 1 \\<img src=x\\> Secret \\@someone \\#tag x");
   assert.equal(lines[1], "- [ ] a bold pinch of salt x (check: R1)");
   assert.equal(lines[2], "- [ ] Check \\<b\\>Old\\</b\\>: its ingredients aren't in this list");
+  const web = checklist(shop([[["1 egg https://evil.example/x www.evil.example a@b.example"]]]))[0];
+  assert.doesNotMatch(web, /https?:\/\/|(?<!\\)[.@]/, "a bare web address is no link");
   assert.equal(plainText("**a** _b_ `c` [d](e) [[f|g]] snake_case 2*3*4"), "a b c d g snake_case 2*3*4");
 });
 
@@ -269,4 +279,77 @@ test("the starter vault's own recipes add up", () => {
   const list = shoppingList(planned, plan);
   assert.ok(totals(list).includes("2 cups rolled oats"), totals(list).join(", "));
   assert.ok(list.unclear.some((x) => x.item.raw === "A pinch of cinnamon"));
+});
+
+test("a lone T or t is never read: it may be a tablespoon or a teaspoon", () => {
+  const list = shop([[["2 T sugar"]], [["1 t sugar", "3 tsp sugar"]]], { have: ["3 t sugar"] });
+  assert.deepEqual(totals(list), ["3 tsp sugar"]);
+  assert.deepEqual(list.unclear.map((x) => x.item.raw), ["2 T sugar", "1 t sugar"]);
+  assert.match(list.unclear[0].item.why, /teaspoon or a tablespoon/);
+  assert.deepEqual(left(list), ["3 tsp sugar"]);
+  assert.equal(list.pantry[0].taken, null);
+});
+
+test("ingredients beside the Ingredients heading are read when that's sure, and named when it isn't", () => {
+  const got = (text) => { const r = readRecipe(text); return [r.items.map((x) => `${x.group}|${x.raw}`), r.notes]; };
+  const body = "# Pie\n\n## Ingredients\n\n- 200 g flour\n\n";
+  assert.deepEqual(got(`${body}## For the sauce\n\n- 200 ml cream\n- salt\n\n## Method\n\n1. Mix.\n`), [["|200 g flour", "For the sauce|200 ml cream", "For the sauce|salt"], []]);
+  assert.deepEqual(got(`${body}## Method\n\n1. Mix.\n\n## Sauce ingredients\n\n- 1 egg\n`)[0], ["|200 g flour", "Sauce ingredients|1 egg"], "the word itself is sure, also after the steps");
+  for (const [title, rest] of [["For the sauce", "## Method\n\n1. Mix.\n\n## For the sauce\n\n- 100 g sugar\n"], ["Extras", "## Extras\n\n- salt\n- pepper\n\n## Method\n\n1. Mix.\n"]]) {
+    const [items, notes] = got(body + rest);
+    assert.deepEqual(items, ["|200 g flour"]);
+    assert.match(notes[0], new RegExp(`“${title}” isn't read`));
+  }
+  assert.deepEqual(got(`${body}## Method\n\n- Chop 2 onions.\n- Bake 20 minutes.\n\n## Notes\n\n- 2 eggs work too\n`), [["|200 g flour"], []], "steps and notes aren't ingredients");
+  assert.deepEqual(got("## Ingredients\n\n> - 1 egg\n>   - 2 plums\n\n---\n\n- 3 figs\n")[0], ["|1 egg", "|2 plums", "|3 figs"], "a list in a quote is a list");
+});
+
+test("a small list under “Sauce:” is its group, all of it", () => {
+  const r = readRecipe("## Ingredients\n\n- Sauce:\n  - 1 egg\n  - 2 plums\n  - 3 figs\n- 200 g rice\n");
+  assert.deepEqual(r.items.map((x) => [x.group, x.raw, x.clear]), [["Sauce", "1 egg", true], ["Sauce", "2 plums", true], ["Sauce", "3 figs", true], ["", "200 g rice", true]]);
+});
+
+test("what is struck out is gone", () => {
+  assert.equal(read("~~2~~3 eggs"), "3|eggs");
+  assert.deepEqual(totals(shop([[["~~200 g butter~~", "<del>1 egg</del>", "150 g margarine ~~or butter~~"]]])), ["150 g margarine"]);
+  assert.equal(shop([[["~~200 g butter~~"]]]).unclear.length, 0);
+});
+
+test("a number that belongs to a name, a size or a time isn't an amount", () => {
+  for (const line of ["Five spice powder", "7 grain bread", "1 pound cake", "2 L eggs", "2 M eggs", "400 g large tin tomatoes", "3 minutes of rest", "2 inch piece ginger", "2nd onion", "2 dozen eggs", "1 lub dwa jajka", "1 cup and a bit milk"]) assert.equal(read(line), "?", line);
+  assert.equal(read("2 L milk"), "2 l|milk");
+  assert.equal(read("½ a lemon"), "½|lemon");
+});
+
+test("a meal's amount may stand before its link, and what isn't understood is said", () => {
+  for (const [text, said] of [["2x [[R]]", "×2"], ["x2 [[R]]", "×2"], ["for 8 [[R]]", "for 8"], ["Dinner: 1½ x [[R]]", "×1½"], ["[[R]] 2x", "×2"], ["[[R]] for 4 jars", "for 4 jars"], ["[[R]] (for 4)", "for 4"]]) {
+    const m = parseMeal(text);
+    assert.deepEqual([mealAmountText(m), m.why, m.name], [said, "", "R"], text);
+  }
+  assert.equal(parseMeal("Dinner: 2x [[R]]").label, "Dinner");
+  for (const text of ["2x [[R]] for 4", "for a few [[R]]", "double [[R]]", "2 [[R]]"]) { const m = parseMeal(text); assert.ok(m.why && !m.servings && !m.multiply, text); }
+  assert.equal(parseMeal("Day 2: [[R]]").why, "", "a label may have a number");
+});
+
+test("the written list says everything the page warns about", () => {
+  const r = readRecipe("# A\n\nServes 4–6\n\n## Ingredients\n\nSome oil.\n\n- 100 g rice\n\n## Method\n\n1. x\n\n## For the sauce\n\n- 1 egg\n"), m = meal("A", "for 4");
+  const planned = [{ meal: m, recipe: r, ...scaleOf(m, r) }, { meal: meal("Old pie"), missing: "No note is called “Old pie”.", by: frac(1) }];
+  const warnings = listWarnings(planned, [{ line: 3, text: "Mno: x", why: "Not a line of a plan." }]);
+  assert.equal(warnings.length, 5);
+  const lines = checklist(shoppingList(planned, { have: [], same: [], usable: true }), warnings);
+  for (const said of [/^- \[ \] 100 g rice \(check the amount\)$/, /Check A: .*Some oil/, /Check A: .*For the sauce/, /Check A: .*4–6/, /Check Old pie: Its ingredients aren't in this list/, /Mno: x/]) assert.ok(lines.some((x) => said.test(x)), `${said}\n${lines.join("\n")}`);
+});
+
+test("a mistyped name finds the one it's close to, and other words find none", () => {
+  const names = ["Bean chilli", "Lemon bowls", "Sauces/Pesto"];
+  assert.equal(nearestName("Been chili", names), "Bean chilli");
+  assert.equal(nearestName("pessto", names), "Sauces/Pesto");
+  for (const words of ["Leftovers", "Pizza out", "be", ""]) assert.equal(nearestName(words, names), "", words);
+});
+
+test("very many different fractions add up quickly", () => {
+  const from = Date.now(), primes = Array.from({ length: 9000 }, (_, i) => i + 2).filter((n) => { for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true; });
+  const recipes = Array.from({ length: 6 }, (_, i) => [primes.slice(i * 200, i * 200 + 200).map((p) => `1/${p} cup oats`)]);
+  shop(recipes);
+  assert.ok(Date.now() - from < 1000, `${Date.now() - from} ms`);
 });
