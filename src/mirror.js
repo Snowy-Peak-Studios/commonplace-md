@@ -203,6 +203,7 @@ export class Mirror {
         remoteKnown: false, // `remote` comes from GitHub's tree this session
         partial: false, // GitHub sent only part of that tree: a file that isn't in `remote` may be there all the same
         pending: new Map(), // path -> { base, sha, at, message, state: "" | "conflict" | "gone", error, sent, saved, to }: saves waiting to upload (`sha`: the text saved; `saved`: when, last; `to`: the repo it was saved for; `sent`: shas GitHub may have got although no answer came)
+        lastSaved: 0, // the latest `saved` of any save this tab made or saw, see stamp()
         flushing: null,
         kept: { bases: new Map(), pending: new Map() }, // as the device's record was last seen, to tell another tab's changes
         late: new Map(), // path -> { sha, opened }: a save the person was told failed, whose write had begun
@@ -381,6 +382,16 @@ export class Mirror {
   seenRecord(st, record) {
     const { bases, pending } = structuredClone({ bases: record?.bases ?? {}, pending: record?.pending ?? {} });
     st.kept = { bases: new Map(Object.entries(bases)), pending: new Map(Object.entries(pending)) };
+    for (const p of [...st.kept.pending.values(), ...Object.values(record?.settled ?? {})]) if (p.saved > st.lastSaved) st.lastSaved = p.saved;
+  }
+
+  /**
+   * When a save is made (`saved`), always later than the saves known before it, also those that are done: tabs tell two
+   * saves of the same text apart by it, and which is newer. The clock alone can give the same time twice, or go back.
+   */
+  stamp(st) {
+    st.lastSaved = Math.max(Date.now(), st.lastSaved + 1);
+    return st.lastSaved;
   }
 
   /** Takes in what another tab on this vault changed in the record since it was last seen: its saves, and its uploads. */
@@ -853,7 +864,7 @@ export class Mirror {
       // Saved again before it went: one commit, with each different message (a claim, then an edit) kept.
       const said = before && !before.message.split("; ").includes(message) ? `${before.message}; ${message}` : before?.message ?? message;
       // Every save waits because an upload got no answer, and GitHub may have it all the same.
-      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "", to: goesTo(r), saved: Date.now(), sent: [...(before?.sent ?? []).filter((x) => x !== sha), sha] });
+      st.pending.set(path, { base: from ?? null, sha, at: before?.at ?? Date.now(), message: said, state: "", to: goesTo(r), saved: this.stamp(st), sent: [...(before?.sent ?? []).filter((x) => x !== sha), sha] });
       return sha;
     });
     const sha = await this.inTime(step, null);
@@ -1219,12 +1230,12 @@ export class Mirror {
   /** Uploads a file changed here by another tool (or waiting) now: it's checked against its base like any save. */
   async upload(r, path, message) {
     const st = this.state(r);
-    if (!st.pending.has(path)) st.pending.set(path, { base: st.bases.get(path) ?? null, at: Date.now(), saved: Date.now(), message, state: "", to: goesTo(r) });
+    if (!st.pending.has(path)) st.pending.set(path, { base: st.bases.get(path) ?? null, at: Date.now(), saved: this.stamp(st), message, state: "", to: goesTo(r) });
     else {
       const p = st.pending.get(path);
       p.state = "";
       p.to = goesTo(r);
-      p.saved = Date.now();
+      p.saved = this.stamp(st);
       delete p.sha; // the file as it is now, whoever wrote it
     }
     const going = st.flushing, done = await this.flush(r);
@@ -1234,8 +1245,8 @@ export class Mirror {
 
   /** A note deleted or moved on GitHub while its save waited: uploads it again, as a new note at the same path. */
   async recreate(r, path) {
-    const p = this.state(r).pending.get(path);
-    if (p) Object.assign(p, { base: null, state: "", sha: undefined, saved: Date.now(), to: goesTo(r) }); // the file as it is now
+    const st = this.state(r), p = st.pending.get(path);
+    if (p) Object.assign(p, { base: null, state: "", sha: undefined, saved: this.stamp(st), to: goesTo(r) }); // the file as it is now
     return this.flush(r);
   }
 

@@ -1669,7 +1669,11 @@ async function twoTabs(start = { [A]: "v1\n", "Wiki/B.md": "b\n" }) {
   return { gh, mem, store, one, two, offline: async (step) => { gh.online = false; try { return await step(); } finally { gh.online = true; } } };
 }
 
-test("a text saved again as it was before isn't taken for one GitHub has, whichever tab uploads", async () => {
+// The computer's clock can give two saves the same time, or go back between them.
+for (const [clock, tick] of [["runs", null], ["stands still", 0], ["goes back", -1000]])
+test(`a text saved again as it was before isn't taken for one GitHub has, whichever tab uploads (the clock ${clock})`, async (t) => {
+  let time = 1e12;
+  if (tick !== null) t.mock.method(Date, "now", () => (time += tick));
   const { gh, mem, one, two, offline } = await twoTabs();
   await saveCopy(one, gh, A, "v2\n");
   await offline(() => saveCopy(one, gh, A, "v1\n")); // the other tab still thinks GitHub has v1
