@@ -1,0 +1,89 @@
+/* The ```recipe-suggestions block: recipes to cook again, why each is there, and the cooking dates they go by. */
+.recipe-suggestions { container-type: inline-size; margin: 0 0 14px; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raise); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.preview :where(.recipe-suggestions) ul { margin: 0; padding: 0; list-style: none; }
+.preview :where(.recipe-suggestions) :is(li, p) { margin: 0; }
+.recipe-suggestions small { color: var(--text-2); font-size: 13px; }
+.recipe-suggestions .chip { white-space: normal; }
+.recipe-suggestions .btn { max-width: 100%; }
+.recipe-suggestions summary { cursor: pointer; }
+.preview .rs-title { font-size: 16px; font-weight: 650; }
+.preview .rs-sub { font-weight: 650; }
+.preview .rs-hint { color: var(--muted); font-size: 13px; }
+.rs-hint .btn { color: var(--text); }
+details > .rs-hint + form:not(.rs-form) { margin-top: 6px; }
+.preview .rs-warn { display: flex; gap: 6px; padding: 3px 0; color: var(--warn); font-size: 13px; }
+.rs-warn > span { min-width: 0; }
+.rs-warn .icon { width: 15px; height: 15px; margin-top: 2px; }
+.preview .rs-bad { color: var(--danger); font-size: 13px; }
+.preview :is(.rs-bad, .rs-hint):empty { display: none; }
+/* Read out after a change; the page shows it already. */
+.rs-said { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* A folded block still says what it is. */
+.rs-folded { display: none; }
+.preview .folded > .rs-folded { display: inline; padding: 0; font-weight: 600; }
+.rs-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0; padding: 6px 10px; border-radius: 8px; background: var(--bg-soft); font-size: 14px; }
+.rs-notice p:focus, .recipe-suggestions [data-rs="title"]:focus { outline: none; } /* no control: only where reading goes on */
+
+.rs-part { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-strong); }
+details.rs-part { margin-top: 0; padding: 0; border-top: 1px solid var(--line); }
+div.rs-part + details.rs-part, details.rs-part:first-of-type { margin-top: 14px; }
+details.rs-part[open] { padding-bottom: 12px; }
+details.rs-part > summary { padding: 8px 0; font-weight: 600; }
+details.rs-part > summary > span { min-width: 0; }
+
+/* One recipe: its name, why it's there, then what to do with it. */
+.rs-cards > li { padding: 10px 0; border-top: 1px solid var(--line); }
+.rs-cards > li:first-child { border-top: 0; }
+.rs-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.rs-name > * { min-width: 0; }
+.rs-name > a { font-weight: 600; }
+.recipe-suggestions .chip.rs-check { border-color: transparent; background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.rs-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rs-card .rs-actions { margin: 6px 0; }
+.rs-inside summary { padding: 3px 0; color: var(--text-2); font-size: 13px; }
+.preview .rs-inside li { margin-left: 18px; font-size: 14px; list-style: disc; }
+.rs-inside .chip { margin-left: 8px; }
+.rs-line { display: block; }
+.rs-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 6px; }
+
+.rs-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; margin: 6px 0 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); }
+.rs-form label { color: var(--text-2); font-size: 13px; }
+.rs-form .input { display: block; min-width: 0; margin-top: 2px; }
+.rs-form :is(.rs-wide, .rs-hint, .rs-bad) { grid-column: 1 / -1; }
+.rs-form .rs-actions { margin: 0; }
+.rs-form :is(datalist, .rs-hint, .input + .rs-actions) + .rs-actions { grid-column: 1 / -1; }
+
+.rs-rows > li { padding: 6px 0; border-top: 1px solid var(--line); }
+.rs-rows > li:first-child { border-top: 0; }
+.rs-row { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+.rs-row > div { flex: 1; min-width: 0; padding: 4px 0; }
+.rs-day { display: inline-block; min-width: 150px; color: var(--text-2); }
+.rs-tools { display: flex; flex: none; }
+.rs-tools .icon { width: 16px; height: 16px; }
+
+/* On paper: all of it open, and nothing that only works on the screen. */
+:is(#print-note, .pdf-copy) :is(.rs-screen, .rs-notice) { display: none; }
+:is(#print-note, .pdf-copy) :is(.rs-cards, .rs-rows) > li { break-inside: avoid; }
+
+@container (min-width: 461px) { /* the buttons beside the name, so more recipes fit */
+  .rs-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+  .rs-card > :not(.rs-actions) { grid-column: 1 / -1; }
+  .rs-card:has(> .rs-actions) > :is(.rs-name, .rs-name + p) { grid-column: 1; }
+  .rs-card > .rs-actions { grid-column: 2; grid-row: 1 / span 2; align-self: start; margin: 0; }
+}
+@container (max-width: 460px) {
+  .rs-form { grid-template-columns: minmax(0, 1fr); }
+  .rs-day { display: block; }
+}
+@media (max-width: 860px) {
+  .recipe-suggestions .icon-btn { width: 44px; height: 44px; }
+  .recipe-suggestions :is(.input, .btn) { height: 44px; }
+  .recipe-suggestions .btn { white-space: normal; line-height: 1.2; }
+  .recipe-suggestions .input { font-size: 16px; } /* smaller, and a phone zooms the page in */
+  .recipe-suggestions summary { display: flex; flex-wrap: wrap; align-items: center; min-height: 44px; }
+  .recipe-suggestions summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 10px 0 2px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+  .recipe-suggestions details[open] > summary::before { transform: rotate(45deg); }
+  .rs-name > a { display: inline-flex; align-items: center; min-height: 44px; }
+  .rs-row > div { padding: 10px 0; }
+}

@@ -1,9 +1,9 @@
 // Recipes, meal plans and shopping lists, without the page: reading amounts from recipes, exact sums, and the changes
-// to a ```meal-plan block's own lines. src/blocks/meal-plan.js draws them. A recipe is someone's own text: whatever
+// to a ```meal-plan block's own lines. src/blocks/meal-plan.js draws them, and src/cooking-history.js reads recipes with it. A recipe is someone's own text: whatever
 // isn't clearly one amount stays as it's written.
 import { noteProps } from "./bases.js";
 import { addDays, weekStart } from "./blocks/calendar.js";
-import { parseWikilink, splitFrontMatter, toLf } from "./vault.js";
+import { noteTags, parseWikilink, splitFrontMatter, toLf } from "./vault.js";
 
 // ---- exact numbers: a fraction of two whole numbers, so 1/3 + 1/3 + 1/3 is 1 ----
 
@@ -265,13 +265,16 @@ function ingredientItems(lines) {
 const asText = (v) => (Array.isArray(v) ? v.map(asText).filter(Boolean).join(", ") : ["string", "number"].includes(typeof v) ? plainText(v) : "");
 
 /**
- * A recipe note: { items, yield (yieldOf), review, preferences: [lines], notes: [what couldn't be read] }.
+ * A recipe note: { items, yield (yieldOf), review, preferences: [lines], notes: [what couldn't be read], tags, rest }:
+ * `tags` is null when its properties can't be read, `rest` are all its lines as written but the preferences and what is struck out.
  * With `heading`, only that part of the note; null when it has no such heading.
  */
 export function readRecipe(text, heading = "") {
-  const recipe = { items: [], yield: { text: "", number: null, people: false, thing: "" }, review: "", preferences: [], notes: [] };
+  const recipe = { items: [], yield: { text: "", number: null, people: false, thing: "" }, review: "", preferences: [], notes: [], tags: null, rest: [] };
   if (text.length > LONGEST_RECIPE) return { ...recipe, notes: ["This note is too long to read as a recipe."] };
-  const props = Object.fromEntries(Object.entries(noteProps(text)).map(([k, v]) => [k.toLowerCase(), asText(v)]));
+  const front = splitFrontMatter(toLf(text))?.raw ?? "", own = noteProps(text);
+  if (!front.trim() || Object.keys(own).length) recipe.tags = noteTags(own);
+  const props = Object.fromEntries(Object.entries(own).map(([k, v]) => [k.toLowerCase(), asText(v)]));
   let lines = recipeLines(text);
   if (heading) {
     const from = lines.findIndex((l) => l.level < 7 && ingredientKey(l.title) === ingredientKey(plainText(heading)));
@@ -324,6 +327,7 @@ export function readRecipe(text, heading = "") {
     return part;
   });
   let ingredients = lines.filter((_, i) => parts[i] === "ingredients");
+  recipe.rest = [...front.split("\n"), ...lines.filter((_, i) => parts[i] !== "preferences").map((l) => l.code || l.text)].filter((x) => x.trim()).map((x) => cut(x).replace(STRUCK, ""));
   recipe.preferences = lines.filter((_, i) => parts[i] === "preferences").map((l) => plainText((l.title ?? l.text).replace(BULLET, "$2"))).filter(Boolean);
   if (recipe.preferences.length > MOST_PREFERENCES) recipe.preferences.splice(MOST_PREFERENCES, Infinity, "… Open the recipe to read the rest.");
   if (!headed) { // the first bulleted list before the steps
@@ -386,8 +390,12 @@ const LINK = /\[\[([^[\]]+)\]\]|\[([^[\]]*)\]\((<[^<>]+>|[^()\s]+)\)/;
 export const MOST_MEALS = 100;
 const MOST_LINES = 1000;
 
+/** A day in words, as the device writes dates. */
+export const say = (day, options) => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { ...options, timeZone: "UTC" });
+export const longDay = (day) => say(day, { day: "numeric", month: "long", year: "numeric" });
+
 /** A real calendar day written 2026-12-07; else "". */
-function dayOf(value) {
+export function dayOf(value) {
   if (!/^\d{4}-\d\d-\d\d$/.test(value)) return "";
   try { return addDays(value, 0) === value ? value : ""; } catch { return ""; }
 }
@@ -403,21 +411,29 @@ function mealAmount(text) {
   return { servings: read.value, thing: thingOf(rest) };
 }
 
+/** The first link in some text: { index, link, target, heading, name }, the name as it shows; null when there's none. */
+export function linkIn(value) {
+  const m = LINK.exec(value);
+  if (!m) return null;
+  const wiki = m[1] === undefined ? null : parseWikilink(m[1]);
+  const [path, heading] = wiki ? [wiki.target, wiki.heading] : m[3].replace(/^<|>$/g, "").split("#").map(decoded);
+  const target = path.replace(/^(?:\.\.?\/)+/, "");
+  return { index: m.index, link: m[0], target, heading: heading || "", name: plainText(wiki?.alias || (wiki ? "" : m[2])) || target.replace(/\.md$/i, "").split("/").at(-1) || heading || "" };
+}
+
 /**
  * A meal's text after its day: { before, label, target, heading, name, link, text, servings, thing, multiply, said, why }.
  * `before` is the label as written, `said` everything after the link. With `why`, some of its words aren't understood.
  */
 export function parseMeal(value) {
-  const m = LINK.exec(value);
+  const m = linkIn(value);
   const meal = { before: "", label: "", target: "", heading: "", name: "", link: "", text: "", servings: null, thing: "", multiply: null, said: "", why: "" };
   if (!m) return { ...meal, text: plainText(value) };
-  const wiki = m[1] === undefined ? null : parseWikilink(m[1]);
-  const [path, heading] = wiki ? [wiki.target, wiki.heading] : m[3].replace(/^<|>$/g, "").split("#").map(decoded);
+  const { target, heading, name, link } = m;
   // An amount may stand before the link too: "Dinner: 2x [[Soup]]".
   const front = value.slice(0, m.index).replace(/!$/, ""), early = /(?:^|\s)((?:for\s+\S.*?|[x×]\s*\S+|\S+\s*[x×]|\d+\s+\d+\/\d+\s*[x×]))\s*:?\s*$/i.exec(front), first = early && mealAmount(early[1]);
   const before = first ? front.slice(0, early.index) : front;
-  Object.assign(meal, { before: before.trim() ? `${before.trim()} ` : "", label: plainText(before).replace(/\s*:$/, ""), target: path.replace(/^(?:\.\.?\/)+/, ""), heading: heading || "", link: m[0], said: value.slice(m.index + m[0].length).trim() });
-  meal.name = plainText(wiki?.alias || (wiki ? "" : m[2])) || meal.target.replace(/\.md$/i, "").split("/").at(-1) || meal.heading;
+  Object.assign(meal, { before: before.trim() ? `${before.trim()} ` : "", label: plainText(before).replace(/\s*:$/, ""), target, heading, name, link, said: value.slice(m.index + link.length).trim() });
   if (LINK.test(meal.said)) return { ...meal, before: front, label: plainText(front).replace(/\s*:$/, ""), why: "Only the first recipe on a line is counted. Put each on a line of its own." };
   const last = meal.said ? mealAmount(meal.said.replace(/^[,(\s]+|[)\s.]+$/g, "")) : null;
   const lost = (text) => ({ ...meal, before: front, why: `“${plainText(text)}” isn't understood, so the amounts stay as in the recipe. Write “for 4” or “x2” after the link.` });
@@ -591,11 +607,11 @@ export function checklist({ lines, unclear }, warnings = []) {
 
 /**
  * The note with `change(lines)` made to the lines inside the block whose fences are lines `start` and `close` (from 0);
- * null when the block isn't there any more as it was read (`source`). Every other line keeps its bytes, line ends too.
+ * null when a ```fence block isn't there any more as it was read (`source`). Every other line keeps its bytes, line ends too.
  */
-export function editPlan(text, start, close, source, change) {
+export function editPlan(text, start, close, source, change, fence = "meal-plan") {
   const lines = text.split("\n"), bare = (line) => line.replace(/\r$/, "");
-  const open = /^ {0,3}(`{3,}|~{3,})\s*meal-plan\b/i.exec(lines[start] ?? ""), end = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(lines[close] ?? "");
+  const open = new RegExp(`^ {0,3}(\`{3,}|~{3,})\\s*${fence}(?![\\w-])`, "i").exec(lines[start] ?? ""), end = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(lines[close] ?? "");
   if (!open || !end || close <= start || end[1][0] !== open[1][0] || end[1].length < open[1].length) return null;
   const inside = lines.slice(start + 1, close);
   if (inside.map(bare).join("\n") !== toLf(source)) return null;
@@ -622,7 +638,7 @@ export function nearestName(typed, names) {
   return best;
 }
 
-const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
+export const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 export const mealLine = (day, value) => `${DAYS[day]}: ${oneLine(value)}`;
 
 /** Sets the one `week:` or `checked:` line, above everything else when there's none. */

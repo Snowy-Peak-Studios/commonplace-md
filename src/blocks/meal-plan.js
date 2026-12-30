@@ -2,21 +2,18 @@
 // are read, never changed; the plan's form changes only the block's own lines. How amounts are read and added up is in
 // src/recipes.js, which has no page. A recipe is someone's own text, so everything here shows it as plain text.
 import { addDays, weekStart } from "./calendar.js";
-import { isoDate, isSetupTask } from "../vault.js";
+import { isoDate } from "../vault.js";
 import { icon } from "../icons.js";
-import { DAYS, amountText, checklist, compare, editPlan, frac, hasListBelow, itemText, listWarnings, mealAmountText, mealLine, nearestName, numberText, pantryProblem, parseIngredient, parseMeal, parsePlan, readRecipe, scaleOf,
+import { DAYS, amountText, checklist, compare, frac, hasListBelow, itemText, listWarnings, longDay, mealAmountText, mealLine, nearestName, numberText, pantryProblem, parseIngredient, parseMeal, parsePlan, say, scaleOf,
   shoppingList, wholeNumber, withChecklist, withMeal, withOption } from "../recipes.js";
+import { changeLines, follow, forgetRecipe, ownBlock, placeholderFor, readRecipes, recipeLinks, recipeOf } from "../recipe-notes.js";
 
 export default {
   fences: ["meal-plan"],
   className: "meal-plan-block",
   css: "meal-plan.css",
   boxClasses: ["meal-plan"],
-  // Its lines in the note (`data-start`, `data-close`: the fences) are known only for a block directly in the note.
-  placeholder(token, { esc, env }) {
-    const at = token.level === 0 && token.map && !env.inNoteSection ? (env.lineOffset ?? 0) + token.map[0] : -1;
-    return `<div class="meal-plan-block" data-start="${at}" data-close="${at < 0 ? -1 : at + token.map[1] - token.map[0] - 1}"><pre><code>${esc(token.content)}</code></pre></div>\n`;
-  },
+  placeholder: placeholderFor("meal-plan-block"),
   inserts: [
     { id: "meal-plan", group: "Views", label: "Meal plan and shopping list", about: "A week's meals from your recipe notes, and one shopping list for them.",
       text: "```meal-plan\nMon: [[Recipe]] for 2\n```", select: "Recipe",
@@ -27,45 +24,9 @@ export default {
 
 const MATCHES = 40; // recipe names offered while typing
 const MANY_RECIPES = 5; // more than this many start closed
-const RETRY = 30000; // a recipe that couldn't be read is asked for again after this long, or by its button
-
-// ---- the recipes, read once for each version of a note ----
-
-const recipes = new Map(); // repo, path, version and heading -> a recipe, null (no such heading) or { failed: when }
-const reading = new Set();
-const keyOf = (repo, tree, path) => `${repo.id}\n${path}\n${tree.files.get(path)}`;
-
-/** A meal's recipe: { path, recipe }, or why there's none: { missing }, { failed }, { waits }. */
-function recipeOf(f, tree, meal) {
-  const path = tree.index.resolve(meal.target, f.path);
-  if (!path) return { missing: `No note is called “${meal.target}”. It may be renamed or removed.` };
-  if (!/\.md$/i.test(path)) return { missing: `“${meal.target}” isn't a note.` };
-  const text = recipes.get(keyOf(f.repo, tree, path));
-  if (text === undefined || (text.failed && Date.now() - text.failed > RETRY)) return { path, waits: true };
-  if (text.failed) return { path, failed: true };
-  let recipe = text.parts.get(meal.heading);
-  if (recipe === undefined) text.parts.set(meal.heading, recipe = readRecipe(text.text, meal.heading));
-  return recipe ? { path, recipe } : { path, missing: `This note has no heading “${meal.heading}”.` };
-}
-
-async function readRecipes({ readNotes, redrawNote }, repo, tree, paths) {
-  const wanted = [...new Set(paths)].filter((p) => !reading.has(keyOf(repo, tree, p))), keys = new Map(wanted.map((p) => [p, keyOf(repo, tree, p)]));
-  if (!wanted.length) return;
-  for (const key of keys.values()) reading.add(key);
-  let texts = new Map();
-  try { texts = await readNotes(repo, tree, wanted); } catch { /* each of them says it couldn't be read */ }
-  if (recipes.size > 500) recipes.clear();
-  for (const [path, key] of keys) {
-    reading.delete(key);
-    recipes.set(key, texts.has(path) ? { text: texts.get(path), parts: new Map() } : { failed: Date.now() });
-  }
-  redrawNote();
-}
 
 // ---- drawing it ----
 
-const say = (day, options) => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { ...options, timeZone: "UTC" });
-const longDay = (day) => say(day, { day: "numeric", month: "long", year: "numeric" });
 const dayName = (n) => say(addDays("2026-12-07", n), { weekday: "long" });
 
 const states = new Map(); // which note's which block -> what is open, typed and ticked, until the app closes
@@ -74,14 +35,7 @@ function fillMealPlans(root, f, ctx) {
   ctx.eachBlock([...root.querySelectorAll(".meal-plan-block")].filter((el) => !el.parentElement.closest(".embed-page")), (el, n) => {
     const key = `${f.repo.id}\n${f.path}\n${n}`;
     if (!states.has(key)) states.set(key, { forms: [], made: 0, last: { how: "", number: "2" }, notice: null, home: "", homeError: "", open: new Map(), ticked: "", said: "" });
-    const start = Number(el.dataset.start), close = Number(el.dataset.close);
-    const own = start >= 0 && close > start;
-    const plan = { f, ctx, n, start, close, state: states.get(key), box: null,
-      source: own ? f.text.split("\n").slice(start + 1, close).join("\n") : el.querySelector("code")?.textContent ?? "" };
-    const closed = own && editPlan(f.text, start, close, plan.source, (lines) => lines) !== null;
-    plan.write = closed && ctx.canWrite(f.repo) && !f.locked;
-    plan.blocked = plan.write || !ctx.canWrite(f.repo) || f.locked ? "" : own ? "To change the plan here, first close its block in Edit with a line of three backticks."
-      : "To change the plan here, put its block directly in the note, not inside a list, a quote or another block.";
+    const plan = { ...ownBlock(el, f, ctx, "meal-plan", "the plan"), n, state: states.get(key), box: null };
     plan.box = ctx.h("div"); // redrawn by its own buttons; the note's fold arrow sits beside it and stays
     const said = ctx.h("p", { class: "mp-said", role: "status" });
     if (plan.state.said) setTimeout(() => { said.textContent = plan.state.said; plan.state.said = ""; }, 50); // read out only when it changes
@@ -99,21 +53,11 @@ function focusOn({ f, n }, id) {
   if (el?.matches("input:not([type=checkbox], [type=date])")) el.setSelectionRange(el.value.length, el.value.length);
 }
 
-/** The forms still open keep their meal when lines above it come or go. */
-function follow(forms, was, now) {
-  let same = 0;
-  while (same < was.length && same < now.length && was[same] === now[same]) same++;
-  for (const form of forms) if (form.line >= same) form.line += now.length - was.length;
-}
-
 /** Changes the block's own lines in the note, as an unsaved change like any other; `notice` is what the page then says. */
 function change(plan, edit, said, focus, notice = null) {
-  const { f, ctx, state } = plan;
-  if (ctx.app.file !== f || !plan.write) return false;
-  if (ctx.app.saving) { ctx.toast("Wait for the note to finish saving.", "info"); return false; }
-  let was = [], now = [];
-  const next = editPlan(f.text, plan.start, plan.close, plan.source, (lines) => { was = lines; now = edit(lines); return now; });
-  if (next === null) { ctx.toast("The plan changed meanwhile. Look at it again, then make your change.", "error"); return false; }
+  const { f, ctx, state } = plan, made = changeLines(plan, edit);
+  if (!made) return false;
+  const { was, now, next } = made;
   follow(state.forms, was, now);
   Object.assign(state, { said, notice: notice && { ...notice, was, now: now.join("\n") } });
   if (!ctx.applyPreviewEdit(f, next)) draw(plan);
@@ -178,7 +122,7 @@ function draw(plan) {
     if (at) form.line = at.line; else Object.assign(form, { line: -1, at: form.day });
   }
   const problem = (m) => (m.missing ? warn(m.missing) : m.failed ? warn("This recipe couldn't be read. ",
-    h("button", { type: "button", class: "btn small", onclick: () => { recipes.delete(keyOf(f.repo, tree, m.path)); again(`day-${m.meal.day}`); } }, icon("reload"), "Try again")) : null);
+    h("button", { type: "button", class: "btn small", onclick: () => { forgetRecipe(f.repo, tree, m.path); again(`day-${m.meal.day}`); } }, icon("reload"), "Try again")) : null);
   const mealRow = (m) => {
     const { meal } = m, name = meal.name || meal.text;
     const open = state.forms.find((x) => x.line === meal.line);
@@ -261,14 +205,8 @@ function draw(plan) {
 
 /** The form for one meal: its day, its recipe or words, and how much of it. What's typed stays when the note is drawn again. */
 function mealForm(plan, form, tree, read, again) {
-  const { f, ctx, state } = plan, { h, shownName } = ctx, id = (name) => `${name}-${form.id}`;
-  const find = (name) => { const path = name.trim() && tree?.index.resolve(name, f.path); return path && /\.md$/i.test(path) ? path : ""; };
-  const setup = ctx.taskSetupOf(f.repo);
-  const notes = [...(tree?.files.keys() ?? [])].filter((p) => /\.md$/i.test(p) && p !== f.path && !(setup && isSetupTask(setup, p)))
-    .sort((a, b) => /recipe/i.test(b) - /recipe/i.test(a) || a.localeCompare(b));
-  /** A link's name for a note: the short one when it leads there, else its path. */
-  const nameOf = (path) => { const short = shownName(path); return find(short) === path ? short : path.replace(/\.md$/i, ""); };
-  const linkTo = (path) => { const name = nameOf(path); return /[[\]|#]/.test(name) ? `[${shownName(path).replace(/[[\]]/g, "")}](<${encodeURI(path).replace(/#/g, "%23")}>)` : `[[${name}]]`; };
+  const { f, ctx, state } = plan, { h } = ctx, id = (name) => `${name}-${form.id}`;
+  const { find, notes, nameOf, linkTo } = recipeLinks(f, tree, ctx);
   const done = () => { state.forms = state.forms.filter((x) => x !== form); };
   const back = () => (form.line < 0 ? `add-${form.at}` : `change-${form.line}`);
   const cancel = () => { const to = back(); done(); again(to); };

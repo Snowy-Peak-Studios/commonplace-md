@@ -2,7 +2,7 @@
 // new one that does the same, and the focus goes there. Without it the next Tab would start from the top of the page.
 
 const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex="0"]';
-const ROW = "li, tr, .board-card, article";
+const ROW = "li, tr, .board-card, article:not(.preview)"; // the note itself is no row
 const WAIT = 10000; // a list that loads by itself comes later than the page around it
 
 let last = null;   // what had the focus last, also when it was turned off (disabled) or removed since

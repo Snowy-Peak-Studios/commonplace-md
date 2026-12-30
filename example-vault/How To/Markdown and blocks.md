@@ -322,6 +322,24 @@ Serves 2.
 1. Fry the onion in the oil until it's soft.
 2. Add the tomatoes and the salt, and cook for 20 minutes.
 
+### Recipes to cook again
+
+A `recipe-suggestions` block shows recipes you haven't cooked for a while, longest ago first, and says why each is there. Only the days written in its `cooked:` lines count: press **I cooked this** after you cook something, and correct a day under **Cooking dates**. A recipe with no date stands in a group of its own.
+
+~~~markdown
+```recipe-suggestions
+from: Recipes
+cooked: 2026-11-10 [[Tomato pasta]]
+cooked: 2026-12-02 [[Red lentil soup]]
+```
+~~~
+
+```recipe-suggestions
+from: Recipes
+cooked: 2026-11-10 [[Tomato pasta]]
+cooked: 2026-12-02 [[Red lentil soup]]
+```
+
 ## Contents and subpages
 
 ### A table of contents

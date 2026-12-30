@@ -23,7 +23,7 @@ Open Commonplace.md and choose **On this device** › **Start on this device** (
 | Plan and build an app by yourself, with an optional AI agent | [Solo project · Trail Timer](../examples/solo-project/Home.md) |
 | Hand work between a few people with their own inboxes | [Small team · Pocket Garden](../examples/small-team/Home.md) |
 | Plan a demo across roles, epics and sprints | [Large team · Signal Station](../examples/large-team/Home.md) |
-| Keep recipes, a meal plan and a pantry list | [Personal notes · Kitchen Notebook](../examples/personal-notes/Home.md) |
+| Keep recipes, a meal plan, cooking dates and a pantry list | [Personal notes · Kitchen Notebook](../examples/personal-notes/Home.md) |
 
 Use **Download a copy** for a ZIP of your local vault. You can also copy the contents of any starter folder, including its hidden `.commonplace.json` (and, in the small team's, the `.gitignore` that keeps `_local_only/` drafts out of the repo; [team layout](collaboration.md#lay-out-a-team-vault)), to the root of a new GitHub repo. Keep the folder structure and change the sample names and dates to suit your project.
 
@@ -51,6 +51,7 @@ example-vault/
 ├── Set up tasks.md              how to set up your tasks' fields, with a link that opens Task fields
 ├── How To/                      short how-to pages, one per thing people do, linked with plain Markdown links (they read the same on GitHub)
 ├── Other kinds of files.md      what opens how: tables, text with colours, PDFs, pictures, and downloads for the rest
+├── Recipes/                     three small recipes for the suggestions in How To/Markdown and blocks.md
 ├── AGENTS.md                    optional: the rules for AI agents working in the vault
 ├── CLAUDE.md                    optional: loads AGENTS.md for Claude Code
 ├── .agents/skills/              optional: step-by-step skills for AI agents (move-in, sort-inbox, start-task, wrap-up-task, work-loop, public-check)
