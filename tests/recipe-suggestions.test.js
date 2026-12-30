@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { changedEntry, cookedText, daysBetween, homeProblem, orderText, parseSuggestions, readAway, readHistory, suggest, usesText, withAway, withCooked, withFolder, withHome, wordsOf } from "../src/cooking-history.js";
+import { changedEntry, cookedText, daysBetween, findIn, homeProblem, isSearched, orderText, parseSuggestions, readAway, readHistory, suggest, usesText, withAway, withCooked, withFolder, withHome, wordsOf } from "../src/cooking-history.js";
 import { editPlan, longDay, readRecipe } from "../src/recipes.js";
 import { renderNote, createMarkdown } from "../src/markdown.js";
 
@@ -286,9 +286,19 @@ test("no line is cut before it's searched, and what is struck out in a short one
   assert.equal(leaves("celery", note(["1 egg", "~~1 stick celery~~"], "~~Add the celery.~~")), undefined);
 });
 
-test("“free” makes a word fine only in “nut-free” or at the end of a phrase", () => {
+test("the word before a “nut-free” is still found, and “nut free” without its hyphen is a nut", () => {
+  for (const text of ["Contains celery, gluten-free.", "Contains celery, gluten free.", "Celery gluten-free", "Cut the celery free."]) assert.equal(leaves("celery", note(["1 egg"], text)) === undefined, false, text);
+});
+
+test("two blocks with other words keep their results side by side", () => {
+  const one = { name: "Pie", recipe: readRecipe(note(["1 egg"])) }, a = { avoid: parseSuggestions("avoid: egg").avoid, have: [] }, b = { avoid: parseSuggestions("avoid: nut").avoid, have: [] };
+  findIn(one, a); findIn(one, b);
+  assert.deepEqual([isSearched(one, a), isSearched(one, b), findIn(one, a).names.length, findIn(one, b).names.length], [true, true, 1, 0]);
+});
+
+test("“free” makes a word fine only in “nut-free”", () => {
   for (const text of ["Fry the celery free of leaves.", "Celery, free from leaves.", "Cut the celery free from its root", "Lay the celery free on a tray.", "Leave the celery free\nof leaves.", "Celery-free of charge? Celery free of leaves."]) found("celery", text, note(["1 egg"], text));
-  for (const text of ["A celery-free soup.", "It is celery free.", "Celery free, and quick", "(celery-free)"]) assert.equal(leaves("celery", note(["1 egg"], text)), undefined, text);
+  for (const text of ["A celery-free soup.", "(celery-free)"]) assert.equal(leaves("celery", note(["1 egg"], text)), undefined, text);
   found("sugar-free jelly", "a step", note(["1 egg"], "Add the sugar-free jelly."));
 });
 

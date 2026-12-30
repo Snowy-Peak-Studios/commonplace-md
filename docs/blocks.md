@@ -533,7 +533,7 @@ You can write these lines in **Edit**, or use the buttons in **Read**. Changes w
 - One and many are matched for English words only. In another language write both: "orzech, orzechy".
 - "And", "or", "und", "oder", "i" and "lub" stand between two words, as a comma does.
 - A sign or a number beside a word doesn't hide it: `2eggs`, `contains_celery` and `cel**ery**` are found.
-- "Gluten-free flour" in the ingredients names gluten, so it's left out too: read the line, and decide yourself. Outside the ingredients, "nut-free" is fine, and so is "nut free" at the end of a phrase.
+- "Gluten-free flour" in the ingredients names gluten, so it's left out too: read the line, and decide yourself. Outside the ingredients, "nut-free" is fine. "Nut free" without the hyphen counts as naming nuts.
 - The recipe's part **Check against Preferences** doesn't leave a recipe out, but when it names one of the words the recipe says so. It shows with the recipe, as does its `review` property.
 - A recipe that can't be read, or only in part, is under **Couldn't be checked**, not among the suggestions.
 

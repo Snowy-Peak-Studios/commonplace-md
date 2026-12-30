@@ -48,8 +48,8 @@ function tokens(text, free) {
   let end = -1;
   for (const m of plain.matchAll(/\p{L}+|\p{N}+/gu)) {
     const after = m.index + m[0].length;
-    // "Nut-free", or "nut free" where the phrase ends, is no nut: the mark before it keeps a search for " nut " away.
-    if (free && m[0] === "free" && out.length && m.index === end + 1 && (/[-‐]/.test(plain[end]) || (plain[end] === " " && /^[*_`~]*\s*(?:$|[.,;:!?)\]}"”|])/.test(plain.slice(after, after + 20))))) out.push(`\u0001${out.pop().slice(1)}`);
+    // "Nut-free" is no nut: the mark before it keeps a search for " nut " away. "Egg, nut free" may be about both, so it isn't read so.
+    if (free && m[0] === "free" && out.length && m.index === end + 1 && /[-‐]/.test(plain[end])) out.push(` \u0001${out.pop().slice(1)}`);
     out.push(` ${stem(m[0].replace(/([aou])e/g, "$1").replace(/aa/g, "a"))}`);
     end = after;
   }
@@ -82,7 +82,7 @@ function terms(values, split) {
     const words = wordsOf(text);
     if (!HAS_WORD.test(words) || all.has(words)) continue;
     const ways = [...words.split("\n"), tokens(text.normalize("NFKD").replace(/[\p{M}\p{Cf}]|[^\p{L}\p{N}]/gu, ""))].filter((x) => HAS_WORD.test(x)); // "soysauce" is "soy sauce"
-    all.set(words, { text, words, ways: [...new Set(ways.flatMap((x) => [x, x.replace(/ (\S+)(?= free )/g, "\u0001$1")]))] });
+    all.set(words, { text, words, ways: [...new Set(ways.flatMap((x) => [x, x.replace(/ (\S+)(?= free )/g, " \u0001$1")]))] });
   }
   return [...all.values()];
 }
@@ -247,15 +247,21 @@ function usesOf(recipe, have) {
   return { used: have.filter((term) => items.some((x) => has(x, term))).map((x) => x.text), at, others: at.filter((x) => !x).length };
 }
 
-const results = new WeakMap(); // a recipe -> what was found in it last, and for which words
+const results = new WeakMap(); // a recipe -> the words looked for -> what was found: two blocks may look for other words
+const MOST_RESULTS = 12;
 const wanted = ({ name }, { avoid, have }) => [name, ...avoid.map((x) => x.words), "", ...have.map((x) => x.words)].join("\u0002");
 /** Whether a recipe was searched for these words already. */
-export const isSearched = (one, words) => results.get(one.recipe)?.wanted === wanted(one, words);
+export const isSearched = (one, words) => !!results.get(one.recipe)?.has(wanted(one, words));
 /** What a recipe names of the words { avoid, have }: { names, noted, uses }, kept until the words or the recipe change. */
 export function findIn(one, words) {
-  const { recipe } = one;
-  if (!isSearched(one, words)) results.set(recipe, { wanted: wanted(one, words), names: namesOf(one, words.avoid), noted: notedOf(recipe, words.avoid), uses: words.have.length && recipe.items.length ? usesOf(recipe, words.have) : null });
-  return results.get(recipe);
+  const { recipe } = one, key = wanted(one, words);
+  if (!results.has(recipe)) results.set(recipe, new Map());
+  const kept = results.get(recipe);
+  if (!kept.has(key)) {
+    if (kept.size >= MOST_RESULTS) kept.delete(kept.keys().next().value);
+    kept.set(key, { names: namesOf(one, words.avoid), noted: notedOf(recipe, words.avoid), uses: words.have.length && recipe.items.length ? usesOf(recipe, words.have) : null });
+  }
+  return kept.get(key);
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });

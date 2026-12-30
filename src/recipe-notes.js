@@ -104,7 +104,7 @@ export function inSlices(items, work, done, wanted = () => true) {
   let at = 0;
   const slice = () => { const end = performance.now() + SLICE; do work(items[at++]); while (at < items.length && performance.now() < end); return at >= items.length; };
   if (!items.length || slice()) { done(true); return true; }
-  const next = () => { if (!wanted()) return; if (slice()) done(false); else setTimeout(next); };
+  const next = () => { if (!wanted()) return; let over = true; try { over = slice(); } catch { /* the drawing meets it again, and says so */ } if (over) done(false); else setTimeout(next); };
   setTimeout(next);
   return false;
 }
