@@ -511,7 +511,7 @@ not now: 2026-12-29 [[Oat jars]]
 
 | Line | What it means |
 | --- | --- |
-| `from` | The folder your recipes are in, with the folders under it. Repeat the line for another folder. Without it, the block asks which folder to use. |
+| `from` | The folder your recipes are in, with the folders under it. Repeat the line for another folder; `from: /` is the whole vault, where notes with no list of ingredients are only counted. Without it, the block asks which folder to use. |
 | `only` | Tags a recipe must have, all of them. They're the tags you gave your notes. |
 | `avoid` | Words that a suggested recipe must not have. |
 | `have` | What you have at home now, with commas between. |
@@ -521,22 +521,25 @@ not now: 2026-12-29 [[Oat jars]]
 
 You can write these lines in **Edit**, or use the buttons in **Read**. Changes wait for **Save**, as in the editor, and each has **Undo**. A vault you can only read, or a locked note, shows the block without buttons.
 
-**The order.** The recipe you last cooked longest ago comes first; two cooked on the same day go by name. A recipe with no date in the block stands under **No cooking date written here**: you may have cooked it before, the block just doesn't know. The line above each group says how it's ordered. Three recipes of a group show at first.
+**The order.** The recipe you last cooked longest ago comes first; two cooked on the same day go by name. A recipe with no date in the block stands under **No cooking date written here**: you may have cooked it before, the block just doesn't know. The line above each group says how it's ordered. Three recipes of a group show at first. The numbers at the top go to each part, also to **Left out** and **Couldn't be checked**.
 
 **Cooking dates.** Only a `cooked` line counts as a cook. Opening, importing or reviewing a recipe, planning it in a `meal-plan`, or a date in its file never does. Press **I cooked this** and pick the day, today or earlier. Open **Cooking dates** to change, remove or add one. A date that isn't real or is still to come, or a recipe that was renamed or removed, stays there with the reason, and isn't used until you correct it. The same recipe twice on one day counts once. A link to a part of a note counts for the whole note.
 
 **What you have.** Open **At home now**, write what you have and press **I have these today**. Recipes that use the most of these things then come first, and after that the ones cooked longest ago. It counts for 7 days; after that the block says it's old and doesn't use it. Amounts aren't compared, and no other note, such as a pantry page, is used.
 
-**What you avoid.** A recipe that names one of the words is under **Left out**, with the line that names it, also when it's outside the ingredients.
+**What you avoid.** Open **Words to avoid**, write them with commas between and press **Save these words**. A recipe that names one of the words is under **Left out**, with the line that names it, also when it's outside the ingredients.
 
-- Whole words count, one or many: "tomato" finds "tomatoes", but "nut" doesn't find "hazelnut" or "peanuts". Write each word you mean. Capital letters and accents don't matter.
-- "Gluten-free flour" in the ingredients names gluten, so it's left out too: read the line, and decide yourself. Outside the ingredients, words like "nut-free" are fine.
-- The recipe's part **Check against Preferences** isn't searched. It shows with the recipe, as does its `review` property.
+- Whole words count, one or many: "tomato" finds "tomatoes", but "nut" doesn't find "hazelnut" or "peanuts". Write each word you mean. Capital letters and accents don't matter: "maslo" finds "masło".
+- One and many are matched for English words only. In another language write both: "orzech, orzechy".
+- "And", "or", "und", "oder", "i" and "lub" stand between two words, as a comma does.
+- A sign or a number beside a word doesn't hide it: `2eggs`, `contains_celery` and `cel**ery**` are found.
+- "Gluten-free flour" in the ingredients names gluten, so it's left out too: read the line, and decide yourself. Outside the ingredients, "nut-free" is fine, and so is "nut free" at the end of a phrase.
+- The recipe's part **Check against Preferences** doesn't leave a recipe out, but when it names one of the words the recipe says so. It shows with the recipe, as does its `review` property.
 - A recipe that can't be read, or only in part, is under **Couldn't be checked**, not among the suggestions.
 
 This isn't a check for allergies or diets: a recipe can call the same thing by another name. Read each recipe and label yourself.
 
-A recipe is an ordinary note; [meal-plan](#meal-plan) says how its ingredients are found. The recipes are only read, never changed, and your cooking dates stay in the note. In print and in a PDF the parts are open. Put the block directly in a note, outside embeds.
+A recipe is an ordinary note; [meal-plan](#meal-plan) says how its ingredients are found. The recipes are only read, never changed, and your cooking dates stay in the note. In print and in a PDF the parts are open and every suggestion is there. Put the block directly in a note, outside embeds.
 
 ## rating
 

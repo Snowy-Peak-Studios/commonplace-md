@@ -23,7 +23,9 @@ details > .rs-hint + form:not(.rs-form) { margin-top: 6px; }
 .rs-folded { display: none; }
 .preview .folded > .rs-folded { display: inline; padding: 0; font-weight: 600; }
 .rs-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0; padding: 6px 10px; border-radius: 8px; background: var(--bg-soft); font-size: 14px; }
-.rs-notice p:focus, .recipe-suggestions [data-rs="title"]:focus { outline: none; } /* no control: only where reading goes on */
+.recipe-suggestions .rs-notice { scroll-margin: 16px 0 176px; } /* clear of the feedback card */
+.recipe-suggestions summary, .recipe-suggestions [tabindex="-1"] { scroll-margin-top: 12px; }
+.recipe-suggestions [tabindex="-1"]:focus { outline: none; } /* no control: only where reading goes on */
 
 .rs-part { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-strong); }
 details.rs-part { margin-top: 0; padding: 0; border-top: 1px solid var(--line); }
@@ -45,6 +47,7 @@ details.rs-part > summary > span { min-width: 0; }
 .preview .rs-inside li { margin-left: 18px; font-size: 14px; list-style: disc; }
 .rs-inside .chip { margin-left: 8px; }
 .rs-line { display: block; }
+.rs-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .rs-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 6px; }
 
 .rs-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; margin: 6px 0 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); }
@@ -62,7 +65,9 @@ details.rs-part > summary > span { min-width: 0; }
 .rs-tools { display: flex; flex: none; }
 .rs-tools .icon { width: 16px; height: 16px; }
 
-/* On paper: all of it open, and nothing that only works on the screen. */
+/* On paper: all of it open, the recipes behind “Show more” too, and nothing that only works on the screen. */
+.recipe-suggestions .rs-paper { display: none; }
+:is(#print-note, .pdf-copy) .recipe-suggestions .rs-paper { display: block; }
 :is(#print-note, .pdf-copy) :is(.rs-screen, .rs-notice) { display: none; }
 :is(#print-note, .pdf-copy) :is(.rs-cards, .rs-rows) > li { break-inside: avoid; }
 

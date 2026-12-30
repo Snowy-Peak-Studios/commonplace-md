@@ -55,14 +55,18 @@ function part(note, heading) {
   return note.parts.get(heading);
 }
 
-/** The recipe in a note, or in its part under a heading: { recipe } (null: no such heading), { failed } or { waits, last }. */
-export function recipeAt(repo, tree, path, heading = "") {
+/**
+ * The recipe in a note, or in its part under a heading: { recipe } (null: no such heading), { failed } or { waits, last }.
+ * `later`: one whose text wasn't taken apart yet comes as { parse }, to be called when there is time.
+ */
+export function recipeAt(repo, tree, path, heading = "", later = false) {
   const note = recipes.get(keyOf(repo, tree, path));
   if (note === undefined || (note.failed && Date.now() - note.failed > RETRY)) {
     const before = latest.get(`${repo.id}\n${path}`);
-    return { waits: true, last: before ? part(before, heading) : null };
+    return { waits: true, last: before && (!later || before.parts.has(heading)) ? part(before, heading) : null };
   }
-  return note.failed ? { failed: true } : { recipe: part(note, heading) };
+  if (note.failed) return { failed: true };
+  return later && !note.parts.has(heading) ? { parse: () => part(note, heading) } : { recipe: part(note, heading) };
 }
 
 /** A link's recipe: { path, recipe }, or why there's none: { missing }, { failed }, { waits }. */
@@ -92,6 +96,17 @@ export async function readRecipes({ readNotes, redrawNote }, repo, tree, paths) 
     if (!note.failed) latest.set(`${repo.id}\n${path}`, note);
   }
   redrawNote();
+}
+
+const SLICE = 25; // ms of work at a time, so that the page goes on answering
+/** Does `work` for each item, the first slice at once and the others with time for the page between them, then `done()`. Stops when `wanted()` says so. True: all of it was done at once. */
+export function inSlices(items, work, done, wanted = () => true) {
+  let at = 0;
+  const slice = () => { const end = performance.now() + SLICE; do work(items[at++]); while (at < items.length && performance.now() < end); return at >= items.length; };
+  if (!items.length || slice()) { done(true); return true; }
+  const next = () => { if (!wanted()) return; if (slice()) done(false); else setTimeout(next); };
+  setTimeout(next);
+  return false;
 }
 
 // ---- links to them ----

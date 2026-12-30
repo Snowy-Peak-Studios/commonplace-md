@@ -42,7 +42,7 @@ function fillMealPlans(root, f, ctx) {
     // Shown beside the fold arrow while the block is folded: its first line, as `fold-part` stays then.
     plan.folded = ctx.h("span", { class: "fold-part mp-folded" });
     draw(plan);
-    el.replaceWith(ctx.h("section", { class: "meal-plan", "aria-label": "Meal plan", "data-n": n, "data-src-line": el.dataset.srcLine }, plan.folded, plan.box, said));
+    el.replaceWith(ctx.h("section", { class: "meal-plan", "aria-label": "Meal plan", "data-n": n, "data-own-buttons": plan.write, "data-src-line": el.dataset.srcLine }, plan.folded, plan.box, said));
   });
 }
 

@@ -16,6 +16,8 @@
 //                helpers and this render's task setup (blockContext in src/app.js). Runs in the browser only.
 //                It goes through them with ctx.eachBlock(elements, (el, n) => …): one that fails shows a short
 //                message in its place, and the rest of the note is drawn.
+//                A box with its own buttons sets data-own-buttons on itself: on a phone the feedback card, which
+//                would cover them, is then away while the note is shown (src/styles/toolbar.css).
 // Modules here may import the app's other modules, but not src/app.js or src/markdown.js.
 import taskBoxes from "./task-boxes.js";
 import githubIssue from "./github-issue.js";

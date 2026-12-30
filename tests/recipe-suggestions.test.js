@@ -91,7 +91,7 @@ test("a recipe that names an avoided word is left out with the line; whole words
   assert.deepEqual(left("celery"), ["2 sticks Celery, sliced"]);
   assert.deepEqual(left("chillies, creme fraiche"), ["1 red chilli", "200 g crème fraîche"]);
   assert.deepEqual(left("peanut"), ["50 g peanuts"], "marks inside a word don't hide it");
-  assert.equal(left("egg, nut, frais"), undefined, "a part of a word isn't the word");
+  assert.equal(left("egg, nut, frais", ["1 aubergine, 2 eggplants", "50 g peanuts", "200 g crème fraîche"]), undefined, "a part of a word isn't the word");
   assert.deepEqual(left("leaf", ["2 bay leaves"]), ["2 bay leaves"]);
   assert.deepEqual(left("tomatoes", ["1 tomato"]), ["1 tomato"]);
   assert.deepEqual(left("fish sauce", ["1 fish, with sauce", "1 tbsp Fish  sauce"]), ["1 tbsp Fish sauce"], "words stand next to each other");
@@ -112,7 +112,7 @@ test("an avoided word outside the ingredients is found too, but not in “nut-fr
   assert.equal(left(note(["1 egg"], "A celery-free soup.", "tags: [celery-free]")), undefined);
   assert.equal(left(`${note(["1 egg"])}\n## Check against Preferences\n\n- No celery in it\n`), undefined);
   assert.equal(left(note(["1 egg", "~~1 stick celery~~"])), undefined, "struck out is gone");
-  assert.equal(left(note(["1 onion [[Celery|green]]"])).line, "- 1 onion green", "a link's own name counts");
+  assert.equal(left(note(["1 onion [[Celery|green]]"])).line, "1 onion green", "a link's own name counts");
 });
 
 test("what couldn't be read is never shown as fine", () => {
@@ -152,7 +152,7 @@ test("what's at home changes the order only when it was checked in the last 7 da
   assert.equal(usesText(b.uses), "Uses 2 things you have: chickpeas, lemon. Also needs 1 other.");
   assert.deepEqual(b.uses.at, ["chickpeas", "lemon", ""]);
   assert.equal(usesText({ used: ["lemon"], others: 0 }), "Uses 1 thing you have: lemon. Nothing else is on its list.");
-  assert.match(usesText({ used: [], others: 4 }, false), /^Names nothing you have at home\. It needs 4 things\. Some .* couldn't be read\.$/);
+  assert.match(usesText({ used: [], others: 4 }, false), /^Uses nothing you have at home\. It needs 4 things\. Some .* couldn't be read\.$/);
   for (const [checked, said] of [["", /No day/], ["2026-12-30", /still to come/], ["2026-12-21", /8 days ago.*isn't used/], ["2026-12-22", /^$/]]) assert.match(homeProblem(checked, TODAY), said);
   assert.deepEqual(parseSuggestions("have: 1,5 l stock, 2 , 200 g rice").have.map((x) => x.text), ["stock", "rice"], "a number is nothing to look for");
 });
@@ -191,6 +191,14 @@ test("changes touch only their own lines, and keep each line end", () => {
   assert.deepEqual(withFolder(["from: Recipe", "only: x"], "Recipes", 0), ["from: Recipes", "only: x"]);
 });
 
+test("a long recipe full of signs is searched quickly", () => {
+  for (const piece of ["<!--", "~~a ", "<a ", "[[a|", "](", "-\n", "Aa", "*a_", "花生", "free celer-free "]) {
+    const started = performance.now();
+    leaves("celery, soy sauce", note(["1 egg"], piece.repeat(180000 / piece.length)));
+    assert.ok(performance.now() - started < 1500, piece);
+  }
+});
+
 test("a thousand recipes and a long history are sorted quickly", () => {
   const items = Array.from({ length: 12 }, (_, i) => `${i + 1} thing${i} of some kind`);
   const recipes = Array.from({ length: 1000 }, (_, i) => ({ path: `Recipes/R${i}.md`, name: `R${i}`, recipe: readRecipe(note([...items, i % 7 ? "1 egg" : "1 stick celery"], "Words about it. ".repeat(40))) }));
@@ -216,9 +224,11 @@ test("hostile lines and recipes are read quickly", () => {
   assert.equal(parseSuggestions("cooked: 2026-12-01 [[A]]\n".repeat(6000)).wrong.at(-1).text, "…");
 });
 
-test("words are compared without marks, and an apostrophe is no gap", () => {
-  assert.equal(wordsOf("Cow's *milk*, 2 Eggs"), " cow milk 2 egg ");
-  assert.equal(wordsOf("nut-free, but nuts", true), " but nut ");
+test("words are compared without marks, and an apostrophe can be no gap", () => {
+  assert.equal(wordsOf("Milk, 2 Eggs"), " milk 2 egg ", "most lines have one reading");
+  assert.ok(wordsOf("Cow's *milk*, 2 Eggs").split("\n").includes(" cow milk 2 egg "));
+  const free = wordsOf("nut-free, but almonds", true);
+  assert.ok(!free.includes(" nut ") && free.includes(" almond "));
 });
 
 test("the starter vault's block and the guide's example read without a wrong line", () => {
@@ -235,4 +245,99 @@ test("the block's place in the note is known, but not inside a list", () => {
   const html = (text) => renderNote(createMarkdown(), text, { resolve: () => null, href: (p) => p, fromPath: "A.md", depth: 0 }).html;
   assert.match(html("a\n\n```recipe-suggestions\nfrom: R\n```\n"), /class="recipe-suggestions-block" data-start="2" data-close="4"/);
   assert.match(html("- a\n\n  ```recipe-suggestions\n  from: R\n  ```\n"), /data-start="-1"/);
+});
+
+/** The line that leaves a recipe out, or undefined when it's suggested; "?" when it couldn't be checked. */
+const leaves = (avoid, text, name = "A") => { const { list } = kitchen({ [name]: text }, `avoid: ${avoid}`); return list.left[0]?.names[0].line ?? (list.unchecked.length ? "?" : undefined); };
+const found = (avoid, line, text = note([line])) => assert.ok(![undefined, "?"].includes(leaves(avoid, text)), `avoid: ${avoid} finds “${line}”`);
+
+test("an avoided word is found with a number or a sign joined to it", () => {
+  for (const line of ["2eggs", "½egg", "eggs¹", "3x eggs", "egg2", "(egg)", "“eggs”", "egg/milk", "1.egg", "egg…", "egg—whole", "#egg", "@egg", "ｅｇｇｓ", "e\u200bgg", "e\u00adgg", "e&shy;ggs", "&#101;gg", "&#x65;gg"]) found("egg", line);
+  found("e471", "a pinch of E471");
+});
+
+test("signs are gaps between words, and marks inside a word don't hide it: both readings are tried", () => {
+  for (const line of ["contains_celery", "contains-celery", "containsCelery", "cel**ery** salt", "cel<b>ery</b>", "**cel**ery", "`cel`ery", "contains_cel**ery**", "cel-ery", "cel<!-- x -->ery", "salt|celery|oil", "[[Celery]]", "[cel](x)ery"]) {
+    found("celery", line);
+    found("celery", line, note(["1 leek"], `Words: ${line}.`));
+  }
+  found("celery", "a tag", note(["1 leek"], "", "tags: [soup, contains_celery]"));
+  found("celery", "a tag", note(["1 leek"], "", "tags: [soup, containsCelery]"));
+  for (const [avoid, line] of [["soy sauce", "2 tbsp soy-sauce"], ["soy-sauce", "2 tbsp soy sauce"], ["soy sauce", "2 tbsp soysauce"], ["soy sauce", "2 tbsp soy\u00a0sauce"], ["soy sauce", "2 tbsp soy&nbsp;sauce"], ["cheese", "1 pack mac'n'cheese"], ["avoine", "1 l lait d’avoine"], ["cow's milk", "1 l cows milk"], ["cows milk", "1 l cow’s milk"]]) found(avoid, line);
+});
+
+test("letters like ł, ø and ß are found both ways", () => {
+  for (const [a, b] of [["masło", "maslo"], ["Weißbrot", "Weissbrot"], ["smør", "smor"], ["smør", "smoer"], ["đậu", "dau"], ["æbler", "aebler"], ["œuf", "oeuf"], ["fındık", "findik"], ["Nüsse", "Nuesse"], ["Nüsse", "Nusse"], ["jalapeño", "jalapeno"], ["FINDIK", "findik"], ["İncir", "incir"], ["Käse", "Kaese"], ["þorskur", "thorskur"]]) {
+    found(a, `1 ${b}`);
+    found(b, `1 ${a}`);
+  }
+  found("花生", "2勺花生酱");
+  found("ถั่ว", "น้ำมันถั่วลิสง");
+});
+
+test("no line is cut before it's searched, and what is struck out in a short one is still gone", () => {
+  const long = `${"Stir it well. ".repeat(100)}Then add the celery and serve.`;
+  assert.match(leaves("celery", note(["1 egg"], long)), /add the celery/, "the shown piece has the word");
+  assert.match(leaves("celery", note(["1 egg"], `~~${"old ".repeat(300)}~~ ${long}`)), /celery/);
+  assert.match(leaves("celery", note([`1 egg ${"and more ".repeat(150)} with celery`])), /celery/);
+  assert.equal(leaves("celery", note([`1 egg ${"and more ".repeat(150)}`])), "?", "an ingredient too long to read isn't fine");
+  assert.equal(leaves("celery", note(["1 egg"], "Stir it well. ".repeat(100))), undefined, "a long step is read whole, so it's fine");
+  assert.match(leaves("celery", note(["1 egg"], "<!-- has celery salt -->")), /celery/, "a hidden comment is shown, not passed over");
+  assert.equal(leaves("celery", note(["1 egg", "~~1 stick celery~~"], "~~Add the celery.~~")), undefined);
+});
+
+test("“free” makes a word fine only in “nut-free” or at the end of a phrase", () => {
+  for (const text of ["Fry the celery free of leaves.", "Celery, free from leaves.", "Cut the celery free from its root", "Lay the celery free on a tray.", "Leave the celery free\nof leaves.", "Celery-free of charge? Celery free of leaves."]) found("celery", text, note(["1 egg"], text));
+  for (const text of ["A celery-free soup.", "It is celery free.", "Celery free, and quick", "(celery-free)"]) assert.equal(leaves("celery", note(["1 egg"], text)), undefined, text);
+  found("sugar-free jelly", "a step", note(["1 egg"], "Add the sugar-free jelly."));
+});
+
+test("a phrase over two lines of one paragraph is found, but not over two items of a list", () => {
+  assert.match(leaves("soy sauce", note(["1 egg"], "Season with a little soy\nsauce and serve.")), /soy sauce/);
+  found("celery", "a word over two lines", note(["1 egg"], "Then add the cel-\nery and serve."));
+  assert.equal(leaves("fish sauce", note(["1 fish", "sauce, any"])), undefined);
+});
+
+test("words to avoid are split at and, or, und, oder, i and lub too; what is struck out doesn't hide the next", () => {
+  const words = (line) => parseSuggestions(`avoid: ${line}`).avoid.map((x) => x.text);
+  assert.deepEqual(words("orzechy i seler lub mleko"), ["orzechy", "seler", "mleko"]);
+  assert.deepEqual(words("Nüsse und Sellerie oder Milch"), ["Nüsse", "Sellerie", "Milch"]);
+  assert.deepEqual(words("~~peanuts~~ celery"), ["celery"]);
+  assert.deepEqual(words("no nuts, any fish"), ["nuts", "fish"]);
+});
+
+test("an avoided word in the part “Check against Preferences” doesn't leave a recipe out, but it's said", () => {
+  const { list } = kitchen({ A: `${note(["1 l stock"])}\n## Check against Preferences\n\n- Celery is in most stock\n` }, "avoid: celery");
+  assert.deepEqual(list.unknown[0].noted.map((x) => x.line), ["Celery is in most stock"]);
+});
+
+test("a cooking date that is struck out isn't used, and can be mended", () => {
+  for (const line of ["cooked: 2026-12-01 ~~[[A]]~~", "cooked: ~~2026-12-01 [[A]]~~", "cooked: 2026-12-01 <del>[[A]]</del>"]) {
+    const k = kitchen(plain, line);
+    assert.match(k.history.entries[0].problem, /struck out/, line);
+    assert.equal(kitchen(plain, changedEntry(line, k.history.entries[0], "2026-12-02", "[[A]]")).history.used, 1, line);
+  }
+  assert.equal(kitchen(plain, "cooked: 2026-12-01 [[A]] ~~with leeks~~").history.used, 1);
+});
+
+test("many long recipes are read in slices that leave the page time, and each result is kept", async () => {
+  const { inSlices } = await import("../src/recipe-notes.js"), { findIn } = await import("../src/cooking-history.js");
+  const long = note(["1 egg", "2 leeks"], `${"Stir it well and wait for a while. ".repeat(27)}\n\n`.repeat(195));
+  assert.ok(long.length > 180000);
+  const recipes = [], words = { avoid: parseSuggestions("avoid: celery, peanuts").avoid, have: [] }, started = performance.now();
+  let last = performance.now(), longest = 0;
+  const watch = setInterval(() => { longest = Math.max(longest, performance.now() - last); last = performance.now(); }, 1);
+  try { await new Promise((done) => inSlices(Array.from({ length: 100 }, (_, i) => i), (i) => { recipes[i] = readRecipe(long); findIn({ name: `R${i}`, recipe: recipes[i] }, words); }, done)); } finally { clearInterval(watch); }
+  assert.ok(longest < 200, `the page waited ${Math.round(longest)} ms at most, of ${Math.round(performance.now() - started)}`);
+  const again = performance.now();
+  for (const [i, recipe] of recipes.entries()) findIn({ name: `R${i}`, recipe }, words);
+  assert.ok(performance.now() - again < 20, "kept");
+});
+
+test("“the whole vault” looks everywhere, and words to avoid are written on one line", async () => {
+  const { withAvoid } = await import("../src/cooking-history.js");
+  assert.deepEqual(parseSuggestions("from: /").from, [{ line: 0, folder: "" }]);
+  assert.deepEqual(withAvoid(["from: R", "avoid: a", "cooked: x", "avoid: b"], " celery,  nuts ,"), ["from: R", "avoid: celery, nuts", "cooked: x"]);
+  assert.deepEqual(withAvoid(["from: R", "only: x", "cooked: x"], "celery"), ["from: R", "only: x", "avoid: celery", "cooked: x"]);
+  assert.deepEqual(withAvoid(["from: R", "avoid: a"], " "), ["from: R"]);
 });

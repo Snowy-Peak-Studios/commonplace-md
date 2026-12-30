@@ -23,7 +23,8 @@ const server = http.createServer((req, res) => {
 await new Promise((ok) => server.listen(PORT, '127.0.0.1', ok));
 const BASE = `http://127.0.0.1:${PORT}/`;
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true });
+// Enter opens the link below: this browser reaches no other computer, so the check sees the address and the form is never opened.
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] });
 const page = await browser.newPage();
 await page.setBypassServiceWorker(true);
 const errors = [], offsite = [];

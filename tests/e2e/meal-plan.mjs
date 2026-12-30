@@ -44,6 +44,8 @@ async function open(note = "Home.md", { scheme = "light", width = 1280, height =
   await page.evaluateOnNewDocument((now) => {
     const Real = Date, shift = new Real(now).getTime() - Real.now();
     window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + shift); } static now() { return Real.now() + shift; } };
+    // The feedback card leads to a real form: a press that lands on it is a mistake, and goes nowhere.
+    addEventListener("click", (e) => { if (e.target.closest?.(".suggestion-box")) { e.preventDefault(); throw Error("A press landed on the feedback card"); } }, true);
   }, NOW);
   await page.setRequestInterception(true);
   page.on("request", async (r) => {
@@ -375,7 +377,7 @@ for (const width of [390, 320]) await check(`phone, ${width} px: Add works with 
   await tapLow(page, ".mp-add-home [type=submit]");
   await until(page, () => document.querySelector(".mp-have")?.innerText.includes("2 lemons"));
   await page.evaluate(() => document.activeElement.blur());
-  await until(page, () => { const s = getComputedStyle(document.querySelector(".suggestion-box")); return s.display !== "none" && s.opacity === "1" && s.pointerEvents !== "none"; });
+  assert.equal(await card(page), false, "the card is away while the block's buttons are there");
   await close(page);
 });
 await check("a half-typed meal stays, on its own meal, while others are removed, changed and added", async () => {

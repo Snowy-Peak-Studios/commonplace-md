@@ -3,8 +3,8 @@
 // changes are in src/cooking-history.js, which has no page. A recipe is someone's own text, so all of it shows as plain text.
 import { icon } from "../icons.js";
 import { addDays } from "./calendar.js";
-import { AWAY_DAYS, cookedText, changedEntry, daysBetween, homeProblem, orderText, parseSuggestions, readAway, readHistory, suggest, usesText, withAway, withCooked, withFolder, withHome } from "../cooking-history.js";
-import { changeLines, follow, forgetRecipe, ownBlock, placeholderFor, readRecipes, recipeAt, recipeLinks } from "../recipe-notes.js";
+import { AWAY_DAYS, cookedText, changedEntry, daysBetween, findIn, homeProblem, isSearched, orderText, parseSuggestions, readAway, readHistory, suggest, usesText, withAvoid, withAway, withCooked, withFolder, withHome } from "../cooking-history.js";
+import { changeLines, follow, forgetRecipe, inSlices, ownBlock, placeholderFor, readRecipes, recipeAt, recipeLinks } from "../recipe-notes.js";
 import { dayOf, longDay, nearestName, plainText } from "../recipes.js";
 import { foldersOf, isoDate, isSetupTask } from "../vault.js";
 
@@ -22,6 +22,7 @@ export default {
   fill: fillSuggestions,
 };
 
+const named = (folder) => folder || "the whole vault";
 const FIRST = 3, MORE = 10; // suggestions shown at first, and with each "Show more"
 const ROWS = 50; // rows of any longer list shown at a time
 const MATCHES = 40; // recipe names offered while typing
@@ -32,33 +33,42 @@ const resolved = new WeakMap(); // a vault's links -> the notes they lead to: a 
 function fillSuggestions(root, f, ctx) {
   ctx.eachBlock([...root.querySelectorAll(".recipe-suggestions-block")].filter((el) => !el.parentElement.closest(".embed-page")), (el, n) => {
     const key = `${f.repo.id}\n${f.path}\n${n}`;
-    if (!states.has(key)) states.set(key, { cooking: new Map(), dates: [], made: 0, notice: null, home: null, open: new Map(), shown: new Map(), said: "" });
+    if (!states.has(key)) states.set(key, { cooking: new Map(), dates: [], made: 0, notice: null, avoid: null, home: null, place: "", began: false, job: null, open: new Map(), shown: new Map(), said: "" });
     const list = { ...ownBlock(el, f, ctx, "recipe-suggestions", "the suggestions"), n, state: states.get(key) };
     list.read = parseSuggestions(list.source);
     list.box = ctx.h("div"); // redrawn by its own buttons; the note's fold arrow sits beside it and stays
     list.folded = ctx.h("span", { class: "fold-part rs-folded" }); // shown beside the fold arrow while the block is folded
     const said = ctx.h("p", { class: "rs-said", role: "status" });
-    if (list.state.said) setTimeout(() => { said.textContent = list.state.said; list.state.said = ""; }, 50); // read out only when it changes
     draw(list);
-    el.replaceWith(ctx.h("section", { class: "recipe-suggestions", "aria-label": "Recipe suggestions", "data-n": n, "data-src-line": el.dataset.srcLine }, list.folded, list.box, said));
+    // Read out only when it changes; when the note is drawn again before that, the next one says it and has the focus.
+    if (list.state.said) setTimeout(() => { if (said.isConnected) { said.textContent = list.state.said; list.state.said = ""; } }, 50);
+    if (list.state.place) setTimeout(() => { if (document.activeElement === document.body) focusOn(list, list.state.place); });
+    el.replaceWith(ctx.h("section", { class: "recipe-suggestions", "aria-label": "Recipe suggestions", "data-n": n, "data-own-buttons": list.write, "data-src-line": el.dataset.srcLine }, list.folded, list.box, said));
   });
 }
 
-/** Gives the keyboard to the first of these controls that is there, after the note or the block was drawn again. */
-function focusOn({ f, n }, ...ids) {
+/** Gives the keyboard to the first of these controls that is there, after the note or the block was drawn again, and shows it. */
+function focusOn({ f, n, state }, ...ids) {
   const all = [...f.dom.preview.querySelectorAll(`.recipe-suggestions[data-n="${n}"] [data-rs]`)];
   const el = ids.map((id) => all.find((x) => x.dataset.rs === id)).find(Boolean);
-  el?.focus();
-  if (el?.matches("input:not([type=date])")) el.setSelectionRange(el.value.length, el.value.length);
+  state.place = "";
+  if (!el) return;
+  el.focus();
+  if (el.matches("input:not([type=date])")) el.setSelectionRange(el.value.length, el.value.length);
+  (el.closest(".rs-notice") ?? el).scrollIntoView({ block: "nearest" });
+  if (el.tabIndex >= 0) return;
+  state.place = el.dataset.rs; // a text, not a control: a redraw doesn't bring the focus back by itself
+  // A redraw takes it off the page; when it's still there a moment later, the person went on.
+  el.addEventListener("blur", () => setTimeout(() => { if (el.isConnected && document.hasFocus() && state.place === el.dataset.rs) state.place = ""; }));
 }
 
-/** Changes the block's own lines in the note, as an unsaved change like any other. `text` says it, with Undo, in the part `at`; `path` is the recipe it's about. */
-function change(list, edit, text, { at = "", path = "", focus = "notice" }) {
+/** Changes the block's own lines in the note, as an unsaved change like any other. `text` says it, with Undo, in the part `at`; `path` is the recipe it's about, and `see` offers to go to the suggestions. */
+function change(list, edit, text, { at = "", path = "", focus = "notice", see = false }) {
   const { f, ctx, state } = list, made = changeLines(list, edit);
   if (!made) return false;
   const { was, now, next } = made;
   follow(state.dates, was, now);
-  Object.assign(state, { said: text, notice: at ? { text, at, path, was, now: now.join("\n") } : null });
+  Object.assign(state, { said: text, notice: at ? { text, at, path, see, was, now: now.join("\n") } : null });
   if (!ctx.applyPreviewEdit(f, next)) draw(list);
   focusOn(list, focus, "title");
   return true;
@@ -79,13 +89,13 @@ function resolver(tree, from) {
 function lookIn(list, tree) {
   const { f, ctx, read } = list, setup = ctx.taskSetupOf(f.repo);
   const notes = [...tree.files.keys()].filter((p) => /\.md$/i.test(p) && p !== f.path && !(setup && isSetupTask(setup, p)));
-  const under = (folder) => (p) => p.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
+  const under = (folder) => (p) => !folder || p.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
   const lost = read.from.filter(({ folder }) => ![...tree.files.keys()].some(under(folder)));
   const paths = notes.filter((p) => read.from.some(({ folder }) => under(folder)(p))), names = new Map();
-  const found = paths.map((path) => ({ path, name: ctx.shownName(path), ...recipeAt(f.repo, tree, path) }));
+  const found = paths.map((path) => ({ path, name: ctx.shownName(path), ...recipeAt(f.repo, tree, path, "", true) }));
   for (const { name } of found) names.set(name, (names.get(name) ?? 0) + 1);
   return { lost, paths, waits: found.filter((x) => x.waits),
-    recipes: found.map((x) => ({ path: x.path, name: x.name, folder: names.get(x.name) > 1 ? ctx.dirName(x.path) : "", recipe: x.recipe ?? x.last ?? null, failed: !!x.failed, coming: x.waits && !x.last })) };
+    recipes: found.map((x) => ({ path: x.path, name: x.name, folder: names.get(x.name) > 1 ? ctx.dirName(x.path) : "", recipe: x.recipe ?? x.last ?? null, parse: x.parse, failed: !!x.failed, coming: x.waits && !x.last })) };
 }
 
 function draw(list) {
@@ -111,7 +121,15 @@ function draw(list) {
   const resolve = tree ? resolver(tree, f.path) : () => null;
   const history = readHistory(read.cooked, resolve, today), dismissed = readAway(read.away, resolve, today);
   const away = read.have.length ? homeProblem(read.checked, today) : "", useHome = read.have.length > 0 && !away;
-  const all = suggest(loading ? [] : looked.recipes, { last: history.last, away: dismissed.away, have: useHome ? read.have : [], avoid: read.avoid, only: read.only });
+  // Taking many long recipes apart takes a while: it's done in slices, and the note is drawn again when it's ready.
+  const words = { avoid: read.avoid, have: useHome ? read.have : [] }, job = state.job = {};
+  const toRead = loading ? [] : looked.recipes.filter((x) => x.parse || (x.recipe && !isSearched(x, words)));
+  const looking = loading || !inSlices(toRead, (x) => { if (x.parse) { x.recipe = x.parse(); x.parse = null; } if (x.recipe) findIn(x, words); },
+    (atOnce) => { if (!atOnce) ctx.redrawNote(); }, () => state.job === job && app.file === f);
+  // In the whole vault most notes are no recipes; they're counted, not listed one by one.
+  const inFolder = (p) => read.from.some(({ folder }) => folder && p.toLowerCase().startsWith(`${folder.toLowerCase()}/`));
+  const others = looking || !read.from.some((x) => !x.folder) ? [] : looked.recipes.filter((x) => x.recipe && !x.recipe.items.length && !x.recipe.notes.some((y) => /too long/.test(y)) && !history.last.has(x.path) && !inFolder(x.path));
+  const all = suggest(looking ? [] : looked.recipes.filter((x) => !others.includes(x)), { last: history.last, away: dismissed.away, ...words, only: read.only });
 
   /** What was just changed, with Undo, in the part it was pressed in; gone with the next change. */
   const notice = list.write && state.notice?.now === list.source ? state.notice : null;
@@ -120,78 +138,91 @@ function draw(list) {
     if (!notice || told || notice.at !== at) return null;
     told = true;
     return h("div", { class: "rs-notice" }, h("p", { tabindex: "-1", "data-rs": "notice" }, notice.text),
-      tools("", press("undo", null, "Undo", () => change(list, () => notice.was, "Undone.", { focus: notice.path ? `open ${notice.path}` : notice.at }))));
+      tools("rs-actions", notice.see && !looking ? press("see", null, "See suggestions", () => { again("group dated", "group unknown", "nothing", "title"); toTop(); }) : null, press("undo", null, "Undo", () => change(list, () => notice.was, "Undone.", { focus: notice.path ? `open ${notice.path}` : notice.at }))));
   };
+  const toTop = () => document.activeElement?.closest("[data-rs]")?.scrollIntoView({ block: "start" });
   const linkTo = (path) => recipeLinks(f, tree, ctx).linkTo(path);
 
-  /** Some rows of a list, and how many there are, with a button for more; `focus` finds the first new one. */
-  const rows = (id, items, row, { first = ROWS, step = ROWS, cls = "rs-rows", keep = () => false, focus = (x) => `open ${x.path}`, what = "" } = {}) => {
-    const shown = state.shown.get(id) ?? first, more = Math.min(step, items.length - shown);
+  /** Some rows of a list, and how many there are, with a button for more; `focus` finds the first new one. `paper` makes a short row of each other one for print. */
+  const rows = (id, items, row, { first = ROWS, step = ROWS, cls = "rs-rows", keep = () => false, focus = (x) => `open ${x.path}`, what = ["recipe", "recipes"], where = "", paper = null } = {}) => {
+    const shown = state.shown.get(id) ?? first, more = Math.min(step, items.length - shown), text = `Show ${more} more ${what[more === 1 ? 0 : 1]}`;
     return [h("ul", { class: cls }, items.filter((x, i) => i < shown || keep(x)).map(row)),
-      more > 0 ? h("div", { class: "rs-more" }, h("p", { class: "rs-hint" }, `${shown} of ${items.length} shown.`),
-        tools("", press(`more ${id}`, null, `Show ${more} more`, () => { state.shown.set(id, shown + step); again(focus(items[shown])); }, { "aria-label": `Show ${more} more ${what}`.trim() }))) : null];
+      more > 0 && paper ? h("ul", { class: `${cls} rs-paper` }, items.filter((x, i) => i >= shown && !keep(x)).map(paper)) : null,
+      more > 0 ? h("div", { class: `rs-more${paper ? " rs-screen" : ""}` }, h("p", { class: "rs-hint" }, `${shown} of ${items.length} shown.`),
+        tools("", press(`more ${id}`, null, text, () => { state.shown.set(id, shown + step); again(focus(items[shown])); }, { "aria-label": `${text} ${where}`.trim() }))) : null];
   };
 
   // ---- one suggestion ----
   const review = (said) => (/needs[- ]review/i.test(said) ? h("span", { class: "chip rs-check" }, "Needs review") : h("span", { class: "chip" }, said ? `Review: ${said}` : "No review state"));
-  const dismiss = (x, at) => change(list, (lines) => withAway(lines, today, linkTo(x.path), read.away.filter((e) => !e.problem && resolve(e.target) === x.path).map((e) => e.line)),
-    `${x.name} stays away until ${longDay(addDays(today, AWAY_DAYS))}.`, { at, path: x.path });
-  const card = (x, at) => {
+  const dismiss = (x, at, day = isoDate()) => change(list, (lines) => withAway(lines, day, linkTo(x.path), read.away.filter((e) => !e.problem && resolve(e.target) === x.path).map((e) => e.line)),
+    `${x.name} stays away until ${longDay(addDays(day, AWAY_DAYS))}.`, { at, path: x.path });
+  const why = (x) => [x.day ? h("p", {}, `${cookedText(x.day, today)}.`) : null, x.uses ? h("p", {}, usesText(x.uses, x.whole)) : null, ...x.why.map((text) => warn(text)),
+    ...x.noted.map(({ term, line }) => warn(`Its “Check against Preferences” part names “${term.text}”: `, h("q", {}, line)))];
+  /** `lacks` is what no recipe in the group has: that stands once above them. */
+  const card = (x, at, lacks) => {
     const { path, recipe } = x, cooking = state.cooking.get(path);
     return h("li", { class: "rs-card" },
-      h("div", { class: "rs-name" }, link(path, x.name, x.folder), review(recipe.review)),
-      h("p", {}, x.day ? `${cookedText(x.day, today)}.` : "This block has no cooking date for it."),
-      x.uses ? h("p", {}, usesText(x.uses, x.whole)) : null,
-      x.why.map((text) => warn(text)),
+      h("div", { class: "rs-name" }, link(path, x.name, x.folder), recipe.review || !lacks.review ? review(recipe.review) : null),
+      why(x),
       !list.write ? null : cooking ? cookForm(list, x, cooking, at, linkTo) : tools("rs-actions",
         press(`cook ${path}`, "check", "I cooked this", () => { state.cooking.set(path, { day: isoDate(), error: "" }); again(`day ${path}`); }, { "aria-label": `I cooked ${x.name}` }),
         press(`away ${path}`, null, "Not now", () => dismiss(x, at), { class: "btn small ghost", "aria-label": `Not now: ${x.name}` })),
       recipe.items.length ? fold(`items ${path}`, "rs-inside", `Ingredients (${recipe.items.length})`, h("ul", {}, recipe.items.map((item, i) => h("li", {}, item.raw, x.uses?.at[i] ? " " : null, x.uses?.at[i] ? h("span", { class: "chip" }, `at home: ${x.uses.at[i]}`) : null)))) : null,
-      recipe.preferences.length ? fold(`prefs ${path}`, "rs-inside", "Check against Preferences", h("ul", {}, recipe.preferences.map((text) => h("li", {}, text)))) : h("small", { class: "rs-line" }, "No “Check against Preferences” part."));
+      recipe.preferences.length ? fold(`prefs ${path}`, "rs-inside", "Check against Preferences", h("ul", {}, recipe.preferences.map((text) => h("li", {}, text)))) : lacks.preferences ? null : h("small", { class: "rs-line" }, "No “Check against Preferences” part."));
   };
-  const group = (id, name, about, items) => (!items.length ? null : h("div", { class: "rs-part" }, title(`${name} (${items.length})`), hint(about), tell(id),
-    rows(id, items, (x) => card(x, id), { first: FIRST, step: MORE, cls: "rs-cards", keep: (x) => state.cooking.has(x.path), what: "recipes" })));
+  const group = (id, name, about, items) => {
+    if (!items.length) return null;
+    const some = items.length > 1, lacks = { review: some && !items.some((x) => x.recipe.review), preferences: some && !items.some((x) => x.recipe.preferences.length) };
+    const none = [lacks.review ? "a review state" : "", lacks.preferences ? "a “Check against Preferences” part" : ""].filter(Boolean);
+    return h("div", { class: "rs-part" }, h("div", { tabindex: "-1", "data-rs": `group ${id}` }, title(`${name} (${items.length})`)), hint(about, none.length ? ` None of them has ${none.join(" or ")}.` : ""), tell(id),
+      rows(id, items, (x) => card(x, id, lacks), { first: FIRST, step: MORE, cls: "rs-cards", keep: (x) => state.cooking.has(x.path), paper: (x) => h("li", {}, h("div", { class: "rs-name" }, h("a", { class: "wikilink", href: hrefFor(f.repo, x.path) }, x.name), x.recipe.review || !lacks.review ? review(x.recipe.review) : null), why(x)) }));
+  };
 
   // ---- what isn't suggested, each with why ----
   const failed = looked.recipes.filter((x) => x.failed);
   const unchecked = all.unchecked.length ? fold("unchecked", "rs-part", h("span", {}, `Couldn't be checked (${all.unchecked.length})`),
     hint("These aren't suggested, as something in them couldn't be read. Open one to look for yourself."),
     failed.length ? tools("", press("retry", "reload", "Try again", () => { for (const x of failed) forgetRecipe(f.repo, tree, x.path); again("unchecked"); })) : null,
-    rows("unchecked", all.unchecked, (x) => h("li", {}, h("div", { class: "rs-name" }, link(x.path, x.name, x.folder)), x.why.map((text) => warn(text))), { what: "that couldn't be checked" })) : null;
+    rows("unchecked", all.unchecked, (x) => h("li", {}, h("div", { class: "rs-name" }, link(x.path, x.name, x.folder)), x.why.map((text) => warn(text))), { where: "that couldn't be checked" })) : null;
   const left = all.left.length ? fold("left", "rs-part", h("span", {}, `Left out (${all.left.length})`),
     rows("left", all.left, (x) => h("li", {}, h("div", { class: "rs-name" }, link(x.path, x.name, x.folder)),
       x.names.map(({ term, line, listed }) => h("p", {}, `Names “${term.text}”${listed ? "" : " outside its ingredients"}: `, h("q", {}, line))),
-      x.tags.length ? h("p", {}, `Doesn't have the tag ${x.tags.map((t) => `#${t}`).join(", ")}.`) : null), { what: "left out" })) : null;
+      x.tags.length ? h("p", {}, `Doesn't have the tag ${x.tags.map((t) => `#${t}`).join(", ")}.`) : null), { where: "that are left out" })) : null;
   const gone = [...dismissed.away.values()];
   const later = gone.length || dismissed.over ? fold("later", "rs-part", h("span", {}, `Not now (${gone.length})`), tell("later"),
     gone.length ? rows("later", gone, (e) => h("li", { class: "rs-row" }, h("div", {}, link(e.path, e.name), h("p", {}, `Comes back on ${longDay(e.until)}.`)),
-      list.write ? tools("", press(`back ${e.path}`, null, "Bring back", () => change(list, (lines) => lines.filter((_, i) => !read.away.some((y) => y.line === i && !y.problem && resolve(y.target) === e.path)), `${e.name} is back.`, { focus: `open ${e.path}` }), { "aria-label": `Bring back ${e.name}` })) : null), { what: "dismissed" }) : null,
+      list.write ? tools("", press(`back ${e.path}`, null, "Bring back", () => change(list, (lines) => lines.filter((_, i) => !read.away.some((y) => y.line === i && !y.problem && resolve(y.target) === e.path)), `${e.name} is back.`, { focus: `open ${e.path}` }), { "aria-label": `Bring back ${e.name}` })) : null), { where: "under Not now" }) : null,
     dismissed.over ? hint(`${dismissed.over} older “not now” ${dismissed.over === 1 ? "line is" : "lines are"} over and ${dismissed.over === 1 ? "does" : "do"} nothing.`) : null) : null;
 
   // ---- the whole block ----
-  const wrong = [...read.wrong, ...dismissed.wrong].sort((a, b) => a.line - b.line), folders = read.from.map((x) => x.folder).join(", ");
+  const wrong = [...read.wrong, ...dismissed.wrong].sort((a, b) => a.line - b.line), folders = read.from.map((x) => named(x.folder)).join(", ");
   const begin = tree && looked.lost.length === read.from.length; // no folder yet, or none that is there
-  const counts = [[all.dated.length, "with a cooking date"], [all.unknown.length, "without one"], [all.away.length, "not now"], [all.left.length, "left out"], [all.unchecked.length, "couldn't be checked"]].filter(([n]) => n).map(([n, text]) => `${n} ${text}`).join(", ");
+  /** Goes to a part of the block, opened. */
+  const jump = (id) => () => { if (!id.startsWith("group")) state.open.set(id, true); again(id); toTop(); };
+  const counts = [[all.dated.length, "with a cooking date", "group dated"], [all.unknown.length, "without a date", "group unknown"], [all.away.length, "not now", "later"], [all.left.length, "left out", "left"], [all.unchecked.length, "couldn't be checked", "unchecked"]].filter(([n]) => n);
   const suggested = all.dated.length + all.unknown.length;
-  list.folded.textContent = `Recipe suggestions${loading || begin ? "" : ` · ${suggested} ${suggested === 1 ? "recipe" : "recipes"}`}`;
-  const main = loading ? h("p", { class: "muted", role: "status", "data-waits": true }, `Looking for recipes${folders ? ` in ${folders}` : ""}…`) : begin ? null : !looked.paths.length ? h("p", { class: "rs-hint" }, `There are no notes in ${folders}.`) : [
-    hint(`${looked.paths.length} ${looked.paths.length === 1 ? "note" : "notes"} in ${folders}: ${counts}.`),
+  list.folded.textContent = `Recipe suggestions${looking || begin ? "" : ` · ${suggested} ${suggested === 1 ? "recipe" : "recipes"}`}`;
+  const main = looking ? h("p", { class: "muted", role: "status", "data-waits": true }, `Looking for recipes${folders ? ` in ${folders}` : ""}…`) : begin ? null : !looked.paths.length ? h("p", { class: "rs-hint" }, `There are no notes in ${folders}.`) : [
+    hint(`${looked.paths.length} ${looked.paths.length === 1 ? "note" : "notes"} in ${folders}.`, others.length ? ` ${others.length} of them ${others.length === 1 ? "has" : "have"} no list of ingredients, so ${others.length === 1 ? "it isn't" : "they aren't"} taken as recipes.` : ""),
+    counts.length ? tools("rs-counts", ...counts.map(([n, text, id]) => press(`count ${id}`, null, `${n} ${text}`, jump(id)))) : null,
+    h("p", { class: "rs-hint rs-paper" }, `${counts.map(([n, text]) => `${n} ${text}`).join(", ")}.`),
     looked.waits.length ? h("p", { class: "muted", role: "status", "data-waits": true }, `Reading ${looked.waits.length === 1 ? "a changed recipe" : `${looked.waits.length} changed recipes`}…`) : null,
-    hint(read.avoid.length ? `Looked for the words you avoid: ${read.avoid.map((term) => { const n = all.left.filter((x) => x.names.some((y) => y.term === term)).length; return `${term.text} (${n ? `in ${n}` : "in none"})`; }).join(", ")}. Only whole words are found, so “nut” doesn't find “hazelnut”. ` : "",
-      "This isn't a check for allergies or diets. Read each recipe and label yourself."),
+    hint(read.avoid.length ? `Words you avoid: ${read.avoid.map((term) => { const n = all.left.filter((x) => x.names.some((y) => y.term.words === term.words)).length; return `${term.text} (${n ? `in ${n}` : "in none"})`; }).join(", ")}. ` : "", "This isn't a check for allergies or diets: read each recipe and label yourself."),
     away ? warn(`At home: ${away}`) : null,
     all.dated.length ? null : hint("No recipe here has a cooking date to go by. When you've cooked one, press “I cooked this”: only the days you save count."),
     group("dated", "Cooked before", orderText(useHome), all.dated),
     group("unknown", "No cooking date written here", `When you last cooked these isn't known, so they aren't in the order${all.dated.length ? " above" : ""}. ${useHome ? "First what uses the most things you have at home, then by name." : "They go by name."}`, all.unknown),
-    suggested ? null : h("p", {}, "Nothing to suggest right now. The parts below say why."),
+    suggested ? null : h("p", { tabindex: "-1", "data-rs": "nothing" }, "Nothing to suggest right now. The parts below say why."),
     unchecked, left];
-  const parts = [later, homePart(list, { away, today, fold, hint, warn, tell }), ...datesPart(list, { history, looked, loading, folders, today, tree, resolve, fold, hint, warn, tell, tools, press, iconPress, link, rows })];
+  const avoid = avoidPart(list, { fold, hint, tell }), first = !read.avoid.length && !begin; // with nothing to avoid yet, it's easy to see where to say so
+  const parts = [later, first ? null : avoid, homePart(list, { away, today, fold, hint, warn, tell }), ...datesPart(list, { history, looked, loading: looking, folders, today, tree, resolve, fold, hint, warn, tell, tools, press, iconPress, link, rows })];
   fill(box, h("div", { tabindex: "-1", "data-rs": "title" }, title("Recipe suggestions", 3)),
     wrong.length ? h("ul", { class: "rs-wrong", "aria-label": "Lines to check" }, wrong.slice(0, 20).map((x) => h("li", {}, warn(h("q", {}, x.text), ` ${x.why}`))), wrong.length > 20 ? h("li", {}, `And ${wrong.length - 20} more.`) : null) : null,
     list.blocked ? hint(list.blocked) : null,
     looked.lost.map((x) => warn(`There's no folder “${x.folder}” in this vault.`)),
     begin ? beginForm(list, tree, looked.lost[0], hint) : null,
-    main, parts);
+    first ? avoid : null, main, parts);
+  if (state.began && !looking) { state.began = false; state.said = `Looking in ${folders}. ${looked.paths.length} ${looked.paths.length === 1 ? "note" : "notes"}, ${suggested} to suggest.`; }
   if (notice && !told) box.firstChild.after(tell(notice.at)); // its part is empty now
 }
 
@@ -232,13 +263,32 @@ function cookForm(list, x, form, at, linkTo) {
 /** With no folder to look in: which one, from those that are there. */
 function beginForm(list, tree, lost, hint) {
   const { ctx: { h }, state } = list, folders = foldersOf([...tree.files.keys()].filter((p) => /\.md$/i.test(p)));
-  if (!list.write || !folders.length) return hint("Say which folder your recipes are in, with a line such as from: Recipes in this block.");
+  if (!list.write || !tree.files.size) return hint("Say which folder your recipes are in, with a line such as from: Recipes in this block. from: / is the whole vault.");
   const near = lost && nearestName(lost.folder, folders), like = state.folder ?? (near || folders.find((x) => /recipe/i.test(x)) || folders[0]);
-  const field = h("select", { class: "input", "data-rs": "folder", onchange: () => { state.folder = field.value; } }, folders.map((x) => h("option", { value: x, selected: x === like }, x)));
+  const field = h("select", { class: "input", "data-rs": "folder", onchange: () => { state.folder = field.value; } }, folders.map((x) => h("option", { value: x, selected: x === like }, x)), h("option", { value: "/", selected: like === "/" }, "The whole vault"));
   return h("form", { class: "rs-form", "aria-label": "Where your recipes are", onsubmit: (e) => {
     e.preventDefault();
-    change(list, (lines) => withFolder(lines, field.value, lost?.line), `Looking in ${field.value}.`, { focus: "title" });
+    state.began = true;
+    if (!change(list, (lines) => withFolder(lines, field.value, lost?.line), `Looking in ${named(field.value === "/" ? "" : field.value)}.`, { focus: "title" })) state.began = false;
   } }, h("label", {}, "Which folder are your recipes in?", field), h("div", { class: "rs-actions" }, h("button", { type: "submit", class: "btn small" }, icon("search"), "Look here")));
+}
+
+/** The words the person doesn't want in a recipe: set, changed and found here, with what looking for them can't do. */
+function avoidPart(list, { fold, hint, tell }) {
+  const { ctx: { h }, state, read } = list, n = read.avoid.length;
+  if (!list.write && !n) return null;
+  const field = h("input", { class: "input", "data-rs": "avoid-field", autocomplete: "off", placeholder: "peanuts, celery", value: state.avoid ?? read.shunned, oninput: () => { state.avoid = field.value; } });
+  const submit = (e) => {
+    e.preventDefault();
+    const words = field.value, before = state.avoid;
+    state.avoid = null;
+    if (!change(list, (lines) => withAvoid(lines, words), words.trim() ? "Your words to avoid are noted." : "No words to avoid are noted.", { at: "avoid", see: true })) state.avoid = before;
+  };
+  return fold("avoid", `rs-part${n ? "" : " rs-screen"}`, h("span", {}, n ? `Words to avoid (${n})` : "Words to avoid: none yet"), tell("avoid"),
+    n ? h("p", {}, read.avoid.map((x) => x.text).join(", ")) : null,
+    hint("A recipe that names one of these isn't suggested: it stands under “Left out”, with the line. Only whole words are found: “nut” doesn't find “hazelnut”, so write each word you mean. This isn't a check for allergies."),
+    list.write ? h("form", { class: "rs-form", "aria-label": "Words to avoid", onsubmit: submit }, h("label", { class: "rs-wide" }, "Words to avoid, with commas between", field),
+      h("div", { class: "rs-actions" }, h("button", { type: "submit", class: "btn small" }, icon("check"), "Save these words"))) : null);
 }
 
 /** What the person says is at home now: only this counts, and only for some days. */
@@ -251,7 +301,7 @@ function homePart(list, { away, today, fold, hint, warn, tell }) {
     e.preventDefault();
     const words = field.value, before = state.home;
     state.home = null;
-    if (!change(list, (lines) => withHome(lines, words, isoDate()), words.trim() ? "What's at home is noted, checked today." : "Nothing is noted as at home.", { at: "home" })) state.home = before;
+    if (!change(list, (lines) => withHome(lines, words, isoDate()), words.trim() ? "What's at home is noted, checked today." : "Nothing is noted as at home.", { at: "home", see: true })) state.home = before;
   };
   return fold("home", `rs-part${read.have.length ? "" : " rs-screen"}`, h("span", {}, `At home now${read.have.length ? ` (${read.have.length})` : ""}${read.have.length ? (away ? ", not used" : ago ? `, checked ${ago} ${ago === 1 ? "day" : "days"} ago` : ", checked today") : ""}`), tell("home"),
     read.have.length ? h("p", {}, read.have.map((x) => x.text).join(", ")) : null, away ? warn(away) : null,
@@ -288,7 +338,7 @@ function datesPart(list, { history, looked, loading, folders, tree, resolve, fol
       hint("Only these days count as cooked. Opening, planning or importing a recipe never does."),
       list.write && !adding.length ? tools("", press("add", "plus", "Add a cooking date", () => openForm({ line: -1, was: "", day: isoDate(), name: "", link: "" }))) : null,
       adding.map(form),
-      entries.length ? rows("dates", sorted, row, { keep: (e) => state.dates.some((x) => x.line === e.line), focus: (e) => `change ${e.line}`, what: "cooking dates" }) : null)];
+      entries.length ? rows("dates", sorted, row, { keep: (e) => state.dates.some((x) => x.line === e.line), focus: (e) => `change ${e.line}`, what: ["cooking date", "cooking dates"] }) : null)];
 }
 
 /** Changes one cooking date, or adds one: its day and its recipe. */

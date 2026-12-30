@@ -18,6 +18,8 @@ const HOME = `# What to cook\n\nText before.\n\n${block("from: Recipes", "avoid:
 const docs = {
   "Home.md": HOME,
   "Begin.md": `# Begin\n\n${block("cooked: 2026-12-01 [[Lemon bowls]]")}`,
+  "Plain.md": `# Plain\n\n${block("from: Recipes", "cooked: 2026-12-01 [[Lemon bowls]]")}`,
+  "Everything.md": `# Everything\n\n${block("from: /", "cooked: 2026-12-01 [[Lemon bowls]]")}`,
   "Typo.md": `# Typo\n\n${block("from: Recipe")}`,
   "Odd.md": `# Odd\n\n${block("from: Recipes", "Mon: [[Oat jars]]", "cooked: 2026-02-30 [[Oat jars]]", "cooked: 2027-01-05 [[Oat jars]]", "cooked: 2026-12-01 [[Lemn bowls]]", "cooked: 2026-12-02 Bean stew", "cooked: 2026-12-03 [[Hostile]]", "cooked: 2026-12-03 [[Hostile]]", "cooked: 2026-12-04 [[Home]]", "have: rice", "checked: 2026-12-01", "not now: 2026-12-28 [[Gone]]")}\nText after.\n`,
   "Two.md": `# Two\n\n${block("from: Recipes", "cooked: 2026-12-01 [[Oat jars]]")}\n${block("from: Recipes", "cooked: 2026-12-02 [[Bean stew]]")}\nText after.\n`,
@@ -50,7 +52,9 @@ async function open(note = "Home.md", { scheme = "light", width = 1280, height =
   page.on("pageerror", (e) => errors.push(e.message));
   await page.evaluateOnNewDocument((now) => {
     const Real = Date, shift = new Real(now).getTime() - Real.now();
-    window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + shift); } static now() { return Real.now() + shift; } };
+    window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + shift + (window.passed ?? 0)); } static now() { return Real.now() + shift + (window.passed ?? 0); } };
+    // The feedback card leads to a real form: a press that lands on it is a mistake, and goes nowhere.
+    addEventListener("click", (e) => { if (e.target.closest?.(".suggestion-box")) { e.preventDefault(); throw Error("A press landed on the feedback card"); } }, true);
   }, NOW);
   await page.setRequestInterception(true);
   page.on("request", async (r) => {
@@ -137,7 +141,7 @@ await check("longest ago first, a tie by name, and each says when and why", asyn
   assert.match(cards[0], /^Lemon bowls Needs review Last cooked on .*2026, 28 days ago\. I cooked this Not now Ingredients \(6\) Check against Preferences$/);
   assert.match(cards[1], /Last cooked on .*, 19 days ago/);
   const said = await text(page);
-  assert.match(said, /10 notes in Recipes: 4 with a cooking date, 3 without one, 2 left out, 1 couldn't be checked\./);
+  assert.match(said, /10 notes in Recipes\.\s+4 with a cooking date\s+3 without a date\s+2 left out\s+1 couldn't be checked/);
   assert.match(said, /longest ago comes first\. Cooked on the same day: by name\./);
   assert.match(said, /isn't a check for allergies or diets/);
   assert.match(said, /peanuts \(in 1\), celery \(in 1\)/);
@@ -154,6 +158,7 @@ await check("what is left out and what couldn't be checked say why, with the lin
   assert.match(parts[2], /^Tomato soup Names “celery” outside its ingredients: .?Serve it with celery salt/);
 });
 await check("more are shown on a press, which goes to the first new one; the parts stay open", async () => {
+  assert.equal(await page.$eval('[data-rs="more dated"]', (e) => e.innerText), "Show 1 more recipe");
   await press(page, "more dated");
   await until(page, () => document.activeElement?.dataset.rs === "open Recipes/Oat jars.md");
   assert.deepEqual(await names(page, DATED), ["Lemon bowls", "Apple cake", "Bean stew", "Oat jars"]);
@@ -199,6 +204,7 @@ await check("“Not now” puts one away for 7 days, with Undo, and it can be br
   await press(page, "away Recipes/Lemon bowls.md");
   await until(page, () => /^Lemon bowls stays away until .*2027/.test(document.querySelector(".rs-notice p")?.innerText));
   assert.deepEqual(await names(page, DATED), ["Apple cake", "Bean stew", "Oat jars"]);
+  assert.match(await text(page), /peanuts \(in 1\), celery \(in 1\)/, "drawn again, the counts stay");
   await shot(page, "away-desktop-light");
   assert.equal(await save(page), with_("[[Oat jars]]\n```", "[[Oat jars]]\nnot now: 2026-12-29 [[Lemon bowls]]\n```"));
   await press(page, "undo");
@@ -303,6 +309,7 @@ await check("with no folder the block asks for one, and offers the one about rec
   await shot(page, "begin-desktop-light");
   await submit(page);
   await until(page, () => document.querySelector(".rs-card a")?.innerText === "Lemon bowls");
+  await until(page, () => document.activeElement?.dataset.rs === "title" && /^Looking in Recipes\. 10 notes, \d+ to suggest\.$/.test(document.querySelector(".rs-said").textContent));
   assert.equal(await save(page), `# Begin\n\n${block("from: Recipes", "cooked: 2026-12-01 [[Lemon bowls]]")}`);
   await close(page);
   page = await open("Typo.md");
@@ -310,6 +317,95 @@ await check("with no folder the block asks for one, and offers the one about rec
   await submit(page);
   await until(page, () => document.querySelector(".rs-card"));
   assert.equal(await save(page), `# Typo\n\n${block("from: Recipes")}`);
+  await close(page);
+  reset();
+});
+await check("words to avoid are set on the page, near the top while there are none; the notice leads to the suggestions", async () => {
+  page = await open("Plain.md");
+  const order = () => page.evaluate(() => [...document.querySelectorAll(".recipe-suggestions .rs-part")].map((e) => e.querySelector("summary, .rs-sub").innerText.replace(/ \(.*/, "")));
+  assert.equal((await order())[0], "Words to avoid: none yet");
+  await unfold(page, "avoid");
+  await shot(page, "avoid-desktop-light");
+  await type(page, "avoid-field", "celery, lemons");
+  await submit(page);
+  await until(page, () => /noted/.test(document.querySelector(".rs-notice p")?.innerText) && document.activeElement.dataset.rs === "notice");
+  assert(!(await names(page, DATED)).length && !(await names(page, UNKNOWN)).includes("Rice salad"));
+  assert.match(await text(page), /celery \(in 1\), lemons \(in 3\)/);
+  assert.notEqual((await order())[0], "Words to avoid");
+  assert.match(await page.$eval('[data-rs="avoid"]', (e) => e.parentElement.innerText), /isn't a check for allergies/);
+  assert.equal(await save(page), `# Plain\n\n${block("from: Recipes", "avoid: celery, lemons", "cooked: 2026-12-01 [[Lemon bowls]]")}`);
+  await press(page, "see");
+  await until(page, () => document.activeElement?.dataset.rs === "group unknown");
+  await type(page, "avoid-field", "");
+  await submit(page);
+  await until(page, () => document.querySelector(".rs-card a").innerText === "Lemon bowls");
+  assert.equal(await save(page), first["Plain.md"]);
+  await close(page);
+  reset();
+});
+await check("after a save the notice with Undo is in view, clear of the feedback card", async () => {
+  page = await open("Home.md", { width: 1000, height: 600 });
+  await unfold(page, "home");
+  await type(page, "home-field", "lemon");
+  await page.evaluate(() => { document.querySelector('[aria-label="At home now"] [type=submit]').scrollIntoView({ block: "end" }); });
+  await submit(page, '[aria-label="At home now"]');
+  await until(page, () => document.activeElement?.dataset.rs === "notice");
+  const at = await page.evaluate(() => { const r = document.querySelector(".rs-notice").getBoundingClientRect(), c = document.querySelector(".suggestion-box").getBoundingClientRect(), m = document.querySelector("#main").getBoundingClientRect(); return { top: r.top - m.top, bottom: r.bottom, card: c.top }; });
+  assert(at.top >= 0 && at.bottom <= at.card, JSON.stringify(at));
+  await page.screenshot({ path: `${OUT}/notice-desktop-light.png` });
+  await close(page);
+  reset();
+});
+await check("the counts at the top go to their parts and open them", async () => {
+  page = await open();
+  for (const id of ["left", "unchecked", "group unknown"]) {
+    await press(page, `count ${id}`);
+    await until(page, (id) => document.activeElement?.dataset.rs === id && (document.activeElement.parentElement.open ?? true), id);
+    assert(await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight; }), id);
+  }
+  await close(page);
+});
+await check("what no recipe in a group has is said once above them, what some lack on their own row", async () => {
+  page = await open("Plain.md");
+  await press(page, "more unknown");
+  const said = await page.evaluate(() => [...document.querySelectorAll("div.rs-part")].map((e) => [e.querySelector(".rs-hint").innerText, e.querySelectorAll(".rs-card").length, (e.innerText.match(/No review state/g) ?? []).length]));
+  assert.doesNotMatch(await text(page), /has no cooking date for it/);
+  assert(said[1][2] > 0 && said[1][2] < said[1][1], JSON.stringify(said));
+  docs["Plain.md"] = `# Plain\n\n${block("from: Recipes", "avoid: salt, oats")}`;
+  await close(page);
+  page = await open("Plain.md");
+  assert.match(await text(page), /None of them has a review state or a “Check against Preferences” part\./);
+  assert.doesNotMatch(await text(page), /No review state|No “Check against/);
+  await close(page);
+  reset();
+});
+await check("“Not now” goes by the day of the press, also when the page was opened the day before", async () => {
+  page = await open();
+  await page.evaluate(() => { window.passed = 86400000; });
+  await press(page, "away Recipes/Lemon bowls.md");
+  await until(page, () => document.querySelector(".rs-notice"));
+  assert.match(await save(page), /not now: 2026-12-30 \[\[Lemon bowls\]\]/);
+  await close(page);
+  reset();
+});
+await check("“from: /” looks in the whole vault, and counts the notes that are no recipes", async () => {
+  page = await open("Everything.md");
+  assert.match(await text(page), /\d+ notes in the whole vault\. \d+ of them have no list of ingredients, so they aren't taken as recipes\./);
+  assert.deepEqual(await names(page, DATED), ["Lemon bowls"]);
+  assert.doesNotMatch(await text(page), /Begin/);
+  await close(page);
+});
+await check("many very long recipes are read while the page goes on answering, and only once", async () => {
+  const long = `${"Stir it well and wait for a while. ".repeat(27)}\n\n`.repeat(195);
+  for (let i = 0; i < 40; i++) docs[`Long/Dish ${i}.md`] = recipe(`Dish ${i}`, ["1 egg"], { after: `\n${long}` });
+  docs["Long.md"] = `# Long\n\n${block("from: Long", "avoid: celery, peanuts")}`;
+  page = await open("Long.md", { wait: false });
+  await until(page, () => /Looking for recipes in Long…/.test(document.querySelector(".recipe-suggestions [data-waits]")?.textContent));
+  await page.evaluate(() => { window.longest = 0; let last = performance.now(); setInterval(() => { longest = Math.max(longest, performance.now() - last); last = performance.now(); }, 5); });
+  await page.waitForSelector(".rs-card", { timeout: 20000 });
+  const longest = await page.evaluate(() => window.longest), again = await page.evaluate(() => { const start = performance.now(); document.querySelector('[data-rs^="away "]').click(); return performance.now() - start; });
+  console.log(`  longest wait: ${Math.round(longest)} ms, a press after: ${Math.round(again)} ms`);
+  assert(longest < 1000 && again < 500 && await page.$(".rs-notice"), `${longest} ${again}`);
   await close(page);
   reset();
 });
@@ -385,7 +481,7 @@ await check("1,000 recipes and 2,000 dates: drawn and pressed without a wait", a
   for (let i = 0; i < 1000; i++) docs[`Many/Dish ${i}.md`] = recipe(`Dish ${i}`, Array.from({ length: 10 }, (_, j) => `${j + 1} g thing ${j}`));
   docs["Big.md"] = `# Big\n\n${block("from: Many", "avoid: celery", ...Array.from({ length: 2000 }, (_, i) => `cooked: 2026-${String(1 + (i % 11)).padStart(2, "0")}-${String(1 + (i % 28)).padStart(2, "0")} [[Dish ${i % 990}]]`))}`;
   page = await open("Big.md");
-  assert.match(await text(page), /1000 notes in Many: 990 with a cooking date, 10 without one/);
+  assert.match(await text(page), /1000 notes in Many\.\s+990 with a cooking date\s+10 without a date/);
   await unfold(page, "dates");
   assert.equal((await page.$$(".rs-row")).length, 50);
   assert.match(await text(page), /50 of 2000 shown/);
@@ -434,6 +530,7 @@ await check("a vault that can only be read shows it all, without controls that w
 await check("on paper every part is open and no control is left", async () => {
   page = await open("Odd.md");
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
+  assert.deepEqual(await page.$$eval("#print-note .rs-cards .rs-name a", (els) => els.map((e) => e.innerText)).then((x) => x.sort()), ["Apple cake", "Bean stew", "Hostile", "Leek soup", "Lemon bowls", "Noodles", "Oat jars", "Pie", "Rice salad", "Tomato soup"], "those behind “Show more” too");
   await page.emulateMediaType("print");
   const paper = await page.evaluate(() => { const p = document.querySelector("#print-note .recipe-suggestions"); return { text: p.innerText, closed: p.querySelectorAll("details:not([open])").length, controls: p.querySelectorAll("button, input, form, select").length }; });
   assert.deepEqual([paper.closed, paper.controls], [0, 0]);
@@ -467,6 +564,17 @@ async function tapLow(page, selector) {
   assert(spot.low < 120, `the control is low on the screen (${spot.low})`);
   await page.touchscreen.tap(spot.x, spot.y);
 }
+const cardShows = (page) => page.$eval(".suggestion-box", (e) => getComputedStyle(e).display !== "none");
+for (const width of [390, 320]) await check(`phone, ${width} px: the feedback card covers no button of the block, and is there on other notes`, async () => {
+  page = await open("Home.md", { width, height: 640, phone: true });
+  assert.equal(await cardShows(page), false);
+  await tapLow(page, at("cook Recipes/Lemon bowls.md")); // the first tap on the page
+  await page.waitForSelector(".rs-form");
+  await shot(page, `cooked-phone-${width}`);
+  await page.evaluate(() => { location.hash = "#/food/Recipes/Leek%20soup.md"; });
+  await until(page, () => document.querySelector(".preview h1")?.innerText === "Leek soup" && getComputedStyle(document.querySelector(".suggestion-box")).display !== "none");
+  await close(page);
+});
 for (const width of [390, 320]) await check(`phone, ${width} px: low buttons work with a real tap, also straight from typing`, async () => {
   page = await open("Home.md", { width, height: 700, phone: true });
   await press(page, "cook Recipes/Leek soup.md");
@@ -480,7 +588,7 @@ for (const width of [390, 320]) await check(`phone, ${width} px: low buttons wor
   await until(page, () => /^Rice salad stays away/.test(document.querySelector(".rs-notice p")?.innerText));
   assert.equal(await page.$eval('[data-rs="home-field"]', (e) => e.value), "lemon");
   await press(page, "home-field");
-  await tapLow(page, '.rs-form [type=submit]');
+  await tapLow(page, '[aria-label="At home now"] [type=submit]');
   await until(page, () => /1 thing you have: lemon/.test(document.querySelector(".rs-card").innerText));
   await unfold(page, "dates");
   await press(page, "change 5");

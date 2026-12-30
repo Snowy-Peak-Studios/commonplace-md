@@ -188,6 +188,8 @@ body:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .suggestio
 body:has(#main form:is(:focus-within, :active)) .suggestion-box:not(:focus) { opacity: 0; pointer-events: none; }
 @media (max-width: 860px) {
   body.side-open .suggestion-box { display: none; }
+  /* On a small screen the card would cover the buttons a block has in the note; such a block says so. */
+  body:has(#main [data-own-buttons]) .suggestion-box { display: none; }
   .suggestion-box { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
 }
 @media print {

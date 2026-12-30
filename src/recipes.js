@@ -112,7 +112,7 @@ export function amountText(x, of) {
 // ---- one ingredient ----
 
 const LONGEST_LINE = 300;
-const STRUCK = /~~(?=\S)[^\n]*?\S~~|<(del|s|strike)>[^\n]*?<\/\1>/gi;
+export const STRUCK = /~~(?=\S)[^\n]*?\S~~|<(del|s|strike)>[^\n]*?<\/\1>/gi;
 /** A line cut to a length the patterns below read quickly; an ingredient that long is never clear anyway. */
 const cut = (line) => (line.length > 1000 ? `${line.slice(0, 1000)}…` : line);
 /** A line of someone's Markdown as plain words: no emphasis, links as their words, what is struck out gone. HTML stays as the letters it is. */
@@ -209,20 +209,37 @@ function yieldOf(stated) {
   return { text, ...(same ? read[0] : { number: null, people: false, thing: "" }) };
 }
 
-/** The note's own lines, with code, comments and front matter emptied: { text, level, title } where level 7 is a bold line. */
+/** The note's own lines, with code, comments and front matter emptied: { text, level, title, whole } where level 7 is a bold line and `whole` is the line as written. */
 function recipeLines(text) {
   const src = toLf(text), front = splitFrontMatter(src);
   let fence = "";
-  return src.slice(front?.length ?? 0).replace(/<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?%%/g, (all) => all.replace(/[^\n]/g, "")).split("\n").map((whole) => {
-    const line = cut(whole.trimEnd());
+  const body = src.slice(front?.length ?? 0), written = body.split("\n");
+  const read = (seen) => {
+    const line = cut(seen.trimEnd());
     const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence) { if (mark?.startsWith(fence)) { fence = ""; return { text: "" }; } return { text: "", code: line.trim() }; }
     if (mark) { fence = mark; return { text: "" }; }
     const heading = /^ {0,3}(#{1,6})\s+(.*)$/.exec(line) ?? /^ {0,3}(?:\*\*|__)([^*_]+)(?:\*\*|__)\s*:?\s*$/.exec(line);
     if (heading) return { text: line, level: heading[2] === undefined ? 7 : heading[1].length, title: plainText((heading[2] ?? heading[1]).replace(/\s#+$/, "")) };
     return /^\s*(?:ingredients|method|instructions|directions)\s*:?\s*$/i.test(line) ? { text: line, level: 7, title: plainText(line) } : { text: line };
-  });
+  };
+  return body.replace(/<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?%%/g, (all) => all.replace(/[^\n]/g, "")).split("\n").map((seen, i) => ({ ...read(seen), whole: written[i] }));
 }
+
+const NEW_PIECE = /^\s*(?:>\s*)*(?:[-*+•]\s|\d{1,9}[.)]\s|#{1,6}\s|\||`{3}|~{3})/, NEW_KEY = /^[^\s:#][^:]{0,80}:/;
+/** Lines [{ text, own, listed }] as pieces a phrase can run through, such as a paragraph or a list item: [{ text, listed }]. `own` starts one. */
+function piecesOf(lines) {
+  const pieces = [];
+  let open = null;
+  for (const { text, own, listed } of lines) {
+    if (!text.trim()) { open = null; continue; }
+    if (!open || own || open.listed !== listed || NEW_PIECE.test(text)) pieces.push(open = { lines: [], listed });
+    open.lines.push(text);
+  }
+  return pieces.map((x) => ({ text: x.lines.join("\n"), listed: x.listed }));
+}
+/** What is struck out is gone, but in a line too long to look for it quickly it stays. */
+const unstruck = (line) => (line.length > 1000 ? line : line.replace(STRUCK, ""));
 
 /** The list items in some lines, each parsed, with the small heading it stands under; `other` is text that is no list. */
 function ingredientItems(lines) {
@@ -266,7 +283,8 @@ const asText = (v) => (Array.isArray(v) ? v.map(asText).filter(Boolean).join(", 
 
 /**
  * A recipe note: { items, yield (yieldOf), review, preferences: [lines], notes: [what couldn't be read], tags, rest }:
- * `tags` is null when its properties can't be read, `rest` are all its lines as written but the preferences and what is struck out.
+ * `tags` is null when its properties can't be read, `rest` is all its text as written, uncut, but the preferences and what is
+ * struck out: [{ text, listed }], a paragraph or a list item each, `listed` among the ingredients.
  * With `heading`, only that part of the note; null when it has no such heading.
  */
 export function readRecipe(text, heading = "") {
@@ -327,7 +345,6 @@ export function readRecipe(text, heading = "") {
     return part;
   });
   let ingredients = lines.filter((_, i) => parts[i] === "ingredients");
-  recipe.rest = [...front.split("\n"), ...lines.filter((_, i) => parts[i] !== "preferences").map((l) => l.code || l.text)].filter((x) => x.trim()).map((x) => cut(x).replace(STRUCK, ""));
   recipe.preferences = lines.filter((_, i) => parts[i] === "preferences").map((l) => plainText((l.title ?? l.text).replace(BULLET, "$2"))).filter(Boolean);
   if (recipe.preferences.length > MOST_PREFERENCES) recipe.preferences.splice(MOST_PREFERENCES, Infinity, "… Open the recipe to read the rest.");
   if (!headed) { // the first bulleted list before the steps
@@ -364,6 +381,8 @@ export function readRecipe(text, heading = "") {
     if (maybe && !left.has(title)) left.set(title, listAt[i]);
   });
   for (const [title, item] of [...left].slice(0, 5)) recipe.notes.push(`A list ${title ? `under “${title.slice(0, 80)}”` : "outside Ingredients"} isn't read: “${item.slice(0, 80)}”… If you need it, put it under “Ingredients”.`);
+  recipe.rest = [...piecesOf(front.split("\n").map((text) => ({ text, own: NEW_KEY.test(text), listed: false }))),
+    ...piecesOf(lines.filter((_, i) => parts[i] !== "preferences").map((l) => ({ text: l.code ? l.whole : unstruck(l.whole), own: l.title !== undefined, listed: read.has(l) })))];
   const { items, other, more } = ingredientItems(ingredients);
   recipe.items = items;
   if (more) recipe.notes.push(`Only its first ${MOST_INGREDIENTS} ingredients are read.`);
