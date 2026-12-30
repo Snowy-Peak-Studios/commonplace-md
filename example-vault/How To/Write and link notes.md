@@ -17,7 +17,7 @@ rating: 5
 
 A new note: **New note** in the file list or the menu asks for a name and a folder. In a vault like this one, new notes go in `Notes/` and start from `Templates/Note.md`.
 
-A new folder: **New folder**, beside **Files** in the file list, asks for its name, where it goes and its first note. The folder is saved with that note.
+A new folder: **New folder**, beside **New note** at the top of the file list, asks for its name, where it goes and its first note. The folder is saved with that note.
 
 To move a note, drag it in the file list onto another folder, or open it and choose **Move to a folder** in the **More** menu. Its links, and the links to it, keep working.
 

@@ -189,7 +189,7 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## New folder
 
-`node new-folder.mjs <screenshots-folder>` uses a made-up GitHub and a vault on the device, and refuses external requests. New folder must save the folder with its first note, in one commit and with no placeholder file, and open the note ready to type in. Names that can't be used are refused with the reason, a save that fails keeps the names, and a vault you can only read has no button. Keyboard and touch, desktop and phone, light and dark.
+`node new-folder.mjs <screenshots-folder>` uses a made-up GitHub and a vault on the device, and refuses external requests. New folder must save the folder with its first note, in one commit and with no placeholder file, and open the note ready to type in. Names that can't be used are refused with the reason, a save that fails keeps the names, and a vault you can only read has no button. The button is beside New note, in the same size and colour, and the search keeps its room when the file list is narrow. Keyboard and touch, desktop and phone, light and dark.
 
 ## Move notes
 

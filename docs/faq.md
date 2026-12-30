@@ -38,7 +38,7 @@ Press **New note** at the top of the file list, or in the **More** menu. With a 
 
 ### How do I make a folder?
 
-Press **New folder**, beside **Files** in the file list. It asks for the folder's name, where it goes and its first note, since an empty folder can't be kept on GitHub.
+Press **New folder**, beside **New note** at the top of the file list. It asks for the folder's name, where it goes and its first note, since an empty folder can't be kept on GitHub.
 
 ### How do I edit and save?
 

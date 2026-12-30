@@ -73,10 +73,11 @@ body.no-token #side, body.no-token .bar, body.no-token #skip-btn { display: none
 .repo-pick select:focus-visible { outline: none; }
 .repo-pick:focus-within { box-shadow: 0 0 0 2px var(--accent-soft); }
 
-.side-tools { display: flex; gap: 4px; padding: 4px 10px 8px; }
-.side-tools .icon-btn { flex: none; }
+/* The search and the buttons share a row. Where the search would get too small to use, the buttons go below it together. */
+.side-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; padding: 4px 10px 8px; }
+.side-buttons { display: flex; flex: none; }
 .search {
-  flex: 1;
+  flex: 1 1 110px;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -92,6 +93,7 @@ body.no-token #side, body.no-token .bar, body.no-token #skip-btn { display: none
 .search .icon { width: 16px; height: 16px; }
 .search input { border: 0; background: none; outline: none; flex: 1; min-width: 0; color: var(--text); font-size: 14px; }
 .search input::placeholder { color: var(--muted); }
+.search input:placeholder-shown { text-overflow: ellipsis; }
 
 .side-scroll { flex: 1; overflow: auto; padding: 2px 8px 20px; overscroll-behavior: contain; scrollbar-width: thin; }
 /* a quiet label over a group: sentence case, small, muted, a bit bold */
@@ -102,11 +104,6 @@ body.no-token #side, body.no-token .bar, body.no-token #skip-btn { display: none
   padding: 14px 10px 5px;
 }
 #shortcuts:empty + .side-label { padding-top: 6px; }
-/* The Files label has New folder at its right end, over the folders' counts. */
-.side-files { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding-right: 0; }
-.side-files .icon-btn { width: 32px; height: 28px; color: var(--muted); }
-.side-files .icon-btn:hover { color: var(--text); }
-.side-files .icon { width: 16px; height: 16px; }
 body.filtering #shortcuts, body.filtering #shortcuts + .side-label { display: none; }
 details.fine > summary { cursor: pointer; color: var(--text-2); margin-bottom: 10px; }
 

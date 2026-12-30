@@ -46,15 +46,16 @@
       <label class="search" data-icon="search">
         <input id="filter" type="search" placeholder="Search pages and text" autocomplete="off" spellcheck="false" aria-label="Search page names, task IDs and text">
       </label>
-      <button id="side-find" class="icon-btn" data-icon="tag" title="Find by tag or stars" aria-label="Find by tag or stars"></button>
-      <button id="side-backlog" class="icon-btn" data-icon="todo" title="Backlog: every task" aria-label="Backlog: every task"></button>
-      <button id="side-new" class="icon-btn" data-icon="newNote" title="New note" aria-label="New note"></button>
+      <div class="side-buttons">
+        <button id="side-find" class="icon-btn" data-icon="tag" title="Find by tag or stars" aria-label="Find by tag or stars"></button>
+        <button id="side-backlog" class="icon-btn" data-icon="todo" title="Backlog: every task" aria-label="Backlog: every task"></button>
+        <button id="side-new" class="icon-btn" data-icon="newNote" title="New note" aria-label="New note"></button>
+        <button id="side-new-folder" class="icon-btn" data-icon="newFolder" title="New folder" aria-label="New folder"></button>
+      </div>
     </div>
     <div class="side-scroll">
       <div id="shortcuts"></div>
-      <div class="side-label side-files"><span>Files</span>
-        <button id="side-new-folder" class="icon-btn" data-icon="newFolder" title="New folder" aria-label="New folder"></button>
-      </div>
+      <div class="side-label side-files">Files</div>
       <nav id="tree"></nav>
     </div>
     <div class="side-sky" aria-hidden="true"></div>

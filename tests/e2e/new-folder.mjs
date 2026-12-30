@@ -97,6 +97,25 @@ try{
  // Read only: no button.
  f=await fixture({readOnly:true});await f.page.waitForFunction(()=>document.querySelector("#side-new").hidden);assert.equal(await f.page.$eval("#side-new-folder",b=>b.offsetParent===null),true);
  console.log("PASS no New folder in a vault you can only read");await f.context.close();
+ // It's right beside New note, in the same size and colour, and the search stays wide enough at every width of the list.
+ const tools=(page)=>page.evaluate(()=>{
+  const at=s=>{const b=document.querySelector(s).getBoundingClientRect();return{x:b.x,y:b.y,right:b.right,width:b.width,height:b.height};},look=s=>{const c=getComputedStyle(document.querySelector(s));return[c.color,c.width,c.height].join();};
+  const side=at("#side"),find=at("#side-find"),note=at("#side-new"),folder=at("#side-new-folder"),search=at(".side-tools .search");
+  return{beside:Math.abs(folder.x-note.right)<=4&&folder.y===note.y,alike:look("#side-new")===look("#side-new-folder"),together:find.y===folder.y,inside:folder.right<=side.right&&find.x>=side.x,below:folder.y>=search.y+search.height,search:Math.round(search.width)};
+ });
+ f=await fixture();
+ for(const [width,below] of [[200,true],[260,true],[280,false],[400,false]]){
+  await f.page.evaluate(w=>document.documentElement.style.setProperty("--side-w",w+"px"),width);
+  const {search,...rest}=await tools(f.page);assert.deepEqual(rest,{beside:true,alike:true,together:true,inside:true,below},`${width}px`);assert.ok(search>=110,`${width}px: the search is ${search}px`);
+  await(await f.page.$("#side")).screenshot({path:`${OUT}/side-${width}.png`});
+ }
+ for(const width of [320,390]){
+  await f.page.setViewport({width,height:844,isMobile:true,hasTouch:true});await f.page.evaluate(()=>document.body.classList.add("side-open"));await sleep(400);
+  const {search,...rest}=await tools(f.page);assert.deepEqual(rest,{beside:true,alike:true,together:true,inside:true,below:width===320},`phone ${width}px`);assert.ok((await f.page.$eval("#side-new-folder",b=>b.offsetWidth))>=40);assert.ok(search>=110,`phone ${width}px: the search is ${search}px`);
+  await f.page.screenshot({path:`${OUT}/side-phone-${width}.png`});
+ }
+ assert.deepEqual(f.errors,[]);assert.deepEqual(f.unexpected,[]);await f.context.close();
+ console.log("PASS New folder is beside New note, in the same size and colour, and the search keeps its room at every width");
  // On this device, by mouse and by touch.
  for(const [name,width,height] of [["desktop",1280,900],["phone",390,844]])for(const scheme of ["light","dark"]){
   f=await fixture({local:true,vault:false});const phone=name==="phone";await f.page.emulateMediaFeatures([{name:"prefers-color-scheme",value:scheme}]);
