@@ -499,6 +499,24 @@ export class LocalSource {
     return true;
   }
 
+  /**
+   * The settings in the vault's own .commonplace.json, at the top of its files, as a repo with it gets them; null when
+   * there's none, it can't be read, or it names a folder that isn't there (its paths would lead nowhere) or a hidden one
+   * (.git), which the app never shows.
+   */
+  async ownSettings(r) {
+    let settings;
+    try {
+      settings = parseMarker((await this.readText(r, MARKER)).text, "", "");
+    } catch (e) {
+      if (e instanceof LocalError) throw e;
+      return null;
+    }
+    if (!settings || settings.folder.split("/").some((seg) => seg.startsWith("."))) return null;
+    const { owner, repo, branch, label, ...own } = settings; // a vault on this device has its own name, and no repo
+    return own.folder && !(await (await this.files(r)).list(false, `${own.folder}/`)).length ? null : own;
+  }
+
   /** Forgets a vault: a browser vault's notes are deleted; a folder's stay on the disk. */
   async remove(r) {
     this.vaults.delete(r.id);

@@ -28,7 +28,7 @@ import { createEditor, createCommentEditor, setEditorText, createMergeView, lang
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, scrollFor, slideFor, padToLines, clearPads } from "./align.js";
 import { parseCsv, serializeCsv } from "./csv.js";
 import { parseBase, candidatePaths, runView, usesFileMtime, noteProps, carryProps, reviveDates } from "./bases.js";
-import { store, readDrafts, packDrafts, upgradeRepo, sameRepo, samePlace, joinRepos, upgradeInboxOverview, artFor, keepArt, readArt, keptTaskFields, keepTaskFields, pruneTaskFields } from "./store.js";
+import { store, readDrafts, packDrafts, upgradeRepo, withOwnFolder, moveIntoFolder, sameRepo, samePlace, joinRepos, upgradeInboxOverview, artFor, keepArt, readArt, keptTaskFields, keepTaskFields, pruneTaskFields } from "./store.js";
 import { icon, fillIcons } from "./icons.js";
 import { createPrintView, clearPrintView } from "./print.js";
 import { exportPdf } from "./pdf-export.js";
@@ -534,7 +534,7 @@ function syncRepos() {
     list[i] = Object.assign(reading, list[i]);
   }
   takeRepos(list);
-  knownRepos = stored.filter((r) => typeof r?.id === "string");
+  knownRepos = structuredClone(stored.filter((r) => typeof r?.id === "string")); // app.repos can hold the stored objects, and change them
 }
 
 /**
@@ -612,6 +612,59 @@ async function loadTree(repo, force = false, { readOnly = false, current = () =>
   };
   if (!readOnly) { app.trees.set(repo.id, tree); findOwnInbox(repo, tree); }
   return tree;
+}
+
+/** The path from the vault's folder, for one that still starts with that folder ("Wiki/Home.md"); "" for any other. */
+function pathInFolder(repo, tree, path) {
+  const prefix = repo.folder ? `${repo.folder}/` : "";
+  const inside = prefix && path.startsWith(prefix) ? path.slice(prefix.length) : "";
+  return inside && !tree.files.has(path) && tree.files.has(inside) ? inside : "";
+}
+
+/** Vaults already said to wait for their own folder, so it's said once. */
+const saidOutside = new Set();
+
+/** Vaults being opened: a second page asked for meanwhile waits too, so none opens by a path that is about to change. */
+const openingTrees = new Map();
+
+/** The files of the vault to open. */
+function openTree(repo) {
+  if (openingTrees.has(repo)) return openingTrees.get(repo);
+  if (repo.local !== "folder" || app.trees.has(repo.id)) return loadTree(repo);
+  const load = openFolderTree(repo).finally(() => openingTrees.delete(repo));
+  openingTrees.set(repo, load);
+  return load;
+}
+
+/**
+ * The files of a vault in a folder on this device. A folder on this device opened before the app read its own .commonplace.json is
+ * corrected first: a repo's clone whose notes are in a folder gets that folder, or its tasks aren't known as tasks.
+ */
+async function openFolderTree(repo) {
+  const tree = await loadTree(repo);
+  if (repo.folder) { // a tab that still had the old paths can have kept a draft by one
+    moveIntoFolder(repo.id, repo.folder, { keys: store.keys(), moves: (p) => !!pathInFolder(repo, tree, p) });
+    return tree;
+  }
+  const own = await local.ownSettings(repo);
+  // Not under an open note, whose path is the old one; and another tab may have changed the vault meanwhile.
+  if (!own?.folder || app.file?.repo === repo || repo.folder || !app.repos.includes(repo)) return tree;
+  const { repo: next, outside } = withOwnFolder(repo, own, { files: [...tree.files.keys()], keys: store.keys() });
+  if (!next) {
+    if (!saidOutside.has(repo.id)) toast(`${repo.label}: its ${MARKER} says the notes are in ${own.folder}, but ${inWords(outside)} ${outside.length > 1 ? "are" : "is"} outside it. Save or discard drafts there, or change the page in Settings, then reload: tasks show as plain notes until then.`, "info", 12000);
+    saidOutside.add(repo.id);
+    return tree;
+  }
+  Object.assign(repo, next);
+  if (keepRepos(app.repos) && store.get("repos")?.find((r) => r.id === repo.id)?.folder === repo.folder) { // drafts move only with the vault
+    moveIntoFolder(repo.id, repo.folder, { keys: store.keys() });
+    for (const dir of [...app.openFolders]) if (dir.startsWith(`${repo.folder}/`)) app.openFolders.add(dir.slice(repo.folder.length + 1));
+    store.set("openFolders", [...app.openFolders]);
+  }
+  app.trees.delete(repo.id);
+  setups.delete(repo.id);
+  toast(`${repo.label} shows its ${repo.folder} folder now, as its ${MARKER} says.`, "ok", 6000);
+  return loadTree(repo);
 }
 
 // ---- newer notes on GitHub ----
@@ -1278,7 +1331,7 @@ async function route() {
   let tree;
   try {
     const hadTree = app.trees.has(repo.id);
-    [tree] = await Promise.all([loadTree(repo), loadAccess(repo)]);
+    [tree] = await Promise.all([openTree(repo), loadAccess(repo)]);
     if (switched || !hadTree) { renderTree(); renderShortcuts(); }
   } catch (e) {
     if (app.repo === repo && !app.trees.has(repo.id)) fill($("#tree"));
@@ -1295,6 +1348,8 @@ async function route() {
     return;
   }
   if (nav !== app.nav) return;
+  const inFolder = !finding && repo.local === "folder" && pathInFolder(repo, tree, path);
+  if (inFolder) return redirect(hrefFor(repo, inFolder, heading)); // an address from before the vault had its folder
   if (finding) return parts[0] === "backlog" ? showBacklog(repo, params, nav) : showFind(repo, params, nav);
   if (!path) {
     // No start page (a folder opened as a vault, say): its first note at the top, else its first note anywhere.
@@ -8281,7 +8336,8 @@ async function addLocalVault({ startWith = "empty" } = {}) {
           if (restoring && !seeded) {
             throw new Error("There are notes there already, so the copy wasn't restored. Pick another name or place.");
           }
-          if (opening || !seeded) Object.assign(r, { home: "", inbox: "", inboxes: "", notes: "", template: "", vault: false });
+          // The settings are those of the files that are there: their own .commonplace.json's, or none.
+          if (opening || !seeded) Object.assign(r, { home: "", inbox: "", inboxes: "", notes: "", template: "", vault: false }, await local.ownSettings(r));
           keepRepos([...app.repos, r]);
           renderRepoPicker();
           return r;
@@ -8349,7 +8405,7 @@ async function ensureSidebar() {
   app.repo = repo;
   renderRepoPicker();
   try {
-    await loadTree(repo);
+    await openTree(repo);
     if (app.repo === repo) { renderTree(); renderShortcuts(); }
   } catch { /* Settings shows what's wrong when access is checked */ }
 }
@@ -8523,7 +8579,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
     const refused = [...new Set([...(Array.isArray(r.refused) ? r.refused : []), ...["folder", "home", "inbox", "inboxes", "notes", "template", "attachments"].map((k) => r[k]).filter(leadsOut)])];
     const whereText = h("span", { class: "repo-where" }, loc ? `On this device · ${r.local === "folder" ? "a folder" : "in this browser"}`
       : r.repo ? `${r.owner}/${r.repo} · ${r.branch}${r.folder ? ` · ${r.folder}/` : ""}` : "Fill in the fields below");
-    if (r.local === "folder") local.folderName(r).then((n) => { if (n) whereText.textContent = `On this device · the folder ${n}`; });
+    if (r.local === "folder") local.folderName(r).then((n) => { if (n) whereText.textContent = `On this device · the folder ${n}${r.folder ? ` · ${r.folder}/` : ""}`; });
     return h("details", { class: "repo-card", "data-id": r.id || "", "data-local": r.local || null, open: open || refused.length > 0 },
     h("summary", {}, icon(loc ? "device" : r.vault ? "home" : "folder"),
       h("span", {}, h("span", { class: "repo-name" }, r.label || "New repo"), h("br"), whereText),

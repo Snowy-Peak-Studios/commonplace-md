@@ -40,7 +40,7 @@ A local vault needs no GitHub account and no token. Its notes are not on GitHub 
 2. In Chrome and Edge on a computer (in Brave, first turn on `brave://flags/#file-system-access-api` and restart it), pick one:
    - **Create a new vault**: a name, **Pick a location**, and **Empty**, **An example vault** or **A copy you downloaded** ([restore one](#restore-a-copy-you-downloaded)). Pick a starter from the list. A new folder with the vault's name is made there.
      - The feature guide comes with **The work loop for AI agents** ticked ([Run a work loop](Run%20a%20work%20loop.md)). Untick it to leave the loop's rules and skill out.
-   - **Open a folder as a vault**: **Pick the folder** of notes you already have. It opens as it is.
+   - **Open a folder as a vault**: **Pick the folder** of notes you already have. It opens as it is, with the settings in its `.commonplace.json` if it has one.
 3. The notes are real `.md` files your agent can read and change. **Reload** shows their changes. The browser asks once each time it's opened before it lets the app in.
 
 In Firefox, Safari and on phones (or if you pick **In this browser**), a new vault is kept in the browser: it's lost if the browser's data is cleared, so press **Download a copy** now and then.

@@ -344,3 +344,20 @@ test("a vault on this device keeps every save inside it too", async () => {
   await src.writeText(vault, "Notes/v1..2.md", "x", null);
   assert.equal((await mem.list()).length, before + 1);
 });
+
+test("an opened folder's own settings come from its marker, unless they lead nowhere", async () => {
+  const marker = JSON.stringify({ label: "Team", branch: "main", folder: "/Wiki/", inbox: "Notes/Inbox.md", vault: true });
+  const settings = (files) => {
+    const { src, mem } = source(files), all = mem.list;
+    mem.list = async (dots, under = "") => (await all()).filter((f) => f.path.startsWith(under));
+    return src.ownSettings({ ...vault, folder: "" });
+  };
+  const own = await settings({ ".commonplace.json": marker, "Wiki/Home.md": "hi" });
+  assert.deepEqual([own.folder, own.home, own.inbox, own.vault], ["Wiki", "README.md", "Notes/Inbox.md", true]);
+  for (const k of ["label", "owner", "repo", "branch"]) assert(!(k in own), `${k} stays the vault's own`);
+  assert.equal(await settings({ "Wiki/Home.md": "hi" }), null, "no marker");
+  assert.equal(await settings({ ".commonplace.json": "{ not json", "Home.md": "hi" }), null);
+  assert.equal(await settings({ ".commonplace.json": marker, "Home.md": "hi" }), null, "its folder isn't there");
+  for (const folder of [".git", "Wiki/.git/hooks"]) assert.equal(await settings({ ".commonplace.json": JSON.stringify({ folder }), [`${folder}/a.md`]: "x" }), null, `${folder} is hidden`);
+  assert.equal((await settings({ ".commonplace.json": '{"home":"Start.md"}', "Start.md": "hi" })).home, "Start.md", "a marker with no folder");
+});

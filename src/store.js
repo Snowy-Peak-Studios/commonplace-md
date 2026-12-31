@@ -54,6 +54,10 @@ export const store = {
       return false;
     }
   },
+  /** Every key kept, without the prefix. */
+  keys() {
+    try { return Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).map((k) => k.slice(PREFIX.length)); } catch { return []; }
+  },
   remove(key) {
     try { localStorage.removeItem(PREFIX + key); } catch { /* nothing to do */ }
   },
@@ -133,6 +137,50 @@ export const keepArt = (login, art, s = store) => s.set(artKey(login), readArt(a
 export function upgradeRepo(r) {
   if (r && r.vault && r.notes == null) return { ...r, notes: "Notes", template: r.template ?? "Templates/Note.md" };
   return r;
+}
+
+const VAULT_PATHS = ["home", "inbox", "inboxes", "notes", "template", "attachments"];
+/** The paths this browser keeps things by, for one vault: `<name>:<vault id>:<path>`. */
+const PATH_KEYS = ["draft", "folds", "baseTab"];
+
+/**
+ * A folder opened as a vault before the app read its own settings: it has no folder, though its marker names one, so its
+ * paths start with that folder ("Wiki/Home.md"). `own` is the marker's settings, `files` the paths of the vault's files
+ * and `keys` the names in the store. Gives { repo, outside }: the entry with the marker's folder, where what the person
+ * set stays (the same page, named from the folder) and what they left empty comes from the marker. When a page they set
+ * or a note with a draft is outside that folder, `repo` is null and `outside` lists them: they would be out of reach.
+ */
+export function withOwnFolder(r, own, { files = [], keys = [] } = {}) {
+  const folder = own?.folder;
+  if (!folder || r.folder) return { repo: null, outside: [] };
+  const drafts = `draft:${r.id}:`;
+  const within = (p) => (p.startsWith(`${folder}/`) ? p.slice(folder.length + 1) : p === folder ? "" : null);
+  const set = VAULT_PATHS.filter((k) => r[k]);
+  const isThere = (p) => files.some((f) => f === p || f.startsWith(`${p}/`)); // one that leads nowhere keeps nobody waiting
+  const outside = [...new Set([...set.map((k) => r[k]).filter(isThere), ...keys.filter((k) => k.startsWith(drafts)).map((k) => k.slice(drafts.length))]
+    .filter((p) => within(p) === null))];
+  if (outside.length) return { repo: null, outside };
+  return { repo: { ...r, ...own, ...Object.fromEntries(set.map((k) => [k, within(r[k]) ?? r[k]])), vault: r.vault || own.vault }, outside };
+}
+
+/**
+ * After that, what this browser keeps by a note's path (drafts, folds, a table's tab, the recent list) follows the note
+ * to its path from the folder. `moves(path)` says whether an old path is one to move. Nothing is dropped: a draft
+ * already at the new path stays beside the moved one, and one there's no room to move stays where it was.
+ */
+export function moveIntoFolder(id, folder, { s = store, keys = [], moves = () => true } = {}) {
+  const inside = (path) => (path.startsWith(`${folder}/`) && moves(path) ? path.slice(folder.length + 1) : null);
+  for (const key of keys) {
+    const name = PATH_KEYS.find((n) => key.startsWith(`${n}:${id}:`));
+    const path = name && inside(key.slice(name.length + id.length + 2));
+    if (!path) continue;
+    const to = `${name}:${id}:${path}`, kept = s.get(key), there = s.get(to);
+    const drafts = name === "draft" && there ? [...readDrafts(kept), ...readDrafts(there)].sort((a, b) => b.at - a.at) : null;
+    const next = drafts ? packDrafts(drafts.filter((d, i) => drafts.findIndex((o) => o.id === d.id) === i)) : there ?? kept;
+    if (s.set(to, next)) s.remove(key);
+  }
+  const recent = s.get("recent"), moved = (x) => (x?.repo === id && typeof x.path === "string" ? inside(x.path) : null);
+  if (Array.isArray(recent) && recent.some(moved)) s.set("recent", recent.map((x) => (moved(x) ? { ...x, path: moved(x) } : x)));
 }
 
 /** Whether two entries of the list of vaults say the same; an empty field is the same as none. */

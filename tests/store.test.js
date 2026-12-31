@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { migratePrefix, upgradeRepo, sameRepo, joinRepos, artKey, readArt, artFor, keepArt, readDrafts, packDrafts, keptTaskFields, keepTaskFields, pruneTaskFields } from "../src/store.js";
+import { migratePrefix, upgradeRepo, withOwnFolder, moveIntoFolder, sameRepo, joinRepos, artKey, readArt, artFor, keepArt, readDrafts, packDrafts, keptTaskFields, keepTaskFields, pruneTaskFields } from "../src/store.js";
 
 /** A Storage-like object over a Map, as localStorage behaves. */
 function fakeStorage(entries = {}) {
@@ -154,4 +154,38 @@ test("a repo's task fields are kept on the device by owner and repo, until its v
   pruneTaskFields([work, { id: "c", local: "browser" }], s);
   assert.deepEqual(m.get("taskFields"), { "org/work": null });
   for (const bad of ["x", 3, [1]]) { m.set("taskFields", bad); assert.equal(keptTaskFields(notes, s), undefined); }
+});
+
+test("a clone opened without its marker's folder gets it, and what the person set stays", () => {
+  const old = { id: "a", local: "folder", label: "Mine", folder: "", home: "", inbox: "Wiki/Notes/Me.md", notes: "Wiki", template: "", vault: false };
+  const own = { folder: "Wiki", home: "Home.md", inbox: "Notes/Inbox.md", notes: "Notes", template: "Templates/Note.md", vault: true };
+  const files = ["README.md", "Wiki/Home.md", "Wiki/Notes/Me.md", "Pictures/a.png"];
+  assert.deepEqual(withOwnFolder(old, own, { files }), { outside: [],
+    repo: { ...old, folder: "Wiki", home: "Home.md", inbox: "Notes/Me.md", notes: "", template: "Templates/Note.md", vault: true } });
+  // Pages or drafts outside the folder would be out of reach: the vault stays as it is, and they're named.
+  assert.deepEqual(withOwnFolder({ ...old, attachments: "Pictures" }, own, { files, keys: ["draft:a:README.md", "draft:a:Wiki/Home.md", "draft:ab:README.md", "folds:a:README.md"] }),
+    { repo: null, outside: ["Pictures", "README.md"] });
+  assert.equal(withOwnFolder({ ...old, home: "Gone.md" }, own, { files }).repo.home, "Gone.md", "a page that isn't there keeps nobody waiting");
+  // Nothing to correct: it has a folder, or the marker names none.
+  for (const [r, o] of [[{ ...old, folder: "Wiki" }, own], [old, { ...own, folder: "" }], [old, null]]) assert.deepEqual(withOwnFolder(r, o), { repo: null, outside: [] });
+});
+
+test("what is kept by a note's path follows it into the vault's folder, and no draft is lost", () => {
+  const draft = (id, at) => ({ id, text: id, sha: "s", at });
+  const kept = () => new Map(Object.entries({
+    "draft:a:Wiki/T.md": draft("old", 1), "draft:a:T.md": draft("new", 2), "draft:a:Wiki/U.md": draft("u", 1), "draft:ab:Wiki/T.md": draft("other", 1),
+    "folds:a:Wiki/T.md": ["Top"], "baseTab:a:Wiki/T.md#base1": 2, recent: [{ repo: "a", path: "Wiki/T.md" }, { repo: "b", path: "Wiki/T.md" }, null],
+  }));
+  const over = (m, set = (k, v) => (m.set(k, structuredClone(v)), true)) => ({ get: (k) => m.get(k) ?? null, set, remove: (k) => void m.delete(k) });
+  const m = kept();
+  moveIntoFolder("a", "Wiki", { s: over(m), keys: [...m.keys()] });
+  assert.deepEqual(readDrafts(m.get("draft:a:T.md")).map((d) => d.id), ["new", "old"], "both drafts stay, the newest first");
+  assert.deepEqual([...m.keys()].sort(), ["baseTab:a:T.md#base1", "draft:a:T.md", "draft:a:U.md", "draft:ab:Wiki/T.md", "folds:a:T.md", "recent"]);
+  assert.deepEqual(m.get("recent"), [{ repo: "a", path: "T.md" }, { repo: "b", path: "Wiki/T.md" }, null]);
+  const some = kept();
+  moveIntoFolder("a", "Wiki", { s: over(some), keys: [...some.keys()], moves: (p) => p === "Wiki/U.md" });
+  assert(some.has("draft:a:U.md") && some.has("draft:a:Wiki/T.md"), "only the paths asked for move");
+  const full = kept();
+  moveIntoFolder("a", "Wiki", { s: over(full, () => false), keys: [...full.keys()] });
+  assert.deepEqual(full, kept(), "with no room, everything stays where it was");
 });
