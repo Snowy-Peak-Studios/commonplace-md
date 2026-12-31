@@ -95,6 +95,10 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node local-stuck.mjs <screenshots-folder>` keeps a folder vault in the browser's own private file system and makes the browser never answer whether the page may open it, as Chrome has been seen to do for a folder kept from an earlier visit. Within a few seconds the app must ask to pick the folder again instead of staying on "Loading the files…", and picking it opens the vault. No token or network calls.
 
+## Task folder check
+
+`node task-folder.mjs <screenshots-folder>` opens a fictional GitHub vault whose `.commonplace.json` names the folder `Wiki`, with the **Folder** setting empty and set: either way a task draws every box and its fields, with no connection and after **Task fields** is saved too, and the saved file keeps its own paths. Every request is answered by the test.
+
 ## Opened clone check
 
 `node opened-clone.mjs <screenshots-folder>` opens a repo's clone with **Open a folder as a vault**, its `.commonplace.json` naming a `folder`: the vault gets the settings in it, every task box is drawn, and links and pictures resolve. A clone opened by an older version is corrected when it opens, with its drafts, folds, recent notes and changed settings kept; one with a draft outside the folder waits and says so. A folder with no marker, a broken one, or one whose folder isn't there opens as it is. `ONLY=<words>` runs the parts whose name has them. No token or network calls.

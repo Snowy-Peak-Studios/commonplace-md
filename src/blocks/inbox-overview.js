@@ -1,7 +1,7 @@
 // The ```inbox-overview block: a private, browser-local overview of several inboxes (src/inbox-overview-view.js).
 import { icon } from "../icons.js";
 import { isLocal } from "../local.js";
-import { isSetupTask, taskSetup } from "../vault.js";
+import { isSetupTask, setupIn, taskSetup } from "../vault.js";
 import { noteProps } from "../bases.js";
 import { store } from "../store.js";
 
@@ -85,17 +85,17 @@ async function readOverviewSource(repo, source, options, files, current) {
     marker = read.text ? JSON.parse(read.text) : {};
     const latest = store.get("inboxOverviewSourceSettings", {});
     const kept = latest && typeof latest === "object" && !Array.isArray(latest) ? latest : {};
-    kept[key] = { login, disabled: marker.modules?.inboxes === false, tasks: marker.tasks ?? null, checkedAt: Date.now() };
+    kept[key] = { login, disabled: marker.modules?.inboxes === false, tasks: marker.tasks ?? null, folder: marker.folder ?? "", checkedAt: Date.now() };
     store.set("inboxOverviewSourceSettings", kept);
   } catch (e) {
     if (e.need === "folder" || e.need === "permission" || e.need === "stuck") throw fail("permission", "Open this source and allow its folder.");
     const prior = settings?.[key];
-    if ((offline || e.status === 0) && prior && prior.login === login) { marker = { modules: { inboxes: !prior.disabled }, tasks: prior.tasks }; offline = true; }
+    if ((offline || e.status === 0) && prior && prior.login === login) { marker = { modules: { inboxes: !prior.disabled }, tasks: prior.tasks, folder: prior.folder }; offline = true; }
     else throw fail(e.status === 401 || e.status === 403 ? "access" : "setup", "The source's settings could not be checked. Open it online, then refresh.", e.status);
   }
   check();
   if (marker.modules?.inboxes === false) throw fail("disabled", "This source has its inbox module turned off.");
-  const setup = taskSetup(marker.tasks ?? null);
+  const setup = setupIn(taskSetup(marker.tasks ?? null), marker.folder, repo.folder);
   let tree;
   try { tree = await loadTree(repo, true, { readOnly: true, current }); } catch (e) {
     if (e.need === "folder" || e.need === "permission" || e.need === "stuck") throw fail("permission", "Open this source and allow its folder.");

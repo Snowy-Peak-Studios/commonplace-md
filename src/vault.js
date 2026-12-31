@@ -1890,6 +1890,22 @@ export function taskSetup(raw) {
   return { configured: !!given, folder: cleanFolder(given?.folder) || "Tasks", fields: [...fields, ...custom], ...(refused.length ? { refused } : {}) };
 }
 
+/**
+ * A task setup for a vault that shows another folder of the repo than its marker names. The marker's tasks and sprints
+ * folders are inside the marker's `folder`; with a vault that shows the whole repo ("" for `shown`), `Tasks` in `Wiki` is
+ * `Wiki/Tasks`. A folder already written that way, or outside what the vault shows, stays as it is.
+ */
+export function setupIn(setup, folder, shown) {
+  const base = cleanFolder(folder), top = cleanFolder(shown);
+  if (!base || base === top) return setup;
+  const under = (path, dir) => path.toLowerCase().startsWith(`${dir.toLowerCase()}/`);
+  const place = (path) => {
+    const full = under(path, base) ? path : `${base}/${path}`;
+    return !top ? full : under(full, top) ? full.slice(top.length + 1) : path;
+  };
+  return { ...setup, folder: place(setup.folder), fields: setup.fields.map((f) => (f.kind === "sprint" && !f.custom ? { ...f, folder: place(f.folder) } : f)) };
+}
+
 /** The groups of a task's form, in order, with the fields the app knows in each. */
 const FIELD_GROUPS = [
   ["Required", ["type", "priority", "area", "requested_by"]],

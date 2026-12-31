@@ -9,7 +9,7 @@ import {
   LinkIndex, localOnlyRoot, pictureTarget, findWikilinks, findNavBlock, isImagePath, imageAttachment, isMediaPath, isMediaFile, mediaKind,
   mediaType, mediaAttachment, MEDIA_ACCEPT, isPdfFile, PDF_ACCEPT, captureAttachment, imageInsertion, IMAGE_ACCEPT, defaultNote, fillTemplate, withWritingRoom, writingStart, isoDate,
   splitFrontMatter, titleProblem, foldersOf, folderProblem, HIDDEN_CHARS, leadsOut, plainFolder, sameText, toLf, inboxCandidates, isInboxPath, ownInboxPath, isTaskPath, MARKER, parseMarker, mergeMarker,
-  reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, taskSetupJson, taskSetupProblem, isSetupTask,
+  reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, setupIn, taskSetupJson, taskSetupProblem, isSetupTask,
   withProps, linkName, fieldValue, newTaskProps, taskFieldGroups, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
   isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
@@ -651,7 +651,7 @@ async function openFolderTree(repo) {
   if (!own?.folder || app.file?.repo === repo || repo.folder || !app.repos.includes(repo)) return tree;
   const { repo: next, outside } = withOwnFolder(repo, own, { files: [...tree.files.keys()], keys: store.keys() });
   if (!next) {
-    if (!saidOutside.has(repo.id)) toast(`${repo.label}: its ${MARKER} says the notes are in ${own.folder}, but ${inWords(outside)} ${outside.length > 1 ? "are" : "is"} outside it. Save or discard drafts there, or change the page in Settings, then reload: tasks show as plain notes until then.`, "info", 12000);
+    if (!saidOutside.has(repo.id)) toast(`${repo.label}: its ${MARKER} says the notes are in ${own.folder}, but ${inWords(outside)} ${outside.length > 1 ? "are" : "is"} outside it. Save or discard drafts there, or change the page in Settings, then reload.`, "info", 12000);
     saidOutside.add(repo.id);
     return tree;
   }
@@ -2469,6 +2469,11 @@ const knownSetup = (repo) => (setups.get(repo.id)?.place === vaultPlace(repo) ? 
 const taskSetupOf = (repo) => knownSetup(repo)?.setup ?? null;
 const SETUP_AGAIN = 30000;
 
+/** A marker's `tasks`, with the folder they're inside: what is kept for when it can't be read. */
+const keptTasks = (marker) => (marker?.folder && marker.tasks && typeof marker.tasks === "object" && !Array.isArray(marker.tasks) ? { ...marker.tasks, vault_folder: marker.folder } : marker?.tasks ?? null);
+/** The setup from those, its folders named as this vault shows them: its Folder setting can be another one, or empty. */
+const setupOf = (repo, tasks, folder = tasks?.vault_folder) => setupIn(taskSetup(tasks ?? null), folder, repo.folder);
+
 /**
  * Reads a repo's task setup; with no file, or no `tasks` in it, the fields repos always had. When it can't be read (no
  * connection), the ones last read on this device; `failed` is when that was. A while later it's read again, and nobody
@@ -2481,13 +2486,14 @@ function loadTaskSetup(repo, force = false) {
   const current = () => setups.get(repo.id) === entry;
   const read = readMarker(repo)
     .then((m) => {
-      let tasks = null;
-      try { tasks = m.text ? JSON.parse(m.text).tasks ?? null : null; } catch { return taskSetup(null); } // not valid JSON
+      let marker = null;
+      try { marker = m.text ? JSON.parse(m.text) : null; } catch { return taskSetup(null); } // not valid JSON
+      const tasks = keptTasks(marker);
       if (current() && app.repos.some((r) => r.id === repo.id && vaultPlace(r) === entry.place) && !isLocal(repo)) keepTaskFields(repo, tasks);
-      return taskSetup(tasks);
+      return setupOf(repo, tasks, marker?.folder); // a marker with no `tasks` can name the folder too
     }, () => {
       entry.failed = Date.now();
-      return known?.setup ?? taskSetup((isLocal(repo) ? null : keptTaskFields(repo)) ?? null);
+      return known?.setup ?? setupOf(repo, isLocal(repo) ? null : keptTaskFields(repo));
     })
     .then((s) => {
       entry.setup = s;
@@ -2509,10 +2515,11 @@ function readFailedSetups() {
   for (const r of app.repos) if (knownSetup(r)?.failed) loadTaskSetup(r, true);
 }
 
-/** A setup saved from Task fields is the one to use from now on. */
-function useTaskSetup(repo, setup) {
+/** A marker saved from Task fields has the setup to use from now on. */
+function useTaskSetup(repo, marker) {
+  const tasks = keptTasks(marker), setup = setupOf(repo, tasks);
   setups.set(repo.id, { setup, load: Promise.resolve(setup), place: vaultPlace(repo) });
-  if (!isLocal(repo)) keepTaskFields(repo, taskSetupJson(setup));
+  if (!isLocal(repo)) keepTaskFields(repo, tasks);
   forgetTaskNotes(repo);
 }
 
@@ -7563,7 +7570,7 @@ async function editTaskFields(r) {
           const latest = await readMarker(r, true);
           const text = mergeMarker(latest.text, { repo: latest.text || isLocal(r) ? null : r, tasks: taskSetupJson(next) });
           await gh.writeText(latest.at, MARKER, text, latest.sha, `Set up task fields in ${MARKER} from ${APP_NAME}`);
-          useTaskSetup(r, taskSetup(taskSetupJson(next)));
+          useTaskSetup(r, JSON.parse(text));
           toast(`Task fields saved in ${r.repo || r.label}.`, "ok");
           return true;
         } catch (e) {

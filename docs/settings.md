@@ -136,7 +136,7 @@ Each person keeps their own: the choice is kept in this browser's storage for th
 
 <img src="images/illustrations/tasks-and-planning.png" alt="A pixel-art wooden tavern notice board with task notes and checklists" width="240" height="240">
 
-A task is a note in the tasks folder (`Tasks/` unless you change it), and its fields are properties in its front matter. In **Settings**, open the repo and press **Task fields**:
+A task is a note in the tasks folder (`Tasks/` unless you change it, inside the `folder` the repo's `.commonplace.json` names, whatever the repo's **Folder** setting here is), and its fields are properties in its front matter. In **Settings**, open the repo and press **Task fields**:
 
 - **Tick fields on and off.** The ones the app knows: Status, Priority, Assignee, Area, Requested by, Reviewer, Type (Epic, Story, Task, Bug), Parent task, the four relations (Blocked by, Related, Comes after, Comes before), Sprint, Estimate and Due date. A repo with no setup has the first five, as before; a new setup starts with all of them on but Reviewer, the person who checks and approves the work, which a project turns on if it wants one. A new task's reviewer is who asked for it (its Requested by), else whoever makes it, and can be changed.
 - **Change the lists** (statuses, priorities, types), the **property** each field is kept in (the parent task is `part_of`, since `parent` places a page in the vault's tree), the sprints folder and length, and the estimate's unit (points, hours or days).

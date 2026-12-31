@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { taskSetup, taskFieldGroups } from "../src/vault.js";
+import { taskSetup, setupIn, isSetupTask, taskFieldGroups } from "../src/vault.js";
 
 const names = (setup) => taskFieldGroups(setup).map((g) => [g.name, ...g.fields.map((f) => f.key)]);
 const number = (prop) => ({ name: prop, prop, kind: "number" });
@@ -29,4 +29,16 @@ test("every field that is on shows exactly once, whatever the setup", () => {
   const on = setup.fields.filter((f) => f.on && f.kind !== "tasks");
   assert.equal(shown.length, on.length);
   assert.deepEqual(new Set(shown), new Set(on));
+});
+
+test("the marker's folders are found from whatever folder of the repo the vault shows", () => {
+  const setup = taskSetup({ folder: "Tasks", fields: { sprint: { folder: "Sprints" } } });
+  const folders = (s) => [s.folder, s.fields.find((f) => f.key === "sprint").folder];
+  assert.deepEqual(folders(setupIn(setup, "Wiki", "")), ["Wiki/Tasks", "Wiki/Sprints"], "the whole repo");
+  assert(isSetupTask(setupIn(setup, "Wiki", ""), "Wiki/Tasks/Weed.md"));
+  for (const [folder, shown] of [["Wiki", "Wiki"], ["Wiki/", "Wiki"], ["", ""], [undefined, "Wiki"], ["../x", ""]]) assert.equal(setupIn(setup, folder, shown), setup, `${folder} in ${shown}: as it was`);
+  assert.deepEqual(folders(setupIn(setup, "docs/Wiki", "docs")), ["Wiki/Tasks", "Wiki/Sprints"], "a folder above");
+  assert.deepEqual(folders(setupIn(setup, "Wiki", "Other")), ["Tasks", "Sprints"], "outside what the vault shows");
+  assert.equal(setupIn(taskSetup({ folder: "Wiki/Tasks" }), "Wiki", "").folder, "Wiki/Tasks", "already written from the repo's top");
+  assert.deepEqual(folders(setup), ["Tasks", "Sprints"], "the marker's own setup isn't changed");
 });
