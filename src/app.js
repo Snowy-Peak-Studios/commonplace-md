@@ -5929,8 +5929,10 @@ function baseTable(repo, path, result) {
   const rows = [];
   for (const g of result.groups) {
     if (g.label != null) {
+      const name = h("span"); // its links and Markdown show, as in the cells
+      name.innerHTML = sanitize(md.renderInline(g.label, linkEnv(repo, g.rows[0]?.path ?? path)));
       rows.push(h("tr", { class: "base-group" }, h("td", { colspan: span },
-        h("span", { class: "base-group-label" }, g.label, h("span", { class: "base-group-count" }, String(g.rows.length))))));
+        h("span", { class: "base-group-label" }, name, h("span", { class: "base-group-count" }, String(g.rows.length))))));
     }
     for (const row of g.rows) {
       const cells = result.columns.map((c) => baseCell(repo, row, c.key));

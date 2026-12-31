@@ -612,7 +612,7 @@ views:
 | `views[].type` | `table` (default). Other types are unsupported. |
 | `views[].name` | Tab name. Default: `View 1`, `View 2`, and so on. |
 | `views[].filters` | Additional filter for this view, combined with the global filter. Default: none. |
-| `views[].groupBy` | Mapping with `property` and optional `direction` (`ASC` or `DESC`, default `ASC`). Default: no grouping. |
+| `views[].groupBy` | Mapping with `property` and optional `direction` (`ASC` or `DESC`, default `ASC`). A link in the value, such as an epic in `part_of`, is a link in the group's heading. Default: no grouping. |
 | `views[].order` | List of column keys, in display order. Default: `[file.name]`. |
 | `views[].sort` | List of mappings with `property` and `direction` (`ASC` or `DESC`, default `ASC`). Default: no explicit sort. |
 | `views[].columnSize` | Mapping of column keys to positive widths in pixels. Default: automatic widths. |

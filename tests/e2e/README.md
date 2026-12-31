@@ -151,6 +151,8 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 ## A block that fails
 
+`node base-groups.mjs <screenshots-folder>` groups a table by a link: each group's heading is a link that opens its note, and plain values stay plain. A vault in the browser only, no request to GitHub.
+
 `node block-fails.mjs <screenshots-folder>` breaks a few blocks on purpose as their code loads: each leaves a short message in its place, the rest of the note is drawn and can be edited, and a task whose form fails still opens. A vault in the browser only, no request to GitHub.
 
 ## A board offline
