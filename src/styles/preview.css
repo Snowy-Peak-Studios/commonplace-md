@@ -470,3 +470,13 @@ img.pixel-art { image-rendering: pixelated; border-radius: 0; box-shadow: none; 
 }
 .draw-failed .icon { margin-top: 3px; color: var(--warn); }
 .draw-failed > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* When an agent's task in progress was last updated, on the task and on its board card. */
+.agent-sign { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+.agent-sign::first-letter { text-transform: uppercase; }
+.agent-sign.quiet { padding: 4px 8px; border-radius: 6px; color: var(--warn); background: var(--warn-soft); }
+.agent-sign .icon { width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; }
+.board-card .agent-sign { margin: 0; font-size: .8rem; }
+.board-card .agent-when { white-space: nowrap; }
+.board-card .agent-dot { display: none; } /* the step has its own line there */
+.board-card .agent-step { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

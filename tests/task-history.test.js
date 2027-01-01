@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHub } from "../src/github.js";
-import { taskHistoryChanges, historyValue, loadTaskHistory, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory, lastHandoff, handoffText } from "../src/task-history.js";
+import { taskHistoryChanges, historyValue, loadTaskHistory, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory, lastHandoff, handoffText, lastEntry, agentSign, agoText } from "../src/task-history.js";
 import { createMarkdown, renderNote } from "../src/markdown.js";
 
 const note = (yaml, body = "# A task\n") => `---\n${yaml}\n---\n${body}`;
@@ -230,4 +230,35 @@ test("a handoff is copied with its next step, questions and checks, or whole whe
   const free = lastHandoff("```work-history\n- **Handoff**: stopped here.\n\n  Go on with the second file.\n```\n");
   assert.deepEqual([free.about, free.parts, free.markdown], ["stopped here.", [], "Go on with the second file."]);
   assert.match(handoffText({ about: free.about, parts: [], text: free.markdown }, of), /stopped here\.\n\nGo on with the second file\.\n$/);
+});
+
+test("the newest history entry gives its date and its first line as plain words", () => {
+  assert.equal(lastEntry("# A\n"), null);
+  assert.deepEqual(lastEntry(history("- 2026-01-02T17:00:00+01:00: [abcdef0](https://github.com/example/notes/commit/abcdef0123456789) Claimed", "- 2026-01-01: Made.")),
+    { day: "2026-01-02", at: Date.parse("2026-01-02T16:00:00Z"), step: "Claimed" });
+  assert.deepEqual(lastEntry(history("- 2026-01-01: Made.", "- 2026-01-02: **Built** [the page](Page.md) for [[Home|the home]] <!-- x -->\n  More.")), { day: "2026-01-02", at: null, step: "Built the page for the home" });
+  assert.deepEqual(lastEntry(history("- Started.")), { day: null, at: null, step: "Started." });
+  assert.equal(lastEntry(history("- " + "a".repeat(500))).step.length, 140);
+});
+
+test("an agent is quiet after three hours; with only a day known, after that day", () => {
+  const now = Date.parse("2026-01-02T12:00:00Z"), hours = (n) => new Date(now - n * 3600000);
+  assert.equal(agentSign(null, hours(2.9), now).quiet, false);
+  assert.equal(agentSign(null, hours(3.1), now).quiet, true);
+  assert.equal(agentSign({ day: "2026-01-02", at: hours(1).getTime(), step: "x" }, hours(5), now).quiet, false, "the later one counts");
+  assert.equal(agentSign({ day: "2026-01-02", at: null, step: "x" }, null, now).quiet, false);
+  assert.equal(agentSign({ day: "2025-12-30", at: null, step: "x" }, null, now).quiet, true);
+  assert.equal(agentSign({ day: null, at: null, step: "x" }, null, now).quiet, false, "no date, no mark");
+  assert.deepEqual([0, 12, 300, 72 * 60].map((min) => agoText(now - min * 60000, now)), ["just now", "12 min ago", "5 h ago", "3 days ago"]);
+});
+
+test("the newest entry is found in a history written either way, and an entry without a date keeps the one before it", () => {
+  const step = (...lines) => lastEntry(history(...lines));
+  assert.deepEqual(step("- 2026-01-02T17:00:00Z: Third", "- 2026-01-02: Second", "- 2026-01-02T09:00:00Z: First"), { day: "2026-01-02", at: Date.parse("2026-01-02T17:00:00Z"), step: "Third" });
+  assert.deepEqual(step("- 2026-01-01: First", "- 2026-01-02: Second", "- Work time: 7 minutes."), { day: "2026-01-02", at: null, step: "Work time: 7 minutes." });
+  assert.equal(step("- 2026-01-02: Second", "- And more.", "- 2026-01-01: First").step, "Second");
+  assert.equal(step("- 2026-01-01: x < 3 and y > 2").step, "x < 3 and y > 2");
+  const start = performance.now();
+  lastEntry(history("task:" + " ".repeat(80000) + "\n x"));
+  assert(performance.now() - start < 500, "a made-up history can't hold the page up");
 });

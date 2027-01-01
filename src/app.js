@@ -21,8 +21,7 @@ import {
   withTaskLayout, assigneeOptions, foldName, assignmentTasks, reviewTasks, reviewDoneProps, taskReview, reviewPictures,
   sortAssignments, withSeenAssignments, SEEN_ASSIGNMENTS, ASSIGNMENT_ID, SEEN_RESOLVED, shownSeen, resolveAllSeen,
   keptResolved, noteTags, tagKey, noteRating, withRating, RATING_MAX, tagCounts, findNotes, findParams, findHref,
-  backlogTasks, backlogParams, backlogHref, taskIds, taskIdsByPath, taskIdMatch
-} from "./vault.js";
+  backlogTasks, backlogParams, backlogHref, taskIds, taskIdsByPath, taskIdMatch, agentWorks } from "./vault.js";
 import { createMarkdown, renderNote, TOP_TASKS_COUNT, TOP_TASKS_FIELDS, attentionOptions, pixelArt } from "./markdown.js";
 import { createEditor, createCommentEditor, setEditorText, createMergeView, languageFor, hasLanguage, colourCode, formatEditor, editorLineTop, editorLineAt, editorCursorTo, editorPads, setEditorPads } from "./editor.js";
 import { ALIGN_MODES, alignMode, anchorPoints, lineAt, yOfLine, readingPoints, scrollFor, slideFor, padToLines, clearPads } from "./align.js";
@@ -39,7 +38,7 @@ import { isPaused, isPausedStatus, canPause, pauseEdits, pauseClears, pausedMinu
 import { excerpt, findWords } from "./search.js";
 import { linkMover } from "./move.js";
 import { BLOCKS, BLOCK_CLASSES, BLOCK_STYLESHEETS } from "./blocks/index.js";
-import { loadTaskHistory, historyValue, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory } from "./task-history.js";
+import { loadTaskHistory, historyValue, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory, lastEntry, agentSign, agoText } from "./task-history.js";
 import { FORMAT_ACTIONS } from "./formatting.js";
 import { FONT_CHOICES, upgradeFonts, fontStack, fontInstalled, LINE_LENGTH, readLineLength, NOTE_WIDTH, readNoteWidth } from "./fonts.js";
 import { readVaultFolders, cleanFolderName, folderNameProblem, addFolder, renameFolder, removeFolder, moveVault, forgetVaults, groupVaults, FOLDER_NAME_LENGTH } from "./vault-folders.js";
@@ -2358,11 +2357,12 @@ function renderPreview() {
   const title = isTask && !banner ? taskTitle(body) : null;
   drawPart(() => fillFolds(body, f.repo, f.path));
   const aiEstimate = isTask ? drawPart(() => aiEstimateField(f, setup)) : null;
+  const agentLine = isTask ? drawPart(() => agentSignLine(f.repo, setup, f.path, props, true)) : null;
   const startsClosed = isTask || isInboxPath(f.path, f.repo.inbox, f.repo.inboxes || "");
   const propsOpen = startsClosed ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
   const pauseInfo = isTask && !form ? drawPart(() => taskPauseControls(f, setup, props ?? {})) : null;
   const properties = frontMatter ? drawPart(() => propertiesBox(frontMatter, env, banner ? new Set([...(inForm ?? []), "banner"]) : inForm, f.repo, propsOpen), (e) => drawFailed("note's Properties box", e)) : "";
-  fill(f.dom.preview, banner, title, formFailed ?? form, isTask && !form ? drawPart(() => parentTaskLink(f, setup, props)) : null, pauseInfo, aiEstimate, properties, body, setupToCome);
+  fill(f.dom.preview, banner, title, formFailed ?? form, isTask && !form ? drawPart(() => parentTaskLink(f, setup, props)) : null, pauseInfo, agentLine, aiEstimate, properties, body, setupToCome);
   for (const [at, scroller] of boards()) if (f.boardsAt.get(at)) scroller.scrollLeft = f.boardsAt.get(at);
   if (focusPlace) toPlace(f.dom.preview, focusPlace);
   commentFocus?.focus();
@@ -5650,6 +5650,75 @@ async function taskAnswers(repo, tree, paths, identity) {
   return new Map(paths.map((p) => [p, cache[tree.files.get(p)] ?? ""]));
 }
 
+/** Each vault's agents at work: repo id -> { tree, version, key, load, retry }, `load` a promise of a Map path -> { entry, committed, sure }. */
+const signLoads = new Map();
+/** What was last read of each task (vault, place and path), shown at once when the page is drawn again. */
+const lastSigns = new Map();
+let signReads = 0, forgottenReads = 0; // each read has its number
+const forgetSigns = () => { forgottenReads = signReads; signLoads.clear(); lastSigns.clear(); };
+/** A commit date GitHub didn't give is asked for again after this long. */
+const SIGN_RETRY = 5 * 60000;
+function agentSigns(repo, setup, path) {
+  const tree = app.trees.get(repo.id);
+  if (!tree) return Promise.resolve(new Map());
+  // The notes' fields can be a version behind the tree, so the tasks are part of what is known, and the asked one is always read.
+  const working = (taskNotes(repo, setup).notes ?? []).filter((n) => agentWorks(n.props, setup)).map((n) => n.path);
+  const paths = [...new Set([...working, path])].filter((p) => tree.files.has(p)).sort(), key = paths.join("\n");
+  const known = signLoads.get(repo.id);
+  if (known?.tree === tree && known.version === tree.version && known.key === key && Date.now() < known.retry) return known.load;
+  const entry = { tree, version: tree.version, key, load: null, retry: Infinity };
+  const nr = ++signReads;
+  const read = async () => {
+    const cache = baseCache("agentEntry2", repo), missing = paths.filter((p) => !Object.hasOwn(cache, tree.files.get(p)));
+    const [dates] = await Promise.all([lastCommitDates(repo, tree, paths), missing.length && readNotes(repo, tree, missing).then((texts) => {
+      for (const [p, text] of texts) cache[tree.files.get(p)] = lastEntry(text);
+      const live = new Set(tree.files.values());
+      keepBaseCache("agentEntry2", repo, (sha) => live.has(sha));
+    })]);
+    const signs = new Map(paths.map((p) => [p, { entry: cache[tree.files.get(p)] ?? null, committed: dates.get(p) ?? null, sure: isLocal(repo) || dates.has(p), nr }]));
+    if ([...signs.values()].some((x) => !x.sure)) entry.retry = Date.now() + SIGN_RETRY;
+    return signs;
+  };
+  entry.load = read().catch((e) => { console.error(e); entry.retry = Date.now() + SIGN_RETRY; return new Map(); });
+  signLoads.set(repo.id, entry);
+  return entry.load;
+}
+
+/**
+ * When an agent's task in progress was last updated, and its last step; marked when that is too long ago, but never
+ * while GitHub's date for it is missing. Null for any other task. What was read before shows at once, and its time goes
+ * on (`drawSigns`); the status never changes. `full` adds the exact time.
+ */
+function agentSignLine(repo, setup, path, props, full = false) {
+  if (!agentWorks(props, setup)) return null;
+  const line = h("div", { class: "agent-sign" }), key = `${repo.id}\n${vaultPlace(repo)}\n${path}`;
+  const draw = (read) => {
+    const sign = agentSign(read.entry, read.committed), { at, day, step } = sign, quiet = sign.quiet && read.sure;
+    const exact = at != null && full ? ` (${new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})` : "";
+    const when = at != null ? agoText(at) + exact : day ? `on ${day}` : "";
+    line.hidden = !when && !step;
+    line.classList.toggle("quiet", quiet);
+    line.title = at != null ? new Date(at).toLocaleString() : "";
+    fill(line, quiet ? [icon("warning"), h("strong", {}, "Check this: ")] : null, h("span", { class: "agent-when" }, when ? `last update ${when}` : "last step"),
+      step ? [h("span", { class: "agent-dot" }, when ? " \u00b7 " : ": "), h("span", { class: "agent-step" }, step)] : null);
+  };
+  const load = () => agentSigns(repo, setup, path).then((signs) => {
+    const read = signs.get(path);
+    if (read?.nr > forgottenReads && !(lastSigns.get(key)?.nr > read.nr)) lastSigns.set(key, read); // a slow older read never replaces a newer one
+    if (lastSigns.has(key)) draw(lastSigns.get(key)); else line.hidden = true;
+  });
+  line.drawSign = () => {
+    const read = lastSigns.get(key);
+    if (read) draw(read);
+    if (!read?.sure) load();
+  };
+  if (lastSigns.has(key)) draw(lastSigns.get(key)); else line.textContent = "Last update: loading\u2026";
+  load();
+  return line;
+}
+/** The times on the page go on counting without a redraw. */
+const drawSigns = () => { for (const line of document.querySelectorAll(".agent-sign")) line.drawSign?.(); };
+
 /** "Last modified" is the date of the last commit that changed the note: a Map path -> Date. Failures leave gaps. */
 async function lastCommitDates(repo, tree, paths) {
   const cache = baseCache("baseDates", repo);
@@ -5785,6 +5854,7 @@ function taskBoard(f, columns, setup, options, index, identity, partly = false) 
         const tile = h("article", { class: "board-card", "data-path": card.path },
           h("a", { href: hrefFor(f.repo, card.path) }, card.id && h("span", { class: "board-muted" }, card.id), title),
           h("div", { class: "board-card-meta" }, [card.priority, card.assignee, ...card.area].filter(Boolean).join(" · ")),
+          agentSignLine(f.repo, setup, card.path, notes.find((n) => n.path === card.path)?.props),
           writable && editableFields.length ? h("div", { class: "board-card-actions" }, picker,
             h("button", { class: "icon-btn board-edit", type: "button", title: "Edit card", "aria-label": "Edit card " + label, onclick: () => editBoardCard(f, card, editableFields) }, icon("edit"))) : picker, lanePicker);
         if (writable) {
@@ -7974,6 +8044,7 @@ const leftHere = async () => keptHere((await mirror.leftovers(app.repos).catch((
 function forgetValues(repos) {
   const ids = new Set(repos.map((r) => r.id));
   for (const key of baseCaches.keys()) if (ids.has(key.split(":")[1])) baseCaches.delete(key);
+  forgetSigns();
   try {
     for (const k of Object.keys(localStorage)) { // each vault's are under `<name>:<repo id>`, some with more after it
       const [name, id] = k.startsWith(store.prefix) ? k.slice(store.prefix.length).split(":") : [];
@@ -8523,6 +8594,7 @@ function showSettings(adding = false, tokenOwner = "", { tab = "", fields = fals
         gh = client("");
         app.trees.clear();
         setups.clear();
+        forgetSigns();
         app.repo = null;
         renderWho();
         location.hash = "#/";
@@ -9268,6 +9340,7 @@ function start() {
   addEventListener("online", () => { readFailedSetups(); uploadWaiting(); });
   addEventListener("pagehide", flushDraft);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else { checkForNewer(); uploadWaiting(); } });
+  setInterval(drawSigns, 60000);
   setInterval(() => { checkForNewer(); if (!document.hidden) readFailedSetups(); uploadWaiting(); }, CHECK_EVERY);
   addEventListener("beforeunload", (e) => { if (app.file?.dirty || taskTurns.size || app.file?.imageUpload || hasBoxText(app.file)) e.preventDefault(); });
   // Drawn at once, a button of the task's form would be gone between the press and its click.

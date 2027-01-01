@@ -2042,3 +2042,14 @@ test("a folder that leads out of the vault isn't taken from shared settings", ()
   const plain = parseMarker('{"notes":"./Notes/","home":"./Home.md","inboxes":"/ ../x/"}', "ann", "shared");
   assert.deepEqual([plain.notes, plain.home, plain.inboxes], ["Notes", "Home.md", ""], "a . part changes nothing, so it's left out");
 });
+
+test("an agent works on a task in progress whose assignee names it, by the vault's own field names", async () => {
+  const { agentWorks, taskSetup } = await import("../src/vault.js");
+  assert.equal(agentWorks({ status: "In Progress", assignee: "Ada (Claude)" }), true);
+  assert.equal(agentWorks({ status: "In Progress", assignee: "Ada" }), false);
+  assert.equal(agentWorks({ status: "To Do", assignee: "Ada (Claude)" }), false);
+  assert.equal(agentWorks({ status: "In Progress", assignee: "Ada (Claude)", type: "Epic" }), false);
+  const own = taskSetup({ fields: { status: { prop: "stage", values: ["Open", "Doing", "Closed"] }, assignee: { prop: "worker" } } });
+  assert.equal(agentWorks({ stage: "Doing", worker: "Ada (Claude)" }, own), true);
+  assert.equal(agentWorks({ stage: "Open", worker: "Ada (Claude)" }, own), false);
+});

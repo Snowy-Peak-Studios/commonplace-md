@@ -82,7 +82,7 @@ function historySources(text) {
 
 /** A history block references another task only when its whole contents specify that task. */
 export function taskHistoryReference(text) {
-  const match = /^task[ \t]*:[ \t]*([^\r\n]+)$/i.exec(text.trim());
+  const match = /^task[ \t]*:([^\r\n]+)$/i.exec(text.trim());
   return match?.[1].trim().replace(/^["']|["']$/g, "").trim() ?? "";
 }
 
@@ -169,6 +169,53 @@ export function lastHandoff(text) {
   const about = [found.date && !first.includes(found.date.day) ? found.date.day : "", first.replace(/^[,:.\s]+/, "").trim()].filter(Boolean).join(" \u00b7 ");
   const later = entries.some((x, i) => x.work && !x.head && (i > at ? !isBefore(x.date, found.date) : isBefore(found.date, x.date)));
   return { about, parts, markdown: lines.join("\n").trim(), later };
+}
+
+/**
+ * The newest entry in a note's history: { day, at, step }, its date (`at` null for a day alone, both null for none) and
+ * its first line. A history may be written newest first or oldest first: its first and last dates tell which. An entry
+ * without a date has the date of the one written before it; a commit without one counts only when nothing else does.
+ */
+export function lastEntry(text) {
+  const entries = savedEntries(text, {}).map(({ kind, markdown }) => {
+    const head = HANDOFF.exec(markdown);
+    return { kind, markdown, date: moment(ENTRY_DATE.exec(markdown)) ?? (head ? moment(ABOUT_DATE.exec(markdown.slice(head[0].length))) : null) };
+  }).filter((x, i, all) => x.date || x.kind === "work" || all.every((y) => !y.date && y.kind !== "work"));
+  const dated = entries.filter((x) => x.date);
+  if (isBefore(dated.at(-1)?.date, dated[0]?.date)) entries.reverse();
+  let found = null, before = null;
+  for (const { markdown, date: own } of entries) {
+    const date = own ?? before;
+    before = date;
+    if (!found || !isBefore(date, found.date)) found = { date, markdown };
+  }
+  if (!found) return null;
+  const line = found.markdown.slice(0, 2000).split("\n")[0].replace(ENTRY_DATE, "").replace(/^[\s:\u00b7,\u2013\u2014-]+/, "")
+    .replace(/^\[[0-9a-f]{7,40}\]\([^)\s]*\)[\s:]*/i, "").replace(/!?\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<!--.*?(?:-->|$)|<\/?[a-z][^>]*>/gi, "").replace(/\*\*|`/g, "").trim();
+  return { day: found.date?.day ?? null, at: found.date?.at ?? null, step: line.length > 140 ? line.slice(0, 139).trimEnd() + "\u2026" : line };
+}
+
+/** After how many hours without an update a task its agent has in progress is marked to be checked. */
+export const QUIET_HOURS = 3;
+/**
+ * The last update of an agent's task, from its history's newest entry (`lastEntry`) and the note's last commit (a Date or
+ * null): { at, day, quiet, step }. Only a day is known without a time: then it's quiet once that whole day and the
+ * hours are over. Without any date nothing is said about time, and it's never marked.
+ */
+export function agentSign(entry, committed, now = Date.now()) {
+  const times = [entry?.at, committed?.getTime()].filter(Number.isFinite);
+  const at = times.length ? Math.max(...times) : null, day = entry?.day && entry.at == null ? entry.day : null;
+  const last = at ?? (day ? new Date(`${day}T23:59:59`).getTime() : NaN);
+  return { at, day, step: entry?.step ?? "", quiet: now - last > QUIET_HOURS * 3600000 }; // never for no date (NaN)
+}
+
+/** How long ago, in short: "just now", "12 min ago", "5 h ago", "3 days ago". */
+export function agoText(at, now = Date.now()) {
+  const min = Math.floor((now - at) / 60000);
+  if (min < 2) return "just now";
+  if (min < 60) return `${min} min ago`;
+  return min < 48 * 60 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} days ago`;
 }
 
 /** A handoff's words, as the page shows them, for a new session: which task, what to do next, what is open and what was checked. */

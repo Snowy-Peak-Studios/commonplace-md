@@ -74,6 +74,7 @@ The [how-to](../example-vault/How%20To/Move%20in%20from%20another%20tool.md) is 
 2. The agent pulls, sorts the inbox into tasks, claims one and works on it.
 3. When it needs you, it writes the question on the task, with a line under **Needs attention** linking to it. You answer on the task, and the agent picks it up next time.
 4. The agent pushes after every commit, so the app shows its changes on your phone at once.
+5. Each task an agent has in progress shows its last update, on the board and on the task: how long ago, and its last step. After 3 hours without one it says **Check this**: the session may have stopped. Any saved change to the task's note counts, also yours ([how it's counted](blocks.md#board)).
 
 To start a session, open the agent in the notes repo and paste:
 

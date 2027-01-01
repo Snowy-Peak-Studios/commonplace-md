@@ -817,12 +817,21 @@ export function taskAssets(text) {
 export function occupies(props, setup = null) {
   const status = String(props?.[fieldProp(setup, "status")] ?? "").trim().toLowerCase();
   if (isEpic({ props }) || isPausedStatus(status)) return false;
-  const values = (setup?.fields.find((f) => f.key === "status")?.values ?? []).map((v) => String(v).trim().toLowerCase());
-  const working = !values.length || values.includes("in progress") ? "in progress" : values[1] ?? "in progress";
-  if (status === working) return true;
+  if (status === workingStatus(setup)) return true;
   const claimed = !blank(props?.[fieldProp(setup, "assignee")]);
   return claimed && !/^(testing|review|in review|waiting)$/.test(status) && !isDoneStatus(status, setup);
 }
+
+/** The status of a task being worked on, in small letters: In Progress, or the setup's own word for it. */
+function workingStatus(setup) {
+  const values = (setup?.fields.find((f) => f.key === "status")?.values ?? []).map((v) => String(v).trim().toLowerCase());
+  return !values.length || values.includes("in progress") ? "in progress" : values[1] ?? "in progress";
+}
+
+/** Whether an agent has this task in progress: its assignee names one, as in `Ann Example (Claude)`. */
+export const agentWorks = (props, setup = null) => !isEpic({ props })
+  && String(props?.[fieldProp(setup, "status")] ?? "").trim().toLowerCase() === workingStatus(setup)
+  && !!splitAssignee(props?.[fieldProp(setup, "assignee")]).agent;
 
 /** Two assets overlap: the same path (in any case, as on Windows), or one is a folder that holds the other. */
 export function assetsOverlap(a, b) {

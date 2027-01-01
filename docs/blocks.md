@@ -348,6 +348,8 @@ All supplied filters apply together. Put this block directly in a note, outside 
 
 With no cards at all, the board shows *Nothing on the board.* instead of its columns. If you can write and the board has no filters, **Add task** there makes a task in the tasks folder, in the board's first column unless a new task already starts in another of its columns.
 
+A card in progress with an agent in its assignee, like `Your name (Claude)`, also shows its last update: how long ago the task's note last changed, whoever changed it, and the newest line in its history. After 3 hours without one the card says **Check this**; its status doesn't change. The task's own page shows the same line. The time comes from the note's last commit on GitHub or a time in its history, so work the agent hasn't written down yet doesn't count. While GitHub doesn't give the commit's time, nothing is marked. A vault on the device has no commits: it uses the history's dates, and a date without a time is marked 3 hours after that day ends.
+
 Swimlanes use the configured property names. Assignee lanes keep the saved assignee value, including any agent suffix. Area cards with multiple values appear in each matching lane. Type lanes include configured non-epic types; epics themselves are not board cards. Epic lanes follow parent links to an ancestor epic, and include empty epics as drop targets once the board has a card. A card with no matching epic appears in No epic.
 
 With lanes, the column names, their counts and their limits stand once above all the lanes, and stay at the top while the page scrolls. All the lanes scroll sideways together, and a lane with no cards is only a thin strip you can drop a card on. Printed or as a PDF, each lane lists only its columns that have cards.

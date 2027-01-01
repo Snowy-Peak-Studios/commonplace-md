@@ -131,6 +131,8 @@ To check your own fork, push it and run with `OWNER=<you>`.
 
 `node task-history.mjs <screenshots-folder>` uses fictional GitHub fixtures with all remote calls intercepted and writes refused. It checks custom field and body rows, author/date/commit links, paging pinned to the loaded branch, per-owner tokens and vault folders, safe value display, failed reads/retry, another task, no-block behavior and local/no-token isolation. Desktop/phone light/dark screenshots verify that loaded pages survive viewport changes. No real token is needed.
 
+`node agent-sign.mjs <screenshots-folder>` uses a made-up GitHub (reads only) and a vault on the device: a task its agent has in progress shows the last update and step on its card and its page, is marked after three hours, and counts on without a reload; a claim that arrives while the board is open shows up, and without GitHub's dates nothing is marked; no other task shows it, and only those notes' dates are asked for. Screenshots on desktop and phone, in light and dark.
+
 `node last-handoff.mjs <screenshots-folder>` opens made-up tasks in a vault on the device: an unfinished task shows its newest handoff above its text in both history formats, a finished one and one without a handoff don't, **Copy for a new session** copies the next step, the questions and the checks, and nothing is saved or sent. Screenshots on desktop and phone, in light and dark.
 
 ## Sprint charts
