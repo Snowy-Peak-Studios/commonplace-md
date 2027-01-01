@@ -2,7 +2,7 @@
 id: T-3
 parent: "[[Task Board]]"
 status: In Progress
-assignee: Your name (Claude)
+assignee: Your name
 requested_by: Your name
 area: Setup
 type: Task
