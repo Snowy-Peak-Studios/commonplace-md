@@ -31,7 +31,7 @@ The writes follow the app's rules:
 - A change is refused when the note changed since the connector read it. Ask again and it reads the new one.
 - In a GitHub vault each change is one commit, starting with the task's ID (`T-12: claimed by Ann Example (Claude)`). In a folder the files change, and you commit them yourself, if the folder is a git repo.
 
-The connector doesn't give the app your vault's rules. An agent that works in the vault still follows its `AGENTS.md` (see [Working with AI agents](ai-agents.md)). With **read only** on, the app gets only the reading tools.
+The connector doesn't give the app your vault's rules. An agent that works in the vault still follows its `AGENTS.md` (see [Working with AI agents](ai-agents.md)). With **read only** on, the app gets only the reading tools. You can also [choose which changes it may make](#choose-what-it-may-change).
 
 ## Set it up
 
@@ -103,13 +103,32 @@ Make a fine-grained token for that repo only, with **Contents** read and write (
 | | `COMMONPLACE_TOKEN` (or `GITHUB_TOKEN`) | The GitHub token, for `--github` |
 | | `COMMONPLACE_NAME` | Your name as the vault writes it: an inbox's `owner`, a task's assignee |
 | | `COMMONPLACE_LOGIN` | Your GitHub login, which signs your comments |
-| `--read-only` | `COMMONPLACE_READ_ONLY=true` | Only the reading tools |
+| `--read-only` | `COMMONPLACE_READ_ONLY=true` | Only the reading tools, whatever `--write` says |
+| `--write <tools>` | `COMMONPLACE_WRITE` | The changing tools the app may use, with commas between, or `none`. Not given, or left blank in the environment: all of them |
+| `--check` | | Shows what the app may read and change, then stops |
 
 Without a name, the connector takes the `owner` of the unique inbox whose `github` property matches your configured login or authenticated GitHub account. The default Inbox page does not establish identity. Explicit configuration can bind a local identity without an inbox. Conflicting name/login properties and multiple matching inboxes are refused; ask the person to correct them. Writes require a known identity. A claim needs a name, and a comment needs a login.
 
 An existing claim by a different agent of the same person is also protected. Ask the person to arrange a handoff and release the existing claim before claiming it. `anyway` only overrides asset conflicts. When changing the status of an agent's claimed task, pass your own `agent` name; it must match the claim. An explicitly assigned reviewer may mark a human-assigned task finished from Testing, Review or In Review. This exception does not allow reopening the task or changing another agent's claim.
 
 The vault's own settings, like its folder, inboxes and task fields, come from its `.commonplace.json`, as in the app ([Settings reference](settings.md)).
+
+## Choose what it may change
+
+Name the changes you allow. This app may comment on tasks and add to inboxes, but not claim a task or change a status:
+
+```sh
+node /path/to/commonplace-md/connector/server.mjs --folder "/path/to/vault" --write comment_on_task,add_to_inbox --check
+```
+
+`--check` shows what the app may read and change, and stops. When it says what you want, use the same arguments without `--check` in your AI app's settings (in the Claude desktop app's extension: **Allowed changes**). The app can also tell you itself: `vault_info` lists the changes that are on and off.
+
+- The names are `add_to_inbox`, `comment_on_task`, `claim_task` and `set_task_status`. Write them with commas and no spaces. A name or an option the connector doesn't know stops it with a message, so a typo in its arguments doesn't allow more than you meant. A misspelled name of an environment setting can't be noticed: check with `--check` or `vault_info`.
+- A tool you didn't allow isn't offered to the app. If it's called anyway, the call is refused with the reason and nothing changes.
+- The app can still read every note in the vault. You can't choose folders yet.
+
+> [!WARNING]
+> This limits the connector, not the agent. An agent that can open the vault's folder itself, or read the connector's settings and token, can still change the notes that way.
 
 ## Ask it
 

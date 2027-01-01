@@ -176,8 +176,9 @@ function nearMatches(near, words, inNotes, total) {
  * The tools, each { name, title, description, input, write, run(args) }. `input` is a small plain schema
  * ({ arg: { type: "string" | "string[]" | "number" | "boolean", about, optional } }) that server.mjs turns
  * into the MCP library's form. `run` resolves to something to send back as JSON.
+ * `readOnly` and `write` (`allowedWrites`) say which changing tools are allowed; the others are marked `off` and only refuse.
  */
-export function createTools(vault) {
+export function createTools(vault, { readOnly = false, write = null } = {}) {
   const setup = async () => (vault.settings ?? await vault.load()).setup;
   const knownIdentity = async () => {
     const who = await vault.identity();
@@ -185,7 +186,7 @@ export function createTools(vault) {
     return who;
   };
 
-  return [
+  const tools = [
     {
       name: "vault_info",
       title: "About this vault",
@@ -199,7 +200,8 @@ export function createTools(vault) {
           label: s.label, where: vault.storage.where, kind: vault.storage.kind, folder: s.folder || "(the whole repo)",
           has_settings_file: s.marker, inbox: s.inbox, inboxes_folder: s.inboxes, tasks_folder: s.setup.configured ? s.setup.folder : "any Tasks folder",
           task_fields: fields.map((f) => ({ field: f.key, property: f.prop, ...(f.values ? { values: f.values } : {}) })),
-          you: who, saves: vault.storage.kind === "github" ? "Each change is one commit on GitHub." : "Changes are written to the files; commit them yourself.",
+          you: who, may_change_with: tools.filter((t) => t.write && !t.off).map((t) => t.name), turned_off: tools.filter((t) => t.off).map((t) => t.name),
+          saves: vault.storage.kind === "github" ? "Each change is one commit on GitHub." : "Changes are written to the files; commit them yourself.",
         };
       },
     },
@@ -445,4 +447,39 @@ export function createTools(vault) {
       },
     },
   ];
+  for (const tool of tools) {
+    if (!tool.write || (!readOnly && (!write || write.includes(tool.name)))) continue;
+    tool.off = true;
+    tool.run = async () => { throw Error(offMessage(tool.name)); };
+  }
+  return tools;
+}
+
+/** What a call to a changing tool says when the person hasn't allowed it. */
+const offMessage = (name) => `${name} is turned off: the person who set up this connector didn't allow it. Nothing was changed. Don't make this change another way; tell them, and they can allow it in the connector's settings.`;
+
+/**
+ * The changes a person allows, from the connector's `write` setting: tool names with commas or spaces between, or `none`.
+ * Blank: null, every one. Text without a name, or a name that isn't a changing tool stops the connector, so a typo never allows more or less than meant.
+ */
+export function allowedWrites(value, tools) {
+  const words = String(value ?? "").split(/[\s,]+/).filter(Boolean);
+  if (!String(value ?? "").trim()) return null;
+  if (!words.length) throw Error("The write setting names no changes. Name the changes to allow, or say none.");
+  if (words.length === 1 && words[0].toLowerCase() === "none") return [];
+  const names = tools.filter((t) => t.write).map((t) => t.name);
+  const wrong = words.filter((w) => !names.includes(w));
+  if (wrong.length) throw Error(`The write setting names ${wrong.every((w) => /^[a-z_-]{1,20}$/i.test(w)) ? wrong.join(", ") : "something"}, which isn't a tool that changes something. Use: ${names.join(", ")}, or none.`);
+  return [...new Set(words)];
+}
+
+/** What an agent may read and change, in plain lines for the person (`--check`). */
+export async function accessSummary(vault, tools) {
+  const s = vault.settings ?? await vault.load(), who = await vault.identity();
+  const list = (off) => tools.filter((t) => t.write && !!t.off === off).map((t) => `  ${t.name}: ${t.title}`);
+  const on = list(false), off = list(true), missing = [!who.name && "name: claims", !who.login && "login: comments"].filter(Boolean);
+  return [`Vault: ${vault.storage.where}${s.label ? ` (${s.label})` : ""}`, `Acts for: ${[who.name, who.login && `@${who.login}`].filter(Boolean).join(", ") || "nobody yet: set your name and login, or its changes are refused"}`,
+    `May read: every Markdown note in ${s.folder || "the whole vault"}, hidden folders left out`,
+    on.length ? "May change, with these tools:" : "May change: nothing", ...on, ...(on.length ? missing.map((m) => `  No ${m} are refused`) : []), ...(off.length ? ["Turned off:", ...off] : []),
+    "This limits the connector only. An agent that can open the vault's files, or use its token, another way isn't held by it."].join("\n");
 }

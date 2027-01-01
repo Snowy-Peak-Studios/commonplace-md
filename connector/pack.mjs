@@ -21,7 +21,7 @@ const stage = join(out, "bundle");
 export function stageBundle(stageDir) {
   rmSync(stageDir, { recursive: true, force: true });
   mkdirSync(join(stageDir, "connector"), { recursive: true });
-  for (const f of ["server.mjs", "tools.mjs", "storage.mjs", "package.json", "package-lock.json"]) cpSync(join(here, f), join(stageDir, "connector", f));
+  for (const f of ["server.mjs", "options.mjs", "tools.mjs", "storage.mjs", "package.json", "package-lock.json"]) cpSync(join(here, f), join(stageDir, "connector", f));
   for (const f of ["src/vault.js", "src/bases.js", "src/task-pause.js", "src/github.js", "vendor/vendor.js", "vendor/LICENSES.md", "LICENSE"])
     cpSync(join(repo, f), join(stageDir, f));
   cpSync(join(repo, "icons/icon-512.png"), join(stageDir, "icon.png"));

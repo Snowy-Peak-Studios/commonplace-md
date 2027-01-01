@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { options } from "../connector/options.mjs";
 import { cleanPath, folderStorage } from "../connector/storage.mjs";
-import { createTools, openVault } from "../connector/tools.mjs";
+import { accessSummary, allowedWrites, createTools, openVault } from "../connector/tools.mjs";
 import { isoDate } from "../src/vault.js";
 
 const today = isoDate();
@@ -274,7 +275,7 @@ test("pack staging copies the bundle's files and stamps the manifest version", a
     const version = stageBundle(stageDir);
     const pkg = JSON.parse(readFileSync(join(connectorDir, "package.json"), "utf8"));
     assert.equal(version, pkg.version);
-    for (const f of ["connector/server.mjs", "connector/tools.mjs", "connector/storage.mjs", "connector/package.json", "connector/package-lock.json", "src/vault.js", "src/bases.js", "src/task-pause.js", "src/github.js", "vendor/vendor.js", "vendor/LICENSES.md", "LICENSE", "icons/icon-512.png"]) {
+    for (const f of ["connector/server.mjs", "connector/options.mjs", "connector/tools.mjs", "connector/storage.mjs", "connector/package.json", "connector/package-lock.json", "src/vault.js", "src/bases.js", "src/task-pause.js", "src/github.js", "vendor/vendor.js", "vendor/LICENSES.md", "LICENSE", "icons/icon-512.png"]) {
       const copied = f === "icons/icon-512.png" ? "icon.png" : f;
       assert.equal(await readFile(join(stageDir, copied), "utf8"), readFileSync(join(connectorDir, "..", f), "utf8"), copied);
     }
@@ -346,4 +347,53 @@ test("shared block ranges keep connector writes outside frontmatter and examples
   const posted = await read("Wiki/Tasks/Free one.md");
   assert.ok(posted.startsWith(taskPrefix + "~~~comments\nkept\n"));
   assert.match(posted, /    Actual comment\n~~~~\n$/);
+});
+
+test("only the allowed changes work; the others refuse and change nothing", async () => {
+  const vault = openVault(folderStorage(root), env), names = (list, off) => list.filter((t) => t.write && !!t.off === off).map((t) => t.name);
+  const all = ["add_to_inbox", "comment_on_task", "claim_task", "set_task_status"];
+  assert.deepEqual(names(createTools(vault), false), all, "without the setting it works as before");
+  const some = createTools(vault, { write: allowedWrites("comment_on_task, add_to_inbox", tools) });
+  assert.deepEqual([names(some, false), names(some, true)], [["add_to_inbox", "comment_on_task"], ["claim_task", "set_task_status"]]);
+  const before = await read("Wiki/Tasks/Free one.md"), use = (name, args) => some.find((t) => t.name === name).run(args);
+  await assert.rejects(use("claim_task", { task: "T-3", agent: "Claude" }), /claim_task is turned off.*Nothing was changed/);
+  assert.equal(await read("Wiki/Tasks/Free one.md"), before);
+  await use("comment_on_task", { task: "T-3", comment: "Hello" });
+  assert.match(await read("Wiki/Tasks/Free one.md"), /Hello/);
+  const info = await use("vault_info");
+  assert.deepEqual([info.may_change_with, info.turned_off], [["add_to_inbox", "comment_on_task"], ["claim_task", "set_task_status"]]);
+  const none = createTools(vault, { readOnly: true, write: ["claim_task"] });
+  assert.deepEqual(names(none, true), all, "read only wins");
+  const said = await accessSummary(vault, some);
+  assert.match(said, /Acts for: Ada Example, @ada-example\nMay read: every Markdown note in Wiki, hidden folders left out\nMay change, with these tools:\n  add_to_inbox: .*\n  comment_on_task: .*\nTurned off:\n  claim_task: .*\n  set_task_status: /);
+  assert.match(await accessSummary(openVault(folderStorage(root), { COMMONPLACE_NAME: "Cy New" }), some), /No login: comments are refused\nTurned off/);
+  assert.match(await accessSummary(vault, none), /May change: nothing\nTurned off:/);
+});
+
+test("the allowed changes are tool names; a wrong one stops instead of guessing", () => {
+  assert.equal(allowedWrites("", tools), null);
+  assert.deepEqual(allowedWrites("None", tools), []);
+  assert.deepEqual(allowedWrites(" claim_task  claim_task,", tools), ["claim_task"]);
+  for (const empty of [",", " , ,"]) assert.throws(() => allowedWrites(empty, tools), /names no changes/);
+  for (const wrong of ["comments", "read_note", "none, claim_task", "none,none", "CLAIM_TASK", "--read-only"]) assert.throws(() => allowedWrites(wrong, tools), /isn't a tool that changes something\. Use: add_to_inbox/);
+});
+
+test("unclear settings stop the connector; they never mean everything is allowed", () => {
+  const o = options(["--folder", "D:/My vault", "--write=comment_on_task,claim_task", "--check"], {});
+  assert.deepEqual(o, { folder: "D:/My vault", github: "", branch: "main", readOnly: false, write: "comment_on_task,claim_task", check: true });
+  for (const bad of [["--writes", "none"], ["--Write", "none"], ["-write", "none"], ["--readonly"], ["--read_only"], ["--write"], ["--write="], ["--write", "${x}"],
+    ["--write", "--read-only"], ["--branch", "--write", "none"], ["--write", "none", "--write", "claim_task"], ["--write", "comment_on_task,", "add_to_inbox"],
+    ["--read-only", "false"], ["--read-only="], ["--read-only=${x}"], ["--read-only=maybe"]]) assert.throws(() => options(bad, {}), Error, bad.join(" "));
+  assert.throws(() => options([], { COMMONPLACE_READ_ONLY: "ja" }), /Use true or false/);
+  for (const on of ["1", "true", "YES", "on"]) assert.equal(options([], { COMMONPLACE_READ_ONLY: on }).readOnly, true);
+  for (const off of ["", "false", "0", "${user_config.read_only}"]) assert.equal(options([], { COMMONPLACE_READ_ONLY: off }).readOnly, false);
+  assert.equal(options(["--read-only=false"], {}).readOnly, false);
+  // A token in the wrong place stays out of the message.
+  const token = "github_pat_" + "a1".repeat(12);
+  for (const bad of [[token], [`--${token}`], [`-token=${token}`], [`--read-only=${token}`]]) assert.throws(() => options(bad, {}), (e) => !e.message.includes(token));
+  assert.throws(() => allowedWrites(token, tools), (e) => !e.message.includes(token) && /isn't a tool/.test(e.message));
+  assert.equal(options([], { COMMONPLACE_WRITE: "${a},claim_task,${b}" }).write, "${a},claim_task,${b}", "half filled isn't blank");
+  // The argument wins over the environment; an app's blank or unfilled setting is not set.
+  assert.equal(options(["--write", "none"], { COMMONPLACE_WRITE: "claim_task" }).write, "none");
+  for (const blank of ["", " ", "${user_config.write}"]) assert.equal(options([], { COMMONPLACE_WRITE: blank }).write, "");
 });

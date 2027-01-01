@@ -24,7 +24,8 @@
         "COMMONPLACE_TOKEN": "${user_config.token}",
         "COMMONPLACE_NAME": "${user_config.name}",
         "COMMONPLACE_LOGIN": "${user_config.login}",
-        "COMMONPLACE_READ_ONLY": "${user_config.read_only}"
+        "COMMONPLACE_READ_ONLY": "${user_config.read_only}",
+        "COMMONPLACE_WRITE": "${user_config.write}"
       }
     }
   },
@@ -35,7 +36,8 @@
     "token": { "type": "string", "title": "GitHub token", "description": "A fine-grained token with Contents read and write on the repo (read only is enough with Read only on).", "required": false, "sensitive": true },
     "name": { "type": "string", "title": "Your name", "description": "Your name as the vault writes it (an inbox's owner, a task's assignee).", "required": false },
     "login": { "type": "string", "title": "Your GitHub login", "description": "Signs your comments. A GitHub vault finds it from the token.", "required": false },
-    "read_only": { "type": "boolean", "title": "Read only", "description": "Only the reading tools: no claims, comments, status changes or inbox lines.", "required": false, "default": false }
+    "read_only": { "type": "boolean", "title": "Read only", "description": "Only the reading tools: no claims, comments, status changes or inbox lines.", "required": false, "default": false },
+    "write": { "type": "string", "title": "Allowed changes", "description": "The changes the app may make, with commas between: add_to_inbox, comment_on_task, claim_task, set_task_status. Empty allows all four; none allows none.", "required": false }
   },
   "tools": [
     { "name": "vault_info", "description": "What the vault is, its task statuses and fields, and who the connector acts for." },
