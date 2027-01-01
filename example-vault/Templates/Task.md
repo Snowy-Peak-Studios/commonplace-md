@@ -29,6 +29,9 @@ where:
 screenshot:
 changed:
 test:
+commit:
+result:
+decision:
 ```
 
 ```comments

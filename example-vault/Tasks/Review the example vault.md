@@ -31,6 +31,8 @@ changed:
 test:
 - Open the Inbox: this task is under For review, with these lists and the picture in small.
 - Open the Task Board and move a task to another column.
+result: Both pages open, on a computer and on a phone.
+decision:
 ```
 
 ```comments

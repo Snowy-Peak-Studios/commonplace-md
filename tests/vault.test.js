@@ -1727,7 +1727,7 @@ test("occupied assets: tasks in progress or claimed occupy their assets; overlap
 test("review summary: a task's ```review block gives what changed and what to test; none is null", async () => {
   const { taskReview } = await import("../src/vault.js");
   assert.equal(taskReview("# Old task\n```work-history\n- Done.\n```\n"), null, "an older task has no summary");
-  const none = { where: [], screenshot: [], tried: [], changed: [], test: [] };
+  const none = { where: [], screenshot: [], tried: [], changed: [], test: [], commit: [], result: [], decision: [] };
   assert.deepEqual(taskReview("```review\n```"), none, "an empty block is empty, not made up");
   const text = [
     "# T", "```review", "Changed:", "- The inbox shows a summary.", "  It wraps long text.", "* A [[Home]] link stays as written.",
@@ -1748,9 +1748,10 @@ test("review summary: where to find it, the screenshot and what was tried, befor
   const parts = {
     where: ["where: Settings, the Look tab", "Settings, the Look tab"], screenshot: ["Screenshot:\n- ![[a.png]]\n- ![[b.png]]", "![[a.png]]", "![[b.png]]"],
     tried: ["tried:\n- A second button: too crowded.", "A second button: too crowded."], changed: ["changed:\n- One", "One"], test: ["test:\n- Two", "Two"],
+    commit: ["Commit: a1b2c3d", "a1b2c3d"], result: ["test results:\n- 12 pass", "12 pass"], decision: ["decision: Accepted by Ann", "Accepted by Ann"],
   };
   const names = Object.keys(parts), want = Object.fromEntries(names.map((n) => [n, parts[n].slice(1)]));
-  for (const order of [names, [...names].reverse(), ["test", "where", "changed", "screenshot", "tried"]])
+  for (const order of [names, [...names].reverse(), ["decision", "test", "result", "where", "changed", "commit", "screenshot", "tried"]])
     assert.deepEqual(taskReview("```review\n" + order.map((n) => parts[n][0]).join("\n") + "\n```"), want, order.join());
   assert.deepEqual(taskReview("```review\nwhere:\nscreenshot: not applicable\n```").screenshot, ["not applicable"]);
 });
@@ -2052,4 +2053,23 @@ test("an agent works on a task in progress whose assignee names it, by the vault
   const own = taskSetup({ fields: { status: { prop: "stage", values: ["Open", "Doing", "Closed"] }, assignee: { prop: "worker" } } });
   assert.equal(agentWorks({ stage: "Doing", worker: "Ada (Claude)" }, own), true);
   assert.equal(agentWorks({ stage: "Open", worker: "Ada (Claude)" }, own), false);
+});
+
+test("a review's test result: missing only where there is a review block, and the decision fills its own empty line", async () => {
+  const { lacksResult, emptyResult, withDecision, isFinishedStatus, taskSetup } = await import("../src/vault.js");
+  const note = (...lines) => ["---", "id: X-1", "---", "", "```review", ...lines, "```", "", "decision:", ""].join("\n");
+  assert.equal(lacksResult("# A task without the block\n"), false);
+  assert.equal(lacksResult(note("changed:", "- One", "result:")), true);
+  assert.equal(lacksResult(note("result: all pass")), false);
+  assert.deepEqual([note("changed:"), note("result:"), note("Test results:", "- 12 pass"), "result:\n"].map(emptyResult), [false, true, false, false], "only an empty line of its own");
+  const wrapped = note("changed:", "- The page shows what the", "  result: is now plain.", "test:", "- Look", "  decision: none");
+  const start = performance.now(); lacksResult(note("a" + " ".repeat(80000)));
+  assert(performance.now() - start < 500, "a made-up line can't hold the page up");
+  assert.equal(lacksResult(wrapped), true, "a wrapped line is no label"); assert.equal(withDecision(wrapped, "Accepted"), wrapped);
+  assert.equal(withDecision(note("result: pass", "decision:", "test:"), "Accepted by Ann"), note("result: pass", "decision: Accepted by Ann", "test:"));
+  for (const kept of [note("result: pass"), note("decision: Not yet"), note("decision:", "- Not yet"), "# No block\n\ndecision:\n", "````md\n```review\ndecision:\n```\n````\n"])
+    assert.equal(withDecision(kept, "Accepted by Ann"), kept);
+  assert.equal(withDecision("```review\r\ndecision:\r\n```\r\n", "Yes\n```"), "```review\ndecision: Yes ```\n```\n");
+  const own = taskSetup({ fields: { status: { values: ["Open", "Shipped"] } } });
+  assert.deepEqual([isFinishedStatus("done"), isFinishedStatus("Cancelled"), isFinishedStatus("shipped", own), isFinishedStatus("Done", own)], [true, false, true, false]);
 });

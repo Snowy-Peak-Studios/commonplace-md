@@ -732,13 +732,18 @@ export function assetOptions(src) {
 
 /** The labels a ```review block's lists start under (any case, a colon after). */
 const REVIEW_LABELS = { where: "where", "where to find it": "where", screenshot: "screenshot", screenshots: "screenshot",
-  tried: "tried", "what was tried": "tried", changed: "changed", "what changed": "changed", test: "test", "to test": "test", "what to test": "test" };
+  tried: "tried", "what was tried": "tried", changed: "changed", "what changed": "changed", test: "test", "to test": "test", "what to test": "test",
+  commit: "commit", commits: "commit", result: "result", results: "result", "test result": "result", "test results": "result", decision: "decision" };
+
+/** The newer lists, whose labels start their line. */
+const PROOF = ["commit", "result", "decision"];
 
 /**
- * A task's review summary, from the first ```review block in its text: { where, screenshot, tried, changed, test },
- * each a list of short lines, written for whoever reviews the task. The block says `changed:` and `test:` (or
+ * A task's review summary, from the first ```review block in its text: { where, screenshot, tried, changed, test,
+ * commit, result, decision }, each a list of short lines, written for whoever reviews the task. The block says `changed:` and `test:` (or
  * `what changed:`, `to test:`), and may say `where:` (where to find the work), `screenshot:` and `tried:` (what was tried
- * and didn't work), in any order, each followed by `- ` items; a line indented under an item goes on with it, and text
+ * and didn't work), `commit:` (the version that was tested), `result:` (how the test went) and `decision:` (who accepted
+ * it), in any order, each followed by `- ` items; a line indented under an item goes on with it, and text
  * after a label is an item too.
  * Null when the task has no such block, so an older task says its summary is missing instead of making one up.
  *
@@ -756,14 +761,14 @@ export function taskReview(text) {
   return block ? reviewLists(block.body) : null;
 }
 
-/** The lists of a ```review block's contents (`taskReview`): { where, screenshot, tried, changed, test }. */
+/** The lists of a ```review block's contents (`taskReview`). */
 export function reviewLists(src) {
-  const out = { where: [], screenshot: [], tried: [], changed: [], test: [] };
+  const out = { where: [], screenshot: [], tried: [], changed: [], test: [], commit: [], result: [], decision: [] };
   let list = null, open = false;
   for (const raw of toLf(src).split("\n")) {
-    const label = /^ {0,3}([A-Za-z ]+?)[ \t]*:[ \t]*(.*)$/.exec(raw);
+    const label = /^ {0,3}([A-Za-z ]{1,40}?)[ \t]*:[ \t]*(.*)$/.exec(raw);
     const kind = label && REVIEW_LABELS[label[1].trim().toLowerCase()];
-    if (kind) {
+    if (kind && !(open && raw[0] === " " && PROOF.includes(kind))) { // a wrapped line may begin with one of these words
       list = out[kind];
       open = !!label[2].trim();
       if (open) list.push(label[2].trim());
@@ -776,6 +781,29 @@ export function reviewLists(src) {
     else { list.push(raw.trim()); open = true; }
   }
   return out;
+}
+
+/** Whether a task has a ```review block that holds no test result. A task without the block isn't asked for one. */
+export function lacksResult(text) {
+  const review = taskReview(text);
+  return !!review && !review.result.length;
+}
+
+/** Whether its review has a `result:` line that is still empty: a task finished like that shows it. Older blocks have no such line. */
+export function emptyResult(text) {
+  const block = fencedBlocks(text).find((b) => b.language === "review");
+  return !!block && /^(?:test )?results?[ \t]*:/im.test(block.body) && !reviewLists(block.body).result.length;
+}
+
+/** The note's text with `line` in its review's `decision:` line, when that is there and has nothing yet; else as it was. */
+export function withDecision(text, line) {
+  const src = toLf(String(text ?? "")), block = fencedBlocks(src).find((b) => b.language === "review");
+  if (!block || reviewLists(block.body).decision.length) return text;
+  const lines = src.split("\n");
+  const at = lines.findIndex((l, i) => i > block.start && i < block.close && /^decision[ \t]*:[ \t]*$/i.test(l));
+  if (at < 0) return text;
+  lines[at] = `${lines[at].trimEnd()} ${line.replace(/\s+/g, " ").trim()}`;
+  return lines.join("\n");
 }
 
 const PICTURE_LINK = /!?(?:\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]|\[[^\[\]]*\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))(?:\s[^)]*)?\))/g;
@@ -2153,6 +2181,9 @@ export function linkTarget(v) {
 export function finishedTaskStatus(setup = null) {
   return String(setup?.fields.find((f) => f.key === "status")?.values?.at(-1) || "Done").trim() || "Done";
 }
+
+/** Whether a status means the work is finished with success (not cancelled): only that one needs a test result. */
+export const isFinishedStatus = (status, setup = null) => String(status ?? "").trim().toLowerCase() === finishedTaskStatus(setup).toLowerCase();
 
 /** Whether a status means the work is over: Done, Cancelled, Won't do, or the last of the setup's statuses. */
 export function isDoneStatus(status, setup = null) {

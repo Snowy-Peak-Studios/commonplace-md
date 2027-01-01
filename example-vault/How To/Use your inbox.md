@@ -86,10 +86,15 @@ changed:
 - The settings page saves the theme.
 test:
 - Change the theme, reload: it stays.
+commit: `a1b2c3d`
+result: 24 tests pass
+decision:
 ```
 ~~~
 
 `where:` is one line or a list. `screenshot:` is an embed of or a link to a picture in the vault, or `not applicable` when there is nothing to see. Both can be left out.
+
+`commit:` is the version that was tested and `result:` how the tests went. A task set to Done without a `result:` says so, and is still saved. **Mark as Done** writes the date, and your name when you're signed in, in an empty `decision:` line.
 
 A task without one says its summary is missing; nothing is made up from its history.
 

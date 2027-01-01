@@ -1,7 +1,7 @@
 // The task and sprint boxes: ```subtasks, ```relations, ```commits, ```task-history, ```assets, ```sprint and
 // ```rating. One placeholder for all, with the block's name and options; the boxes come from src/app.js, which
 // also draws them in the task form and the inbox.
-import { TASK_BLOCKS, SPRINT_BLOCKS, ASSET_BLOCKS, RATING_BLOCKS, fieldProp, isDoneStatus } from "../vault.js";
+import { emptyResult, isFinishedStatus, TASK_BLOCKS, SPRINT_BLOCKS, ASSET_BLOCKS, RATING_BLOCKS, fieldProp, isDoneStatus } from "../vault.js";
 import { handoffText, lastHandoff, taskHistoryReference } from "../task-history.js";
 
 /** The blocks the app draws a box in, besides ```top-tasks and ```mermaid: each box shows only where its block is. */
@@ -75,8 +75,15 @@ export default {
       rating: () => ctx.ratingRow(f),
     }, setup && ((kind, d) => kind === "sprint" ? ctx.otherSprintBox(f, setup, d.sprint, d) : ctx.otherTaskBox(f, setup, kind, d.task, isTask ? props : null)));
     if (isTask) ctx.drawPart(() => showHandoff(ctx, body, f));
+    if (isTask) ctx.drawPart(() => showNoResult(ctx, body, f));
   },
 };
+
+/** A finished task whose review has an empty `result:` line says so in its Review section. Nothing is written in the note. */
+function showNoResult({ h, setup, props }, body, f) {
+  if (!isFinishedStatus(props?.[fieldProp(setup, "status")], setup) || !emptyResult(f.text)) return;
+  body.querySelector(':scope > [data-section="review"]')?.append(h("div", { class: "review-no-result" }, h("p", {}, h("strong", {}, "Test result")), h("p", {}, "No test result saved.")));
+}
 
 /**
  * An unfinished task whose history has a saved handoff shows the newest one above its text, so whoever opens it

@@ -10,14 +10,14 @@ const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "
 const hash = text => createHash("sha1").update(`blob ${Buffer.byteLength(text)}\0${text}`).digest("hex");
 const json = (data, status = 200) => ({ status, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(data) });
 const task = (status = "Testing", reviewer = "Ann Example", key = "status") => `---\nid: X-1\n${key}: ${status}\nreviewer: ${reviewer}\nassignee: Original Worker\nsprint: "[[Sprint 1]]"\ncustom: keep this\n---\n# Review task\n\n\`\`\`review\nchanged:\n- Clearer example.\ntest:\n- Read the example.\n\`\`\`\n`;
-async function fixture({ readOnly = false, custom = false } = {}) {
+async function fixture({ readOnly = false, custom = false, change = (text) => text, me = "ann-example" } = {}) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage(); await page.setBypassServiceWorker(true);
   const key = custom ? "stage" : "status", reviewState = custom ? "Verify" : "Testing", finished = custom ? "Shipped" : "Done";
   const docs = {
     ".commonplace.json": JSON.stringify({ tasks: { folder: "Tasks", fields: { status: { prop: key, values: ["Open", reviewState, finished] }, sprint: { on: true } } } }),
     "Inbox.md": `---\nowner: Ann Example\ngithub: ann-example\n---\n# Inbox\n\n\`\`\`needs-attention\nshow: reviews\nowner: Ann Example\nlogin: ann-example\nreview-statuses: ${reviewState}\n\`\`\`\n`,
-    "Tasks/Review.md": task(reviewState, "Ann Example", key),
+    "Tasks/Review.md": change(task(reviewState, "Ann Example", key)),
   };
   const writes = [], errors = [], requests = [];
   let conflict = false;
@@ -48,7 +48,7 @@ async function fixture({ readOnly = false, custom = false } = {}) {
         return r.respond(json({ data: { repository } }));
       }
       if (r.method() !== "GET") { errors.push("Unexpected write"); return r.respond(json({}, 403)); }
-      if (u.pathname === "/user") return r.respond(json({ login: "ann-example" }));
+      if (u.pathname === "/user") return r.respond(json({ login: me }));
       if (u.pathname === "/user/repos") return r.respond(json([]));
       if (/^\/repos\/[^/]+\/[^/]+$/.test(u.pathname)) return r.respond(json({ permissions: { push: !readOnly } }));
       if (u.pathname.includes("/commits/")) return r.respond({ status: 200, contentType: "text/plain", body: "main" });
@@ -61,15 +61,15 @@ async function fixture({ readOnly = false, custom = false } = {}) {
     } catch (e) { errors.push(e.message); if (!r.isInterceptResolutionHandled()) await r.abort(); }
   });
   await page.goto(BASE, { waitUntil: "networkidle0" });
-  await page.evaluate(() => {
+  await page.evaluate((me) => {
     localStorage.clear();
     const repo = { id: "reviews", label: "Review fixture", owner: "example-owner", repo: "example-notes", branch: "main", folder: "", home: "Inbox.md", inbox: "Inbox.md", notes: "Tasks", vault: false };
     localStorage.setItem("commonplace:repos", JSON.stringify([repo]));
     localStorage.setItem("commonplace:token", JSON.stringify("fixture-token"));
-    localStorage.setItem("commonplace:user", JSON.stringify({ login: "ann-example" }));
+    localStorage.setItem("commonplace:user", JSON.stringify({ login: me }));
     localStorage.setItem("commonplace:discovery", JSON.stringify({ at: Date.now() }));
     history.replaceState(null, "", "#/reviews/Inbox.md");
-  });
+  }, me);
   await page.reload({ waitUntil: "networkidle0" });
   try { await page.waitForSelector(".attention-review", {timeout:10000}); } catch(e) {console.log(await page.evaluate(()=>document.body.innerText));console.log(errors);await page.screenshot({path:OUT+"/fixture-failure.png"});throw e;}
   const confirm = async () => {
@@ -111,6 +111,45 @@ try {
   console.log("PASS concurrent-save conflict preserves the review row and original task");
   f = await fixture({ readOnly: true }); assert.equal(await f.page.$(".review-done"), null); assert.equal(f.writes.length, 0); assert(await f.page.$(".attention-review .suggest-name")); assert.deepEqual(f.errors, []); await f.context.close();
   console.log("PASS read-only review keeps its task link and has no write action");
+  // The commit, the test result and the decision; a task finished without a result says so and is still saved.
+  {
+    const withProof = (...lines) => (text) => text.replace("- Read the example.\n", `- Read the example.\n${lines.join("\n")}\n`);
+    f = await fixture({ change: withProof("commit: `a1b2c3d`", "result: 24 tests pass", "decision:") });
+    assert.match(await f.page.$eval(".attention-review", e => e.innerText), /Commit: a1b2c3d\s+Test result: 24 tests pass/);
+    await f.page.setViewport({ width: 1280, height: 900 }); await f.page.screenshot({ path: `${OUT}/proof-inbox.png` });
+    const saved = f.docs["Tasks/Review.md"];
+    await f.page.click(".review-done"); await f.page.waitForSelector("dialog[open] .btn.primary");
+    assert.doesNotMatch(await f.page.$eval("dialog[open]", e => e.textContent), /No test result/); assert.match(await f.page.$eval("dialog[open]", e => e.textContent), /An empty Decision line gets your name and today's date\./);
+    await f.page.click("dialog[open] .btn.primary"); await f.page.waitForFunction(() => !document.querySelector(".attention-review"));
+    const day = await f.page.evaluate(() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, "0")).join("-"); });
+    assert.equal(f.writes.length, 1); assert.equal(f.writes[0].text, saved.replace("status: Testing", "status: Done").replace("decision:\n", `decision: Accepted by Ann Example, ${day}\n`));
+    await f.page.evaluate(() => { location.hash = "#/reviews/Tasks/Review.md"; }); await f.page.waitForSelector('[data-section="review"]');
+    assert.match(await f.page.$eval('[data-section="review"]', e => e.innerText), /Commit\s+a1b2c3d\s+Test result\s+24 tests pass\s+Decision\s+Accepted by Ann Example/);
+    assert.equal(await f.page.$(".review-no-result"), null); assert.deepEqual(f.errors, []); await f.context.close();
+
+    f = await fixture({ change: withProof("decision:"), me: "bo-example" }); await f.confirm();
+    await f.page.waitForFunction(() => !document.querySelector(".attention-review"));
+    assert.match(f.docs["Tasks/Review.md"], /^decision: Accepted by bo-example, \d{4}-/m, "who pressed it, not whose inbox it is"); await f.context.close();
+
+    f = await fixture({ change: withProof("result:") });
+    assert.match(await f.page.$eval(".attention-review", e => e.innerText), /Test result: Not written yet\./);
+    await f.page.click(".review-done"); await f.page.waitForSelector("dialog[open]");
+    assert.match(await f.page.$eval("dialog[open]", e => e.textContent), /No test result is saved on this task\. Its status becomes Done/);
+    await f.page.evaluate(() => [...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Cancel").click());
+    await f.page.evaluate(() => { location.hash = "#/reviews/Tasks/Review.md"; }); await f.page.waitForSelector("#tf-status");
+    assert.equal(await f.page.$(".review-no-result"), null, "not before it's finished");
+    await f.page.select("#tf-status", "Done");
+    await f.page.waitForFunction(() => /no test result saved/.test(document.querySelector("#toast")?.textContent || ""));
+    await f.page.waitForSelector(".review-no-result"); assert.match(f.docs["Tasks/Review.md"], /^status: Done$/m);
+    for (const scheme of ["light", "dark"]) for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]]) {
+      await f.page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]); await f.page.setViewport({ width, height });
+      await f.page.evaluate(() => { document.body.classList.remove("side-open"); document.querySelector(".review-no-result").scrollIntoView({ block: "center" }); });
+      if (width < 600) await f.page.waitForFunction(() => document.querySelector("#side").getBoundingClientRect().right <= 1);
+      await f.page.screenshot({ path: `${OUT}/no-result-${name}-${scheme}.png` });
+    }
+    assert.deepEqual(f.errors, []); await f.context.close();
+    console.log("PASS the commit, test result and decision show; finishing without a result says so and still saves");
+  }
   // Vaults on this device: the file list has stand-in ids there, not the texts' own, so each vault is opened fresh from its files.
   for (const kind of ["folder", "browser"]) for (const change of [null, "body", "status"]) {
     const context = await browser.createBrowserContext(), page = await context.newPage(), errors = [], offsite = [];

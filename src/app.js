@@ -12,7 +12,7 @@ import {
   reposToCheck, repoKey, CUSTOM_KINDS, ESTIMATE_UNITS, taskSetup, setupIn, taskSetupJson, taskSetupProblem, isSetupTask,
   withProps, linkName, fieldValue, newTaskProps, taskFieldGroups, withReviewer, suggestTasks, riceScore, claimedTasks, waitingTasks,
   waitingReady, taskState, claimTask, setProps, taskAreas, PRIORITIES, parentTarget, fieldProp, linkTarget,
-  isDoneStatus, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
+  isDoneStatus, isFinishedStatus, lacksResult, withDecision, finishedTaskStatus, subtasksOf, parentProblem, findTask, sprints, sprintChoices, nextSprint,
   sprintTasks, sprintTime, sprintCapacity, sprintBacklogPlan, workSprintProps, workAssigneeProps, githubFileUrl, assetList, assetOptions,
   taskAssets, assetConflicts, occupies, boardLanes, boardLaneEdits, sprintSuggestions, taskCommitLinks, linkList,
   relationFields, taskRelations, blockedTasks, hasBlock, withBlocks, SPRINT_BLOCKS, relativeLink, githubFileLink, sharedFile, sharedHash, sharedUrl, LOCAL_ONLY,
@@ -3416,7 +3416,7 @@ async function pauseTask(f, setup, control, action, targetStatus = null) {
       else renderPreview();
     }
     checkInboxDot(f.repo);
-    toast(action === "pause" ? "Task paused." : "Pause ended.", "ok");
+    toast(action === "pause" ? "Task paused." : `Pause ended${resultNote(setup, noteProps(next)[statusKey], next)}.`, "ok");
   } catch (e) {
     toast(e.isConflict ? "This task changed. Reload it before changing the pause state." : `Not changed: ${e.message}`, "error");
   } finally { if (control.isConnected) { control.disabled = false; if (control.tagName === "SELECT") control.value = String(noteProps(f.text)[fieldProp(setup, "status")] ?? ""); } }
@@ -3498,14 +3498,18 @@ async function saveTaskField(f, field, input, control) {
   } catch (e) { return toast(`Not changed: ${e.message}`, "error"); }
   if (next === toLf(before)) return;
   return writeProperty(f, { label, next, before, left, control, change: (text) => withProps(text, entries), said: saidValue(value, "cleared"),
+    note: field.key === "status" ? resultNote(taskSetupOf(f.repo), value, next) : "",
     message: field.key === "assignee" ? field.prop + " updated" : field.prop + " set to " + saidValue(value, "nothing"), written: () => { if (assigned) checkInboxDot(f.repo); } });
 }
+
+/** What a task's new status says more when the task is finished and its Review section holds no test result: it's still allowed. */
+const resultNote = (setup, status, text) => (isFinishedStatus(status, setup) && lacksResult(text) ? " \u00b7 no test result saved" : "");
 
 /**
  * Keeps a changed property of a note (`next`, made by `change` from the text `before`): in one commit of its own, or in
  * the text when it has other unsaved edits. `left`: the note was closed already when the change began.
  */
-async function writeProperty(f, { label, said, message, next, before, left, change, control, written = null }) {
+async function writeProperty(f, { label, said, message, next, before, left, change, control, written = null, note = "" }) {
   // Typed, or left, meanwhile.
   if (!left && app.file !== f) next = change(f.saved);
   else if (!left && f.text !== before) next = change(f.text);
@@ -3526,7 +3530,7 @@ async function writeProperty(f, { label, said, message, next, before, left, chan
     if (f.editor) setEditorText(f.editor, next);
     updateDirty();
     redraw();
-    return toast(`${label} changed. Save keeps it with your other changes.`);
+    return toast(`${label} changed${note}. Save keeps it with your other changes.`);
   }
   control.disabled = true;
   try {
@@ -3544,7 +3548,7 @@ async function writeProperty(f, { label, said, message, next, before, left, chan
       if (!f.dirty) flushDraft();
       redraw();
     }
-    toast(`${label}: ${said}`, "ok");
+    toast(`${label}: ${said}${note}`, "ok");
   } catch (e) {
     toast(e.isConflict ? `Not changed: ${shownName(f.path)} changed on ${savedOn(f.repo)}. Reload it first.` : `Not changed: ${e.message}`, "error");
     if (control.isConnected) {
@@ -4427,9 +4431,9 @@ async function finishReview(repo, task, identity, statuses, button) {
   button.disabled = true;
   try {
     const setup = await loadTaskSetup(repo);
-    const done = finishedTaskStatus(setup);
+    const done = finishedTaskStatus(setup), login = loginFor(repo);
     if (!await confirmDialog(`Mark ${task.id || shownName(task.path)} as Done?`,
-      `Its status becomes ${done}. This saves the task to ${savedOn(repo)}.`, "Mark as Done")) return;
+      `${task.review && !task.review.result.length ? "No test result is saved on this task. " : ""}Its status becomes ${done}.${task.review && !task.review.decision.length ? ` An empty Decision line gets ${login ? "your name and " : ""}today's date.` : ""} This saves the task to ${savedOn(repo)}.`, "Mark as Done")) return;
     const { text, sha } = await gh.readText(repo, fullPath(repo, task.path), { fresh: true });
     const props = noteProps(text);
     const entries = reviewDoneProps({ path: task.path, props }, setup, identity, statuses);
@@ -4439,7 +4443,10 @@ async function finishReview(repo, task, identity, statuses, button) {
       toast(`${shownName(task.path)} changed since this review was shown. Reload it first.`, "error");
       return;
     }
-    const next = setProps(text, entries);
+    // Who pressed it, which isn't always whose inbox it is; on this device nobody is signed in, so only the date is known.
+    const people = login ? await loadPeople(repo).catch(() => []) : [];
+    const who = (login ? people.find((p) => p.login.toLowerCase() === login.toLowerCase())?.name ?? login : "").replace(/[^\p{L}\p{N} .'\u2019-]/gu, "").slice(0, 80).trim(); // plain words: a note's name can't bring Markdown along
+    const next = setProps(withDecision(text, `Accepted${who ? ` by ${who}` : ""}, ${isoDate()}`), entries);
     if (!next) throw Error("The task has no properties to change.");
     const res = await gh.writeText(repo, fullPath(repo, task.path), next, sha,
       `${task.id ? task.id + ": " : ""}marked as ${done} from ${APP_NAME}`);
@@ -4460,10 +4467,10 @@ async function finishReview(repo, task, identity, statuses, button) {
   }
 }
 
-/** Each task's review summary (`taskReview`), from its whole text: cached by blob sha, like `taskAssets`. One kept before `where:` was read is read again. */
+/** Each task's review summary (`taskReview`), from its whole text: cached by blob sha, like `taskAssets`. One kept before `result:` was read is read again. */
 async function readTaskReviews(repo, tree, paths) {
   const cache = baseCache("taskReview", repo);
-  const kept = (p) => { const review = cache[tree.files.get(p)]; return review === null || !!review?.where; };
+  const kept = (p) => { const review = cache[tree.files.get(p)]; return review === null || !!review?.result; };
   const missing = paths.filter((p) => !kept(p));
   if (missing.length) {
     for (const [p, text] of await readNotes(repo, tree, missing)) cache[tree.files.get(p)] = taskReview(text);
@@ -4477,13 +4484,13 @@ async function readTaskReviews(repo, tree, paths) {
 const REVIEW_SHOWN = 3;
 
 /**
- * A For review row's summary: where to find the work, its screenshots (small), what changed and what to test, from the
+ * A For review row's summary: where to find the work, its screenshots (small), what changed, what to test, the commit and the test result, from the
  * task's ```review block (`taskReview`), the first few of each, and a link to the task for the rest. A task without the block says its summary is
  * missing (older tasks have none), never a made-up one. Also used by the inbox overview.
  */
 function reviewSummary(review, repo, path) {
   const href = hrefFor(repo, path);
-  if (!review || !["where", "screenshot", "changed", "test"].some((part) => review[part].length)) {
+  if (!review || !["where", "screenshot", "changed", "test", "commit", "result"].some((part) => review[part].length)) {
     return h("span", { class: "attention-text review-missing" },
       review ? "Its review summary is empty: " : "No review summary on this task: ", h("a", { href }, "open the task"), " and read its work history.");
   }
@@ -4493,10 +4500,13 @@ function reviewSummary(review, repo, path) {
         items.length > REVIEW_SHOWN ? h("li", { class: "muted" }, `and ${items.length - REVIEW_SHOWN} more on the task`) : null)
       : h("span", { class: "muted" }, " Not written yet."));
   const where = review.where.map((t) => reviewWhere(t, repo, path));
+  const line = (label, items) => (items.length ? h("div", { class: "review-part" }, h("strong", {}, `${label}: `), items.slice(0, REVIEW_SHOWN).flatMap((t, i) => [i ? " \u00b7 " : null, reviewWhere(t, repo, path)]),
+    items.length > REVIEW_SHOWN ? h("span", { class: "muted" }, ` and ${items.length - REVIEW_SHOWN} more on the task`) : null) : null);
   return h("div", { class: "attention-text review-summary" },
     where.length === 1 ? h("div", { class: "review-part" }, h("strong", {}, "Where to find it: "), where[0]) : where.length ? part("Where to find it", where) : null,
     reviewShots(review, repo, path),
-    part("What changed", review.changed), part("What to test", review.test), h("a", { href, class: "review-more" }, "Full details on the task"));
+    part("What changed", review.changed), part("What to test", review.test), line("Commit", review.commit), line("Test result", review.result),
+    review.result.length ? null : h("div", { class: "review-part" }, h("strong", {}, "Test result: "), h("span", { class: "muted" }, "Not written yet.")), h("a", { href, class: "review-more" }, "Full details on the task"));
 }
 
 /** A For review row's screenshots, small, each a link to the picture in full size. Read only once they come near the screen: an inbox can have many. */
@@ -4528,7 +4538,7 @@ function reviewShots(review, repo, path) {
 
 /** A `where:` line with its links to press; only their names when the vault isn't open, as in the inbox overview. */
 function reviewWhere(text, repo, path) {
-  if (!app.trees.has(repo.id)) return text.replace(/!?\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1");
+  if (!app.trees.has(repo.id)) return text.slice(0, 2000).replace(/!?\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1");
   const line = h("span");
   line.innerHTML = sanitize(md.renderInline(text.replace(/!\[/g, "["), linkEnv(repo, path))); // a link, never a picture or a page
   decorate(line, repo, path);
@@ -5035,8 +5045,9 @@ async function changeTaskNow(repo, path, key, wanted, picker, { said = "", also 
       known[res.sha] = noteProps(next);
       treeChanged(repo, path, res.sha);
       checkInboxDot(repo);
-      toast(said ? `${shownName(path)}: ${said}` : key === "status" && isPausedStatus(value) ? `${shownName(path)}: paused`
-        : `${shownName(path)}: ${key} is now ${value}`, "ok");
+      const note = key === statusKey ? resultNote(setup, value, next) : "";
+      toast(said ? `${shownName(path)}: ${said}${note}` : key === "status" && isPausedStatus(value) ? `${shownName(path)}: paused`
+        : `${shownName(path)}: ${key} is now ${value}${note}`, "ok");
     }
     saved = !!next;
   } catch (e) {

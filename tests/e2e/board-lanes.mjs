@@ -62,6 +62,12 @@ try{
   await f.drag('Tasks/A.md','ben example','Doing');await f.page.waitForFunction(()=>[...document.querySelectorAll('[data-lane="ben example"] .board-card')].some(e=>e.dataset.path==='Tasks/A.md'));
   assert.equal(f.writes.length,1);assert.match(f.writes[0].text,/stage: Doing/);assert.match(f.writes[0].text,/worker: Ben Example/);assert.match(f.writes[0].text,/custom: keep me/);assert.match(f.writes[0].text,/parent_task:/);
   assert.match(await f.page.$eval('.board-over-limit',e=>e.textContent),/3 \/ 1/);
+  {
+    const g=await fixture({more:{"Tasks/Reviewed.md":task("X-9","Doing","Ann Example")+"\n```review\nchanged:\n- One\nresult:\n```\n"}});
+    await g.drag('Tasks/Reviewed.md','ben example','Done');
+    await g.page.waitForFunction(()=>/board status and lane updated · no test result saved/.test(document.querySelector('#toast')?.textContent||''));
+    assert.match(g.docs['Tasks/Reviewed.md'],/stage: Done/);assert.deepEqual(g.errors,[]);await g.context.close();
+  }
   console.log('PASS cross-lane and status drag saves both custom fields in one write, preserves other fields and permits WIP overflow');
   for(const scheme of ['light','dark']){
     await f.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);for(const[name,width,height]of[['desktop',1280,950],['phone',390,844]]){

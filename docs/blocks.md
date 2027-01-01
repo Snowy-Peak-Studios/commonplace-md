@@ -667,6 +667,9 @@ changed:
 - The settings page saves the theme.
 test:
 - Change the theme, reload: it stays.
+commit: `a1b2c3d`
+result: 24 tests pass on `a1b2c3d`
+decision:
 ```
 
 Each list stands under its label, in any order, with `- ` items, or one line after the label:
@@ -674,7 +677,12 @@ Each list stands under its label, in any order, with `- ` items, or one line aft
 - `where:` (or `where to find it:`): the page, setting or note to open. Optional.
 - `screenshot:`: an embed of or a link to a picture in the vault (`![[a.png]]`), or `not applicable`. Shown small; a click opens it in full size. Optional.
 - `changed:` (or `what changed:`) and `test:` (or `to test:`, `what to test:`).
+- `commit:`: the version of the work that was tested, as its ID or a link. Optional.
+- `result:` (or `test result:`): how the checks went, or why there were none. Optional, but a finished task without one says so.
+- `decision:`: who accepted the work, or what they decided. Optional. When it's there and empty, **Mark as Done** in the inbox fills it with the date, and your name when you're signed in to GitHub.
 - `tried:` (or `what was tried:`): what was tried and didn't work, shown last, on the task only. Optional.
+
+When a task with this block becomes Done and has no `result:`, the app says so in its message, and still saves it. With an empty `result:` line, the finished task's Review section says it too. The app doesn't check that the commit exists or that the result is still true for newer code.
 
 A line indented under an item goes on with it. Items are plain text, not checkboxes. Only the first top-level block counts. Write it when you hand a task to review; update it on each later round.
 
