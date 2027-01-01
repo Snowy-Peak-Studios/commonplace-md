@@ -30,6 +30,18 @@
 .st-status { flex: none; padding: 1px 9px; border-radius: 999px; font-size: 12.5px; color: var(--text-2); background: var(--bg-soft); white-space: nowrap; }
 .st-date { flex: none; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
 .st-note { margin: 8px 0 0; font-size: 13px; color: var(--text-2); }
+/* The newest handoff in an unfinished task's history, above its text. */
+.last-handoff { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 12px; background: var(--bg-raise); overflow-wrap: anywhere; }
+.handoff-about { margin-top: 4px; font-size: 13.5px; color: var(--text-2); }
+.last-handoff dl { display: grid; grid-template-columns: fit-content(11em) minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 0; }
+.last-handoff dt { font-weight: 600; color: var(--text-2); }
+.last-handoff dd { margin: 0; min-width: 0; }
+.last-handoff .history-content > :first-child { margin-top: 0; }
+@media (max-width: 560px) {
+  .last-handoff dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .last-handoff dd { margin-bottom: 8px; }
+  .last-handoff .btn { min-height: 44px; } /* big enough to tap */
+}
 /* A task's relations, both ways: a small label over each group. */
 .rel-group { margin-top: 10px; }
 .rel-label { font-size: 12.5px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }

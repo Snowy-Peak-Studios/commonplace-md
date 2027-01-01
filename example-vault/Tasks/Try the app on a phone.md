@@ -53,4 +53,4 @@ Data/Reading list.csv # trying the table on a small screen
   - Checks: none to run yet; look at the phone after each step.
 ```
 
-**Work History** (folded, at the bottom) ends with a **saved handoff**: an agent stopped this task there, and the next one (another agent, or a new session) starts from its **Next**. [Switch AI agents](../How%20To/Switch%20AI%20agents.md) shows how.
+**Last handoff**, above the text, comes from the **Work History** (folded, at the bottom): an agent stopped this task there, and the next one (another agent, or a new session) starts from its **Next**. [Switch AI agents](../How%20To/Switch%20AI%20agents.md) shows how.

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHub } from "../src/github.js";
-import { taskHistoryChanges, historyValue, loadTaskHistory, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory } from "../src/task-history.js";
+import { taskHistoryChanges, historyValue, loadTaskHistory, storedTaskHistory, mergeTaskHistory, hasOwnTaskHistory, lastHandoff, handoffText } from "../src/task-history.js";
 import { createMarkdown, renderNote } from "../src/markdown.js";
 
 const note = (yaml, body = "# A task\n") => `---\n${yaml}\n---\n${body}`;
@@ -154,4 +154,80 @@ test("history examples inside code are not records or a task's own history block
   const yamlExample = note('id: X-1\nexample: |\n  ```task-history\n  - 2026-01-01: Only example.\n  ```', '# A');
   assert.equal(hasOwnTaskHistory(yamlExample), false);
   assert.deepEqual(storedTaskHistory(yamlExample), []);
+});
+
+test("the last handoff is found in both history formats, by date and then by place", () => {
+  const old = "# A\n```work-history\n- Opened it.\n- **Handoff** (2026-05-02, Your name (Claude) → the next agent)\n  - Done: the first one.\n  - Next: make a token ([how](How.md)),\n    then paste it.\n  - Open: none.\n  - Checks: none to run.\n```\n";
+  const a = lastHandoff(old);
+  assert.equal(a.about, "(2026-05-02, Your name (Claude) → the next agent)");
+  assert.deepEqual(a.parts.map((p) => p.name), ["Done", "Next", "Open", "Checks"]);
+  assert.equal(a.parts[1].markdown, "make a token ([how](How.md)),\nthen paste it.");
+  assert.equal(a.later, false);
+  const now = "# A\n```task-history\n- 2026-01-02: **Handoff**, stopped. (Ada)\n  - **Done:** one.\n  - **Next (Ada):** two.\n- 2026-01-01: **Handoff**\n  - Next: the old step.\n- 2026-01-03T10:00:00Z · [abcdef0](https://github.com/example/notes/commit/abcdef0123456789) handoff\n```\n";
+  const b = lastHandoff(now);
+  assert.equal(b.about, "2026-01-02 · stopped. (Ada)");
+  assert.deepEqual(b.parts, [{ name: "Done", who: "", markdown: "one." }, { name: "Next", who: "(Ada)", markdown: "two." }]);
+  assert.equal(b.later, false, "a commit link isn't a work note");
+  assert.equal(lastHandoff(now.replace("\n```\n", "\n- 2026-01-02: Picked up again after the Handoff.\n```\n")).later, true);
+  const sameDay = lastHandoff("```task-history\n- 2026-01-02 08:51 UTC: **Handoff** (one)\n  - Next: first.\n- 2026-01-02 10:00: **Handoff** (two)\n\t- Next: second.\n```\n");
+  assert.equal(sameDay.parts[0].markdown, "second.");
+  assert.equal(sameDay.about, "2026-01-02 · (two)");
+});
+
+test("no handoff: an ordinary entry, a code example, a comment, another task's history", () => {
+  assert.equal(lastHandoff("```task-history\n- 2026-01-01: Wrote about the **Handoff** box.\n```\n"), null);
+  assert.equal(lastHandoff("~~~markdown\n```work-history\n- **Handoff**\n  - Next: x\n```\n~~~\n"), null);
+  assert.equal(lastHandoff("```comments\n- **Handoff**\n  - Next: x\n```\n"), null);
+  assert.equal(lastHandoff("```task-history\ntask: X-2\n```\n"), null);
+  assert.equal(lastHandoff(""), null);
+});
+
+const history = (...entries) => `\`\`\`task-history\n${entries.join("\n")}\n\`\`\`\n`;
+const nextOf = (...entries) => lastHandoff(history(...entries)).parts[0].markdown;
+const laterOf = (...entries) => lastHandoff(history(...entries)).later;
+
+test("the newest handoff: by its time, and by its place when the dates don't say", () => {
+  const at = (when, next) => `- ${when}**Handoff**\n  - Next: ${next}.`;
+  assert.equal(nextOf(at("2026-01-02T09:00:00Z: ", "one"), at("2026-01-02T17:00:00Z: ", "two")), "two.");
+  assert.equal(nextOf(at("2026-01-02T17:00:00Z: ", "two"), at("2026-01-02T09:00:00Z: ", "one")), "two.", "newest first");
+  assert.equal(nextOf(at("2026-01-02 09:00 UTC: ", "one"), at("2026-01-02T17:00:00Z: ", "two")), "two.");
+  assert.equal(nextOf(at("2026-01-02T10:00:00+03:00: ", "one"), at("2026-01-02T08:00:00Z: ", "two")), "two.");
+  assert.equal(nextOf(at("2026-01-01: ", "one"), at("", "two")), "two.", "without a date, the last one written");
+  assert.equal(nextOf("- **Handoff** waiting for the 2026-12-31 release\n  - Next: one.", at("2026-01-02: ", "two")), "two.");
+});
+
+test("a history made to be slow is read at once", () => {
+  const gap = " ".repeat(20000), start = performance.now();
+  lastHandoff(history("- **Handoff**\n  - Next: one.", `- 2026-01-02 10:00${gap}**2026-01-02 10:00${gap}x`, `- 2026-01-02${gap}x`, `- **Handoff${gap}**${gap}`));
+  assert.ok(performance.now() - start < 1000);
+});
+
+test("work notes after the handoff are noticed, earlier ones aren't", () => {
+  const handoff = "- 2026-01-02T12:00:00Z: **Handoff**\n  - Next: one.";
+  assert.equal(laterOf("- 2026-01-02T08:00:00Z: Started.", handoff), false);
+  assert.equal(laterOf(handoff, "- 2026-01-02T17:00:00Z: Resumed."), true);
+  assert.equal(laterOf("- 2026-01-02T17:00:00Z: Resumed.", handoff), true, "newest first");
+  assert.equal(laterOf(handoff, "- 2026-01-02T08:00:00Z: Started."), false, "newest first");
+  assert.equal(laterOf("- 2026-01-01: Started.", "- **Handoff**\n  - Next: one."), false);
+  assert.equal(laterOf("- **Handoff** (2026-05-02, Ada)\n  - Next: one.", "- Picked it up again."), true);
+  assert.equal(laterOf("- **Handoff** (2026-05-02, Ada)\n  - Next: one.", "- 2026-05-02: Picked up again."), true);
+});
+
+test("a handoff written a little differently is read too", () => {
+  assert.equal(nextOf("- 2026-01-02: **Handoff**\n    - Done: a.\n    - Next: b.\n      More.", ""), "a.");
+  assert.equal(lastHandoff(history("- 2026-01-02: **Handoff**\n    - Done: a.\n    - Next: b.\n      More.")).parts[1].markdown, "b.\nMore.");
+  for (const head of ["- **Handoff.** Stopped.", "- 2026-01-02 \u2014 **Handoff:** Stopped.", "- **2026-01-02 \u2014 Handoff:** Stopped."]) {
+    assert.match(lastHandoff(history(head)).about, /Stopped\.$/, head);
+  }
+  assert.equal(lastHandoff(history("- **2026-01-02 \u2014 Handoff:** Stopped.")).about, "2026-01-02 \u00b7 Stopped.");
+});
+
+test("a handoff is copied with its next step, questions and checks, or whole when it has no such parts", () => {
+  const of = { name: "T-3 Phone", path: "Tasks/Phone.md" };
+  const part = (name, text, who = "") => ({ name, who, text });
+  assert.equal(handoffText({ about: "(2026-05-02)", parts: [part("Done", "one."), part("Checks", "none."), part("Next", "two.\n", "(Ada)"), part("Open", " ")] }, of),
+    'Continue the task "T-3 Phone" (Tasks/Phone.md). Read it from the top first.\nIts last handoff: (2026-05-02)\n\nNext (Ada): two.\nChecks: none.\n');
+  const free = lastHandoff("```work-history\n- **Handoff**: stopped here.\n\n  Go on with the second file.\n```\n");
+  assert.deepEqual([free.about, free.parts, free.markdown], ["stopped here.", [], "Go on with the second file."]);
+  assert.match(handoffText({ about: free.about, parts: [], text: free.markdown }, of), /stopped here\.\n\nGo on with the second file\.\n$/);
 });

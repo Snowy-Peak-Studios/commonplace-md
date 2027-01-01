@@ -92,7 +92,10 @@ export function hasOwnTaskHistory(text) {
 }
 
 /** Stored work notes and commit links, including the older separate blocks. No network reads. */
-export function storedTaskHistory(text, props = null) {
+export const storedTaskHistory = (text, props = null) => mergeTaskHistory(savedEntries(text, props));
+
+/** The same, each entry in the order it's written in the note. */
+function savedEntries(text, props) {
   const source = toLf(text ?? ""), values = props ?? noteProps(source), rows = [];
   const add = (markdown, fallback = "work") => {
     markdown = markdown.trim();
@@ -125,7 +128,55 @@ export function storedTaskHistory(text, props = null) {
       add(entry.join("\n"), name === "commits" ? "commit" : "work");
   }
   for (const c of taskCommitLinks(values?.commits)) add(`[${c.short}](${c.url}) ${c.title}`, "commit");
-  return mergeTaskHistory(rows);
+  return rows;
+}
+
+const DATED = String.raw`(\d{4}-\d{2}-\d{2})(?:[T \t](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:[ \t]*(Z|UTC|[+-]\d{2}:\d{2}))?)?`;
+/** How a handoff starts: `**Handoff**`, after its date if it has one, which may be inside the bold text too. */
+const HANDOFF = new RegExp(String.raw`^(?:${DATED}[\s:\u00b7,\u2013\u2014-]*)?\*\*(?:${DATED}[\s:\u00b7,\u2013\u2014-]*)?Handoff[.:]?\*\*:?[ \t]*`, "i");
+const ENTRY_DATE = new RegExp(`^(?:\\*\\*)?${DATED}`), ABOUT_DATE = new RegExp(String.raw`^[,:.\s]*\(${DATED}`);
+const HANDOFF_PART = /^[-*][ \t]+(?:\*\*)?(Done|Next|Open|Checks)\b([^:\n]*):(?:\*\*)?[ \t]*(.*)$/i;
+/** A date as { day, at }: `at` is its moment, or null for a day alone. No date: null. */
+const moment = (m) => (m ? { day: m[1], at: m[2] ? Date.parse(`${m[1]}T${m[2]}${/^[+-]/.test(m[3] ?? "") ? m[3] : "Z"}`) : null } : null);
+/** Whether `a` is before `b`: by the moment when both have one, else by the day. Unknown dates are never before. */
+const isBefore = (a, b) => !!a && !!b && (a.at != null && b.at != null ? a.at < b.at : a.day < b.day);
+/**
+ * The newest handoff saved in a note's history (either format): { about, parts: [{ name, who, markdown }], markdown,
+ * later } or null. `about` is its heading line without the word, with its date; `parts` are its Done, Next, Open and
+ * Checks lines (none when it was written another way: then `markdown` holds all of it); `later` says that work notes
+ * were written after it. The one written last is the newest, unless the dates say another is.
+ */
+export function lastHandoff(text) {
+  if (!/handoff[.:]?\*\*/i.test(text ?? "")) return null; // most notes: nothing to take apart
+  let found = null, at = -1;
+  const entries = savedEntries(text, {}).map(({ kind, markdown }) => {
+    const head = HANDOFF.exec(markdown), rest = head ? markdown.slice(head[0].length) : "";
+    return { work: kind === "work", head, rest, date: moment(ENTRY_DATE.exec(markdown)) ?? (head ? moment(ABOUT_DATE.exec(rest)) : null) };
+  });
+  entries.forEach((entry, i) => { if (entry.head && (!found || !isBefore(entry.date, found.date))) { found = entry; at = i; } });
+  if (!found) return null;
+  const [first, ...rest] = found.rest.split("\n");
+  // Its own lines, without the indent they share under the entry.
+  const indent = Math.min(...rest.filter((l) => l.trim()).map((l) => /^[ \t]*/.exec(l)[0].length));
+  const lines = rest.map((l) => l.slice(Number.isFinite(indent) ? indent : 0));
+  const parts = [];
+  for (const line of lines) {
+    const m = HANDOFF_PART.exec(line);
+    if (m) parts.push({ name: m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(), who: m[2].replace(/\*\*/g, "").trim(), markdown: m[3] });
+    else if (parts.length) parts.at(-1).markdown += `\n${line}`;
+  }
+  for (const part of parts) part.markdown = part.markdown.replace(/^(?: {1,2}|\t)/gm, "").trim();
+  const about = [found.date && !first.includes(found.date.day) ? found.date.day : "", first.replace(/^[,:.\s]+/, "").trim()].filter(Boolean).join(" \u00b7 ");
+  const later = entries.some((x, i) => x.work && !x.head && (i > at ? !isBefore(x.date, found.date) : isBefore(found.date, x.date)));
+  return { about, parts, markdown: lines.join("\n").trim(), later };
+}
+
+/** A handoff's words, as the page shows them, for a new session: which task, what to do next, what is open and what was checked. */
+export function handoffText({ about, parts, text }, { name, path }) {
+  const lines = ["Next", "Open", "Checks"].flatMap((key) => parts.filter((p) => p.name === key && p.text.trim()))
+    .map((p) => `${p.name}${p.who ? ` ${p.who}` : ""}: ${p.text.trim()}`);
+  return [`Continue the task "${name}" (${path}). Read it from the top first.`, `Its last handoff${about ? `: ${about}` : ""}`,
+    "", ...(lines.length ? lines : [text])].join("\n").trim() + "\n";
 }
 
 /** One newest-first timeline. Unknown dates remain visible last, in their saved order. */

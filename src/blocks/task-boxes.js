@@ -1,8 +1,8 @@
 // The task and sprint boxes: ```subtasks, ```relations, ```commits, ```task-history, ```assets, ```sprint and
 // ```rating. One placeholder for all, with the block's name and options; the boxes come from src/app.js, which
 // also draws them in the task form and the inbox.
-import { TASK_BLOCKS, SPRINT_BLOCKS, ASSET_BLOCKS, RATING_BLOCKS } from "../vault.js";
-import { taskHistoryReference } from "../task-history.js";
+import { TASK_BLOCKS, SPRINT_BLOCKS, ASSET_BLOCKS, RATING_BLOCKS, fieldProp, isDoneStatus } from "../vault.js";
+import { handoffText, lastHandoff, taskHistoryReference } from "../task-history.js";
 
 /** The blocks the app draws a box in, besides ```top-tasks and ```mermaid: each box shows only where its block is. */
 export const APP_BLOCKS = [...TASK_BLOCKS, ...SPRINT_BLOCKS, ...ASSET_BLOCKS, ...RATING_BLOCKS, "task-history"];
@@ -74,8 +74,62 @@ export default {
       assets: isTask && ((d, el) => ctx.assetsBox(f, d.empty ? "" : el.querySelector("code")?.textContent ?? "", setup)),
       rating: () => ctx.ratingRow(f),
     }, setup && ((kind, d) => kind === "sprint" ? ctx.otherSprintBox(f, setup, d.sprint, d) : ctx.otherTaskBox(f, setup, kind, d.task, isTask ? props : null)));
+    if (isTask) ctx.drawPart(() => showHandoff(ctx, body, f));
   },
 };
+
+/**
+ * An unfinished task whose history has a saved handoff shows the newest one above its text, so whoever opens it
+ * sees where the last one stopped. The history keeps it too; nothing is written in the note.
+ */
+function showHandoff(ctx, body, f) {
+  const { h, setup, props } = ctx;
+  if (isDoneStatus(props?.[fieldProp(setup, "status")], setup)) return;
+  const handoff = lastHandoff(f.text);
+  if (!handoff) return;
+  // Without styles of its own, so that no words are in the note but out of sight here.
+  const show = (markdown) => {
+    const el = ctx.historyContent(f.repo, f.path, markdown);
+    for (const styled of el.querySelectorAll("[style]")) styled.removeAttribute("style");
+    return el;
+  };
+  const about = handoff.about ? show(handoff.about) : null, whole = handoff.parts.length ? null : show(handoff.markdown);
+  const parts = handoff.parts.map((part) => ({ ...part, el: show(part.markdown || "—") }));
+  const name = [String(props?.id ?? "").trim(), ctx.shownName(f.path)].filter(Boolean).join(" ");
+  // What is copied is what the box shows, so nothing hidden in the note's source goes into a new session.
+  const copy = () => ctx.copyOut(handoffText({ about: about && shownText(about), text: whole ? shownText(whole) : "",
+    parts: parts.map((part) => ({ ...part, text: shownText(part.el) })) }, { name, path: ctx.fullPath(f.repo, f.path) }));
+  const box = h("section", { class: "last-handoff", "aria-label": "Last handoff" },
+    h("div", { class: "st-head" }, h("span", { class: "st-title" }, "Last handoff"),
+      h("button", { class: "btn", type: "button", title: "Copy the next step, the open questions and the checks, to paste into a new session", onclick: copy }, "Copy for a new session")),
+    about ? h("div", { class: "handoff-about" }, about) : null,
+    whole ?? h("dl", {}, parts.flatMap((part) => [h("dt", {}, part.name, part.who ? ` ${part.who}` : null), h("dd", {}, part.el)])),
+    handoff.later ? h("p", { class: "st-note" }, "Work notes were added after this handoff: see the task's history.") : null);
+  const title = body.firstElementChild;
+  if (title?.tagName === "H1") title.after(box); else body.prepend(box);
+}
+
+/** The words an element shows, with what plain text would lose: ticks, list marks and where its links lead. */
+function shownText(el) {
+  const added = [];
+  const add = (place, text) => { const mark = document.createTextNode(text); place(mark); added.push(mark); };
+  for (const li of el.querySelectorAll("li")) {
+    const list = li.parentElement;
+    add((t) => li.prepend(t), list.tagName === "OL" ? `${list.start + [...list.children].indexOf(li)}. ` : "- ");
+  }
+  for (const box of el.querySelectorAll('input[type="checkbox"]')) add((t) => box.after(t), box.checked ? "[x] " : "[ ] ");
+  for (const a of el.querySelectorAll("a[href]")) {
+    let to = a.getAttribute("href"); // a web address stays encoded, so it brings no words of its own
+    if (/^#\/[^/]*\//.test(to)) { // a note's address in the app is `#/vault/path`
+      to = to.replace(/^#\/[^/]*\//, "");
+      try { to = decodeURIComponent(to).replace(/\s+/g, " "); } catch { /* as it is */ }
+    }
+    if (a.innerText.trim() && to !== a.textContent) add((t) => a.after(t), ` (${to})`);
+  }
+  const text = el.innerText;
+  for (const mark of added) mark.remove();
+  return text.replace(/\n{2,}/g, "\n").replace(/^(-|\d+\.)[ \t]*\n/gm, "$1 ").trim(); // a mark stays on its item's line
+}
 
 /**
  * Puts each box where its block is written in the note (```subtasks, ```relations, ```commits, ```sprint, ```rating).

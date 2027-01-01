@@ -33,11 +33,11 @@ When an agent stops in the middle of a task (the session ends, you switch agents
   - Checks: what ran, and what still fails.
 ~~~
 
-It sets the task's assignee to your name alone, so the task stays yours and your next agent takes it first. [Try the app on a phone](../Tasks/Try%20the%20app%20on%20a%20phone.md) has one: open its Work History.
+It sets the task's assignee to your name alone, so the task stays yours and your next agent takes it first. [Try the app on a phone](../Tasks/Try%20the%20app%20on%20a%20phone.md) has one: the app shows it at the top as **Last handoff**, and it stays in the Work History.
 
 ## Switch to another agent
 
-1. Make sure the last agent pushed its handoff: the task shows it, in the app too.
+1. Make sure the last agent pushed its handoff: the app shows it at the top of the task.
 2. Open the new agent in the same notes repo. It reads `AGENTS.md` (Claude Code through `CLAUDE.md`).
 3. Tell it which task, or let it pick: a task claimed for you comes first.
 
@@ -45,6 +45,8 @@ It sets the task's assignee to your name alone, so the task stays yours and your
 Read AGENTS.md and follow it. Then continue the task "Try the app on a phone":
 read it from the top, start from the Next in its last handoff, and tell me your plan first.
 ```
+
+Or press **Copy for a new session** in the task's **Last handoff** box, and paste that.
 
 The new agent needs nothing from the old one's chat. If something is missing from the task, it asks you on the task, and the answer is saved there for the agent after it.
 

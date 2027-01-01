@@ -2297,7 +2297,7 @@ const blockContext = (render) => Object.assign(Object.create(blockHelpers ??= {
   loadTree, redrawNote, readNotes, readMarker, baseCache, keepBaseCache, chunks, BLOBS_PER_QUERY, IS_SHA,
   notesWithProps, taskNotes, taskSetupOf, taskAssetsOf, sprintField, sprintNotes, taskStates,
   overviewPrefs, loadOverviewModule, fillFolds, reviewSummary, taskBoard, moveTaskSprint, suggestBox, attentionBox,
-  baseView, subtasksBox, relationsBox, commitsBox, taskHistoryBox, sprintBox, assetsBox, ratingRow, otherTaskBox, otherSprintBox,
+  baseView, subtasksBox, relationsBox, commitsBox, taskHistoryBox, historyContent, copyOut, sprintBox, assetsBox, ratingRow, otherTaskBox, otherSprintBox,
   APP_NAME, toast, canWrite, renderHeader, renderPreview, applyPreviewEdit, fillImages, fillMedia, treeChanged, wroteCommit, save,
   get gh() { return gh; },
 }), render);
@@ -2806,6 +2806,18 @@ async function addRelation(f, setup, fields) {
 
 // ---- a task's committed field history ----
 
+/** A piece of a task's saved history, drawn to read only: its checkboxes don't change the note, and a block in it is code. */
+function historyContent(repo, path, markdown) {
+  const content = h("div", { class: "history-content" });
+  content.innerHTML = sanitize(md.render(markdown, { ...linkEnv(repo, path), inNoteSection: true, blocksAsCode: true }));
+  for (const checkbox of content.querySelectorAll('input[type="checkbox"]')) {
+    checkbox.disabled = true;
+    checkbox.removeAttribute("data-line");
+  }
+  decorate(content, repo, path);
+  return content;
+}
+
 /** Only explicit blocks read history. Pages are pinned to this tree's head and live only in this view. */
 function taskHistoryBox(f, of = null) {
   const path = of?.path ?? f.path, status = h("p", { class: "muted", role: "status" });
@@ -2817,14 +2829,7 @@ function taskHistoryBox(f, of = null) {
   const local = isLocal(f.repo);
   const renderRow = row => {
     if (row.kind) {
-      const content = h("div", { class: "history-content" });
-      content.innerHTML = sanitize(md.render(row.markdown, { ...linkEnv(f.repo, path), inNoteSection: true }));
-      for (const checkbox of content.querySelectorAll('input[type="checkbox"]')) {
-        checkbox.disabled = true;
-        checkbox.removeAttribute("data-line");
-      }
-      decorate(content, f.repo, path);
-      return h("li", { class: `history-${row.kind}` }, h("div", { class: "muted" }, row.kind === "commit" ? "Commit" : "Work note"), content);
+      return h("li", { class: `history-${row.kind}` }, h("div", { class: "muted" }, row.kind === "commit" ? "Commit" : "Work note"), historyContent(f.repo, path, row.markdown));
     }
     const time = h("time", { datetime: row.date }, row.date ? new Date(row.date).toLocaleString() : "Unknown date");
     return h("li", {}, h("div", { class: "muted" }, time, " \u00b7 ", row.who, " \u00b7 ",
