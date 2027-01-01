@@ -39,7 +39,7 @@
   },
   "tools": [
     { "name": "vault_info", "description": "What the vault is, its task statuses and fields, and who the connector acts for." },
-    { "name": "find_notes", "description": "Search notes by words in their name, path or text." },
+    { "name": "find_notes", "description": "Search notes by words in their name, path or text; near matches come last." },
     { "name": "read_note", "description": "Read one note: its properties and Markdown." },
     { "name": "list_tasks", "description": "The vault's tasks, like the Backlog page, with filters." },
     { "name": "read_task", "description": "Read one task by its ID, name or path." },

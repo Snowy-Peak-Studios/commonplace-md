@@ -14,7 +14,7 @@ It is a small program in the app's repo (`connector/`). It runs on your computer
 | Tool | What it does |
 | --- | --- |
 | `vault_info` | The vault's name, task statuses and fields, its inboxes, and who the connector acts for |
-| `find_notes` | Finds notes by words in their name, path or text |
+| `find_notes` | Finds notes by words in their name, path or text. Notes with every word come first; up to 10 with only some of the words follow when `limit` leaves room, each marked with the words it's `missing` |
 | `read_note` | Reads one note: its properties and its Markdown |
 | `list_tasks` | The tasks, as the Backlog page lists them, by status, words or assignee |
 | `read_task` | Reads one task by its ID (`T-12`), name or path |

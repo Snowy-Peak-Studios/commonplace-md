@@ -147,6 +147,31 @@ function brief(n, setup) {
 const statusValue = (setup, want, fallback) =>
   (setup.fields.find((f) => f.key === "status")?.values ?? []).find((v) => v.toLowerCase() === want) ?? fallback;
 
+/** How many notes with only some of the words find_notes adds after the full matches. */
+const NEAR_SHOWN = 10;
+
+/**
+ * The notes that have only some of the searched words, best first: a word few notes have counts for more, and a word in
+ * over half of the notes ("the") is no reason to give a note, unless no note has a better one. Each says which words it's `missing`.
+ */
+function nearMatches(near, words, inNotes, total) {
+  const common = (w) => inNotes.get(w) * 2 > total, telling = near.some(({ has }) => !has.every(common));
+  const weight = (w) => (telling && common(w) ? 0 : Math.log(1 + total / inNotes.get(w)));
+  return near.map(({ n, name, has }) => ({ n, has, score: has.reduce((sum, w) => sum + weight(w) * (noteName(name).includes(w) ? 1.5 : 1), 0) }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.n.path.localeCompare(b.n.path))
+    .slice(0, NEAR_SHOWN)
+    .map(({ n, has }) => {
+      // The line with the most telling words.
+      let line = "", best = 0;
+      for (const l of n.text.split("\n")) {
+        const low = l.toLowerCase(), worth = has.reduce((sum, w) => sum + (low.includes(w) ? weight(w) : 0), 0);
+        if (worth > best) { best = worth; line = l.trim(); }
+      }
+      return { path: n.path, ...(n.props.id ? { id: text(n.props.id) } : {}), line: line.slice(0, 200), missing: words.filter((w) => !has.includes(w)) };
+    });
+}
+
 /**
  * The tools, each { name, title, description, input, write, run(args) }. `input` is a small plain schema
  * ({ arg: { type: "string" | "string[]" | "number" | "boolean", about, optional } }) that server.mjs turns
@@ -181,21 +206,24 @@ export function createTools(vault) {
     {
       name: "find_notes",
       title: "Find notes",
-      description: "Search the vault's notes by words in their name, path or text. Gives the best matches with the line that matched.",
+      description: "Search the vault's notes by words in their name, path or text. Gives the best matches with the line that matched. Notes with every word come first (`count` of them); after them, if `limit` leaves room, come up to 10 near matches with only some of the words, each with its `missing` words. A near match may be about something else: read it before you rely on it.",
       input: { query: { type: "string", about: "Words to look for, any case." }, limit: { type: "number", about: "How many to give, 20 by default.", optional: true } },
       async run({ query, limit = 20 }) {
-        const words = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+        const words = [...new Set(String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean))];
         if (!words.length) throw Error("Give some words to look for.");
-        const found = [];
-        for (const n of await vault.notes()) {
+        const found = [], near = [], all = await vault.notes(), inNotes = new Map(words.map((w) => [w, 0]));
+        for (const n of all) {
           const name = n.path.toLowerCase(), body = n.text.toLowerCase();
-          if (!words.every((w) => name.includes(w) || body.includes(w))) continue;
+          const has = words.filter((w) => name.includes(w) || body.includes(w));
+          for (const w of has) inNotes.set(w, inNotes.get(w) + 1);
+          if (has.length < words.length) { if (has.length) near.push({ n, name, has }); continue; }
           const score = words.reduce((sum, w) => sum + (noteName(name).includes(w) ? 3 : name.includes(w) ? 2 : 1), 0);
           const line = n.text.split("\n").find((l) => words.some((w) => l.toLowerCase().includes(w)))?.trim() ?? "";
           found.push({ path: n.path, ...(n.props.id ? { id: text(n.props.id) } : {}), line: line.slice(0, 200), score });
         }
         found.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
-        return { count: found.length, notes: found.slice(0, Math.max(1, Math.min(100, limit))).map(({ score, ...n }) => n) };
+        const most = Math.max(1, Math.min(100, limit)), notes = found.slice(0, most).map(({ score, ...n }) => n);
+        return { count: found.length, notes: [...notes, ...nearMatches(near, words, inNotes, all.length).slice(0, most - notes.length)] };
       },
     },
     {

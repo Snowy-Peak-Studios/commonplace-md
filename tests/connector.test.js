@@ -62,6 +62,28 @@ test("find_notes searches only inside the vault folder, not in hidden folders", 
   assert.equal((await run("find_notes", { query: "pineapple" })).count, 0);
 });
 
+test("find_notes adds notes with only some of the words, marked, after the full matches", async () => {
+  await writeFile(join(root, "Wiki/Garden.md"), "# Garden\n\nWhere the plan for spring goes.\n");
+  await writeFile(join(root, "Wiki/Spring.md"), "# Spring\n\nNothing yet.\nThe garden opens in April.\n");
+  const { count, notes } = await run("find_notes", { query: "garden Plan garden" });
+  assert.equal(count, 2, "only the full matches are counted");
+  assert.deepEqual(notes, [
+    { path: "Garden.md", line: "# Garden" }, { path: "Home.md", line: "The garden plan lives here." },
+    { path: "Spring.md", line: "The garden opens in April.", missing: ["plan"] },
+  ]);
+  assert.deepEqual((await run("find_notes", { query: "garden plan", limit: 2 })).notes.map((n) => n.path), ["Garden.md", "Home.md"], "the limit holds for both");
+  assert.deepEqual((await run("find_notes", { query: "april pineapple" })), { count: 0, notes: [{ path: "Spring.md", line: "The garden opens in April.", missing: ["pineapple"] }] });
+  // A rarer word counts for more, and a word most notes have is no reason to give a note.
+  for (let i = 0; i < 30; i++) await writeFile(join(root, `Wiki/Filler ${i}.md`), "With the usual words.\n");
+  const near = (await run("find_notes", { query: "the april pineapple" })).notes;
+  assert.deepEqual(near, [{ path: "Spring.md", line: "The garden opens in April.", missing: ["pineapple"] }]);
+  const usual = await run("find_notes", { query: "usual pineapple" });
+  assert.deepEqual([usual.count, usual.notes.length, usual.notes[0].line], [0, 10, "With the usual words."], "a common word is still better than nothing");
+  for (let i = 0; i < 15; i++) await writeFile(join(root, `Wiki/Fern ${i}.md`), "Fern.\n");
+  const many = await run("find_notes", { query: "fern april" });
+  assert.deepEqual([many.count, many.notes.length, many.notes[0].path], [0, 10, "Spring.md"]);
+});
+
 test("read_note and read_task find a note by path, name or ID", async () => {
   assert.equal((await run("read_note", { note: "Home" })).path, "Home.md");
   assert.equal((await run("read_task", { task: "t-3" })).path, "Tasks/Free one.md");
