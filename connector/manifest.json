@@ -36,8 +36,8 @@
     "token": { "type": "string", "title": "GitHub token", "description": "A fine-grained token with Contents read and write on the repo (read only is enough with Read only on).", "required": false, "sensitive": true },
     "name": { "type": "string", "title": "Your name", "description": "Your name as the vault writes it (an inbox's owner, a task's assignee).", "required": false },
     "login": { "type": "string", "title": "Your GitHub login", "description": "Signs your comments. A GitHub vault finds it from the token.", "required": false },
-    "read_only": { "type": "boolean", "title": "Read only", "description": "Only the reading tools: no claims, comments, status changes or inbox lines.", "required": false, "default": false },
-    "write": { "type": "string", "title": "Allowed changes", "description": "The changes the app may make, with commas between: add_to_inbox, comment_on_task, claim_task, set_task_status. Empty allows all four; none allows none.", "required": false }
+    "read_only": { "type": "boolean", "title": "Read only", "description": "Only the reading tools: no claims, comments, status changes, saved notes or inbox lines.", "required": false, "default": false },
+    "write": { "type": "string", "title": "Allowed changes", "description": "The changes the app may make, with commas between: add_to_inbox, comment_on_task, claim_task, set_task_context, set_task_status. Empty allows all five; none allows none.", "required": false }
   },
   "tools": [
     { "name": "vault_info", "description": "What the vault is, its task statuses and fields, and who the connector acts for." },
@@ -45,10 +45,12 @@
     { "name": "read_note", "description": "Read one note: its properties and Markdown." },
     { "name": "list_tasks", "description": "The vault's tasks, like the Backlog page, with filters." },
     { "name": "read_task", "description": "Read one task by its ID, name or path." },
+    { "name": "related_notes", "description": "Suggest pages, tasks and decisions that may matter for a task." },
     { "name": "my_inbox", "description": "Reviews, questions, claimed tasks, inbox lines and free tasks for you." },
     { "name": "add_to_inbox", "description": "Add lines to your own or someone's inbox." },
     { "name": "comment_on_task", "description": "Add a signed comment to a task." },
     { "name": "claim_task", "description": "Claim a free task for your agent." },
+    { "name": "set_task_context", "description": "Save the notes you chose for a task's agent, as links in the task." },
     { "name": "set_task_status", "description": "Change a task's status, pausing and resuming like the app." }
   ],
   "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "node": ">=20" } }

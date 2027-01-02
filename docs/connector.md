@@ -18,10 +18,12 @@ It is a small program in the app's repo (`connector/`). It runs on your computer
 | `read_note` | Reads one note: its properties and its Markdown |
 | `list_tasks` | The tasks, as the Backlog page lists them, by status, words or assignee |
 | `read_task` | Reads one task by its ID (`T-12`), name or path |
+| `related_notes` | Suggests up to 5 pages, 5 tasks and 3 decisions that may matter for a task ([more](#choose-the-notes-for-a-task)) |
 | `my_inbox` | What waits for you: reviews, questions, tasks claimed for you or your agent, lines in your inbox's new-tasks box, and free tasks |
 | `add_to_inbox` | Adds lines to your inbox's new-tasks box, or to someone else's inbox |
 | `comment_on_task` | Adds a comment to a task's Comments box, signed with your GitHub login |
 | `claim_task` | Claims a free task for the agent: status **In Progress**, assignee `Your Name (Agent)`, and the current sprint |
+| `set_task_context` | Saves the notes you chose for a task, as links in its `context` property |
 | `set_task_status` | Changes a task's status to one of the vault's statuses; **Paused** saves the status it left, and leaving it adds up the paused time |
 
 The writes follow the app's rules:
@@ -123,12 +125,28 @@ node /path/to/commonplace-md/connector/server.mjs --folder "/path/to/vault" --wr
 
 `--check` shows what the app may read and change, and stops. When it says what you want, use the same arguments without `--check` in your AI app's settings (in the Claude desktop app's extension: **Allowed changes**). The app can also tell you itself: `vault_info` lists the changes that are on and off.
 
-- The names are `add_to_inbox`, `comment_on_task`, `claim_task` and `set_task_status`. Write them with commas and no spaces. A name or an option the connector doesn't know stops it with a message, so a typo in its arguments doesn't allow more than you meant. A misspelled name of an environment setting can't be noticed: check with `--check` or `vault_info`.
+- The names are `add_to_inbox`, `comment_on_task`, `claim_task`, `set_task_context` and `set_task_status`. Write them with commas and no spaces. A name or an option the connector doesn't know stops it with a message, so a typo in its arguments doesn't allow more than you meant. A misspelled name of an environment setting can't be noticed: check with `--check` or `vault_info`.
 - A tool you didn't allow isn't offered to the app. If it's called anyway, the call is refused with the reason and nothing changes.
 - The app can still read every note in the vault. You can't choose folders yet.
 
 > [!WARNING]
 > This limits the connector, not the agent. An agent that can open the vault's folder itself, or read the connector's settings and token, can still change the notes that way.
+
+## Choose the notes for a task
+
+An agent that gets a task sees only that task's note. Before you give it one, say: "Suggest notes for T-12." The app shows pages, tasks and decisions that share words with the task, each with those words. Tell it what to take out or add, and it saves your choice in the task:
+
+```yaml
+context: ["[[Garden plan#Spring]]", "[[Decisions#2026-03-01|Rain water only]]"]
+```
+
+Every agent that reads the task finds the links there, also one without the connector if it opens the links itself. You can change the list by hand in the app, like any property.
+
+- **It's a list to check, not everything the agent needs.** Tried on 85 finished tasks of one vault, it found about 6 in 10 of the notes that people linked to them later.
+- **Decisions are suggested one by one**, from a note with *Decision* or *Decisions* in its name: each first-level list item, or each section without a list. One that fits only a little is left out, and so is one whose link is in the task already.
+- **Only the same form of a word counts**: *barrel* doesn't find *barrels*.
+- **Left out**: notes the task already links, inboxes, and notes in a `Templates` folder.
+- **A `context` property with something else in it** stays as it is: the save is refused.
 
 ## Ask it
 
@@ -138,6 +156,7 @@ Once it's set up, ask in plain words. For example:
 - "List the open bugs in the vault."
 - "Read T-12, claim it for you, and tell me your plan."
 - "Add 'Check the backup' to my inbox."
+- "Suggest notes for T-12, and let me choose."
 - "Comment on T-12 that the fix is in, then set it to Testing."
 
 The app asks you before it uses a tool that changes something, unless you've told it not to.

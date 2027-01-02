@@ -145,6 +145,84 @@ test("claim_task asks again when other tasks in progress plan to change the same
   assert.equal((await run("claim_task", { task: "T-6", agent: "Claude", anyway: true })).assignee, "Ada Example (Claude)");
 });
 
+/** A small garden vault around one task, for related_notes. */
+async function gardenVault() {
+  const write = (path, body) => mkdir(join(root, "Wiki", path, ".."), { recursive: true }).then(() => writeFile(join(root, "Wiki", path), body));
+  for (let i = 0; i < 20; i++) await write(`Filler ${i}.md`, `# Filler ${i}\n\nOther usual things number${"abcdefghijklmnopqrst"[i]}.\n`);
+  await write("Tasks/Rain barrel.md", "---\nid: T-9\nstatus: To Do\n---\n\n# T-9 Rain barrel\n\nCollect rain water for the tomatoes behind the greenhouse. See [[Tools]].\n\n```task-history\n- zebra\n```\n");
+  await write("Water.md", "# Water\n\n## Winter\n\nEmpty the pipes, drain everything, close the tap.\n\n## Summer: rain\n\nRain water from the barrel goes to the tomatoes.\n");
+  await write("Tools.md", "# Tools\n\nBarrel, greenhouse, rain, tomatoes, water.\n");
+  await write("Zebra.md", "# Zebra\n\nzebra collect\n");
+  await write("Templates/Rain.md", "rain water barrel tomatoes greenhouse\n");
+  await write("Notes/Inboxes/Ben Sample.md", "---\nowner: Ben Sample\ngithub: ben-sample\n---\n\nrain water barrel tomatoes\n");
+  await write("Tasks/Greenhouse.md", "---\nid: T-8\nstatus: Done\n---\n\nThe greenhouse keeps the tomatoes dry.\n");
+  await write("Decisions.md", "# Decisions\n\n## 2026-03-01\n\n- **Rain water only** for tomatoes: the barrel behind the greenhouse, to collect it.\n  Tap water costs too much.\n- **Blue pots.** Nobody liked red.\n\n```\n- rain water barrel tomatoes greenhouse collect\n```\n");
+}
+
+test("related_notes suggests pages, tasks and single decisions, with the words they share", async () => {
+  await gardenVault();
+  const r = await run("related_notes", { task: "T-9" });
+  assert.deepEqual([r.task, r.saved_now], ["Tasks/Rain barrel.md", []]);
+  assert.deepEqual(r.pages.map((p) => p.link), ["[[Water#Summer: rain]]"], "the part that fits; not the linked note, a template, an inbox, or a word from the task's history");
+  assert.ok(r.pages[0].shared.includes("barrel"));
+  assert.deepEqual(r.tasks.map((t) => t.link), ["[[Greenhouse]]"]);
+  assert.deepEqual(r.decisions.map((d) => d.link), ["[[Decisions#2026-03-01|Rain water only]]"], "not the other one, nor the example");
+  assert.match(r.decisions[0].decision, /^Rain water only for tomatoes/);
+  assert.ok(!JSON.stringify(r).includes("score"));
+  await writeFile(join(root, "Wiki/Decision - barrel.md"), "# The barrel\n\nCollect rain water for the tomatoes behind the greenhouse in a barrel.\n");
+  assert.ok((await run("related_notes", { task: "T-9" })).pages.some((p) => p.link === "[[Decision - barrel]]"), "a note about one decision is a page");
+  assert.deepEqual(await run("related_notes", { task: "T-0" }), { task: "Tasks/Old.md", saved_now: [], pages: [], tasks: [], decisions: [] }, "an empty task gets nothing");
+});
+
+test("related_notes stays quick, and its links short, whatever a note holds", async () => {
+  await gardenVault();
+  const words = "garden rain water barrel tomatoes greenhouse collect";
+  await writeFile(join(root, "Wiki/Odd.md"), `# a${" ".repeat(60000)}x\n\n## ${words} ${"long ".repeat(4000)}\n\n${words}\n`);
+  await writeFile(join(root, "Wiki/Odd decisions.md"), `- ${words} ${"![[a|".repeat(20000)}\n- ${words} ${"[[".repeat(20000)}\n`);
+  await writeFile(join(root, "Wiki/Tasks/Odd.md"), `---\nid: T-12\nstatus: To Do\n---\n\n${words}\n${"[[".repeat(20000)}\n`);
+  const start = performance.now(), r = await run("related_notes", { task: "T-12" });
+  assert.ok(performance.now() - start < 3000, "no pattern takes ever longer");
+  assert.ok(r.pages.some((p) => p.link === "[[Odd]]"), "a heading that's too long isn't in the link");
+  assert.ok(r.decisions.length && JSON.stringify(r).length < 5000);
+});
+
+test("set_task_context saves the chosen links in the task, and an empty list clears them", async () => {
+  await gardenVault();
+  const saved = await run("set_task_context", { task: "T-9", notes: ["[[Decisions#2026-03-01|Rain water only]]", "water", "Water.md", " "] });
+  assert.deepEqual(saved.context, ["[[Decisions#2026-03-01|Rain water only]]", "[[Water]]"]);
+  const now = await read("Wiki/Tasks/Rain barrel.md");
+  assert.match(now, /^context: \["\[\[Decisions#2026-03-01\|Rain water only\]\]", "\[\[Water\]\]"\]$/m);
+  assert.match(now, /^id: T-9$/m);
+  const again = await run("read_task", { task: "T-9" });
+  assert.deepEqual(again.properties.context, saved.context);
+  const more = await run("related_notes", { task: "T-9" });
+  assert.deepEqual([more.saved_now, more.pages, more.decisions], [saved.context, [], []], "what's saved isn't suggested again");
+  assert.equal((await run("set_task_context", { task: "T-9", notes: saved.context })).saved, false);
+  await run("set_task_context", { task: "T-9", notes: [] });
+  assert.deepEqual((await run("related_notes", { task: "T-9" })).saved_now, []);
+});
+
+test("set_task_context saves nothing when a link is wrong, or the task is someone else's", async () => {
+  await gardenVault();
+  await mkdir(join(root, "Wiki/Old"), { recursive: true });
+  await writeFile(join(root, "Wiki/Old/Water.md"), "# Water\n");
+  for (const f of ["Old", "Notes"]) await writeFile(join(root, `Wiki/${f}/Pump.md`), "# Pump\n");
+  const before = await read("Wiki/Tasks/Rain barrel.md"), save = (notes, task = "T-9") => run("set_task_context", { task, notes, agent: "Claude" });
+  await assert.rejects(save(["Tools", "Nowhere"]), /No note Nowhere/);
+  await assert.rejects(save(["Pump"]), /More than one note is called Pump/);
+  for (const bad of ["[[Tools]] [[Home]]", "[[Tools\nstatus: Done]]", "Tools\nstatus: Done", "[[#Here]]", "../README"]) await assert.rejects(save([bad]), undefined, bad);
+  assert.equal(await read("Wiki/Tasks/Rain barrel.md"), before);
+  assert.deepEqual((await save(["Old/Water", "[[Tools#A \"b\": c|it's]]"])).context, ["[[Old/Water]]", "[[Tools#A \"b\": c|it's]]"]);
+  assert.deepEqual((await run("read_task", { task: "T-9" })).properties.context, ["[[Old/Water]]", "[[Tools#A \"b\": c|it's]]"]);
+  await assert.rejects(save(["Home"], "T-2"), /claimed by Ben Sample/);
+  await writeFile(join(root, "Wiki/Tasks/By hand.md"), "---\nid: T-11\nstatus: To Do\ncontext: [[Water]]\n---\n");
+  assert.deepEqual((await run("related_notes", { task: "T-11" })).saved_now, ["[[Water]]"], "a link without quotes is a link too");
+  assert.deepEqual((await save(["Home"], "T-11")).context, ["[[Home]]"]);
+  await writeFile(join(root, "Wiki/Tasks/Own use.md"), "---\nid: T-10\nstatus: To Do\ncontext: at home\n---\n");
+  await assert.rejects(save(["Home"], "T-10"), /for something else/);
+  assert.match(await read("Wiki/Tasks/Own use.md"), /^context: at home$/m);
+});
+
 test("set_task_status uses the vault's statuses and pauses like the app", async () => {
   await assert.rejects(run("set_task_status", { task: "T-3", status: "Someday" }), /isn't a status here/);
   await run("set_task_status", { task: "T-3", status: "paused" });
@@ -275,7 +353,7 @@ test("pack staging copies the bundle's files and stamps the manifest version", a
     const version = stageBundle(stageDir);
     const pkg = JSON.parse(readFileSync(join(connectorDir, "package.json"), "utf8"));
     assert.equal(version, pkg.version);
-    for (const f of ["connector/server.mjs", "connector/options.mjs", "connector/tools.mjs", "connector/storage.mjs", "connector/package.json", "connector/package-lock.json", "src/vault.js", "src/bases.js", "src/task-pause.js", "src/github.js", "vendor/vendor.js", "vendor/LICENSES.md", "LICENSE", "icons/icon-512.png"]) {
+    for (const f of ["connector/server.mjs", "connector/options.mjs", "connector/tools.mjs", "connector/related.mjs", "connector/storage.mjs", "connector/package.json", "connector/package-lock.json", "src/vault.js", "src/bases.js", "src/task-pause.js", "src/github.js", "vendor/vendor.js", "vendor/LICENSES.md", "LICENSE", "icons/icon-512.png"]) {
       const copied = f === "icons/icon-512.png" ? "icon.png" : f;
       assert.equal(await readFile(join(stageDir, copied), "utf8"), readFileSync(join(connectorDir, "..", f), "utf8"), copied);
     }
@@ -351,21 +429,21 @@ test("shared block ranges keep connector writes outside frontmatter and examples
 
 test("only the allowed changes work; the others refuse and change nothing", async () => {
   const vault = openVault(folderStorage(root), env), names = (list, off) => list.filter((t) => t.write && !!t.off === off).map((t) => t.name);
-  const all = ["add_to_inbox", "comment_on_task", "claim_task", "set_task_status"];
+  const all = ["add_to_inbox", "comment_on_task", "claim_task", "set_task_context", "set_task_status"];
   assert.deepEqual(names(createTools(vault), false), all, "without the setting it works as before");
   const some = createTools(vault, { write: allowedWrites("comment_on_task, add_to_inbox", tools) });
-  assert.deepEqual([names(some, false), names(some, true)], [["add_to_inbox", "comment_on_task"], ["claim_task", "set_task_status"]]);
+  assert.deepEqual([names(some, false), names(some, true)], [["add_to_inbox", "comment_on_task"], ["claim_task", "set_task_context", "set_task_status"]]);
   const before = await read("Wiki/Tasks/Free one.md"), use = (name, args) => some.find((t) => t.name === name).run(args);
   await assert.rejects(use("claim_task", { task: "T-3", agent: "Claude" }), /claim_task is turned off.*Nothing was changed/);
   assert.equal(await read("Wiki/Tasks/Free one.md"), before);
   await use("comment_on_task", { task: "T-3", comment: "Hello" });
   assert.match(await read("Wiki/Tasks/Free one.md"), /Hello/);
   const info = await use("vault_info");
-  assert.deepEqual([info.may_change_with, info.turned_off], [["add_to_inbox", "comment_on_task"], ["claim_task", "set_task_status"]]);
+  assert.deepEqual([info.may_change_with, info.turned_off], [["add_to_inbox", "comment_on_task"], ["claim_task", "set_task_context", "set_task_status"]]);
   const none = createTools(vault, { readOnly: true, write: ["claim_task"] });
   assert.deepEqual(names(none, true), all, "read only wins");
   const said = await accessSummary(vault, some);
-  assert.match(said, /Acts for: Ada Example, @ada-example\nMay read: every Markdown note in Wiki, hidden folders left out\nMay change, with these tools:\n  add_to_inbox: .*\n  comment_on_task: .*\nTurned off:\n  claim_task: .*\n  set_task_status: /);
+  assert.match(said, /Acts for: Ada Example, @ada-example\nMay read: every Markdown note in Wiki, hidden folders left out\nMay change, with these tools:\n  add_to_inbox: .*\n  comment_on_task: .*\nTurned off:\n  claim_task: .*\n  set_task_context: .*\n  set_task_status: /);
   assert.match(await accessSummary(openVault(folderStorage(root), { COMMONPLACE_NAME: "Cy New" }), some), /No login: comments are refused\nTurned off/);
   assert.match(await accessSummary(vault, none), /May change: nothing\nTurned off:/);
 });
