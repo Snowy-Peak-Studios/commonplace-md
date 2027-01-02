@@ -47,6 +47,7 @@ import { APP_COLOURS, appColoursFor, keepAppColours, applyAppColours, pageIsDark
 import { CODE_COLOURS, codeColoursId, applyCodeColours as putCodeColours } from "./code-colours.js";
 import { INSERTS, INSERT_GROUPS, filterInserts, insertSample, insertion } from "./inserts.js";
 import { focusIn, followFocus, placeOf, putBack, toPlace } from "./keep-focus.js";
+import { keepStill } from "./keep-still.js";
 import { SETTINGS_TABS, settingsTab, tabForKey } from "./settings-tabs.js";
 import { createBanners } from "./banner.js";
 import { HELP_TOPICS, SOURCE_URL, helpFile, helpTopic, helpHref, helpLink, helpAsset, helpSlug, helpMarkdown, loadHelp } from "./help.js";
@@ -231,7 +232,7 @@ function toast(message, type = "info", ms = 3200) {
 const sanitize = (html) => DOMPurify.sanitize(html, {
   ADD_ATTR: ["open"],
   FORBID_TAGS: ["style", "form", "button", "select", "option", "optgroup", "datalist", "textarea", "fieldset", "dialog"],
-  FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "command", "commandfor", "autofocus", "for", "overflow", "data-waits", "data-later"],
+  FORBID_ATTR: ["popover", "popovertarget", "popovertargetaction", "command", "commandfor", "autofocus", "for", "overflow", "data-waits", "data-later", "data-stand-in"],
 });
 // Text, boxes, columns, page breaks and the colours of drawings; not position, transform, z-index or pictures.
 const NOTE_STYLES = new RegExp("^(color|background-color|opacity|text-(align|transform|indent|anchor|decoration.*)|vertical-align|white-space.*|line-height"
@@ -2362,7 +2363,9 @@ function renderPreview() {
   const propsOpen = startsClosed ? f.dom.preview.querySelector(":scope > details.props")?.open ?? false : undefined;
   const pauseInfo = isTask && !form ? drawPart(() => taskPauseControls(f, setup, props ?? {})) : null;
   const properties = frontMatter ? drawPart(() => propertiesBox(frontMatter, env, banner ? new Set([...(inForm ?? []), "banner"]) : inForm, f.repo, propsOpen), (e) => drawFailed("note's Properties box", e)) : "";
+  const still = keepStill(f.dom.preview, () => { fitWide(f); alignLater(); });
   fill(f.dom.preview, banner, title, formFailed ?? form, isTask && !form ? drawPart(() => parentTaskLink(f, setup, props)) : null, pauseInfo, agentLine, aiEstimate, properties, body, setupToCome);
+  still();
   for (const [at, scroller] of boards()) if (f.boardsAt.get(at)) scroller.scrollLeft = f.boardsAt.get(at);
   if (focusPlace) toPlace(f.dom.preview, focusPlace);
   commentFocus?.focus();
@@ -6124,7 +6127,7 @@ function scrollToHeading(heading, behavior = "smooth") {
   if (!heading || !app.file?.dom) return false;
   const address = heading.startsWith("#") ? heading.slice(1).toLowerCase() : null;
   const text = address == null ? heading : address.replace(/-/g, " ");
-  const all = [...app.file.dom.preview.querySelectorAll(":is(h1, h2, h3, h4, h5, h6, .note-section)[data-heading]")].filter((x) => !x.closest(".embed-page"));
+  const all = [...app.file.dom.preview.querySelectorAll(":is(h1, h2, h3, h4, h5, h6, .note-section)[data-heading]")].filter((x) => !x.closest(".embed-page, [data-stand-in]"));
   const seen = new Map(), addressOf = new Map(all.filter((x) => !x.matches(".note-section")).map((x) => [x, helpSlug(x.dataset.heading, seen)]));
   const bare = (slug) => slug.replace(/^-+|-+$/g, "");
   const el = all.find((x) => address != null && addressOf.get(x) === address)

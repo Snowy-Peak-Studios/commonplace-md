@@ -20,6 +20,8 @@
   .doc.editing .preview { overflow-x: clip; }
 }
 .preview > .note-body > :first-child { margin-top: 0.6em; }
+/* Drawn again, a box that still loads stays behind the old one, where it has its width but takes no place (src/keep-still.js). */
+@media screen { .preview [data-stand-in] + .waits-behind { position: absolute; inset-inline: 0; visibility: hidden; } }
 /* Comfortable lines (Settings › This device › Line length, html.line-limit from applyLineLength in src/app.js): a note's
    own text stops at --line-length characters; tables, blocks, bases, diagrams, pictures and code keep the whole width.
    The width is worked out once, in the note's own font, so bigger headings stop at the same place as the text. */

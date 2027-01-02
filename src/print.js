@@ -30,6 +30,7 @@ export function createPrintView(preview, title) {
   const root = preview.cloneNode(true);
   root.id = "print-note";
   root.style.display = "none";
+  root.querySelectorAll("[data-stand-in]").forEach(el => el.remove()); // the new one is there too, and says that it isn't loaded
   root.querySelectorAll("img").forEach(image => { image.loading = "eager"; if (image.dataset.pixel) pixelArt(image); }); // one far down the note may not have loaded yet
   // Boxes and pictures that aren't there yet (a slow connection, or the browser's own print, which can't wait) say so.
   root.querySelectorAll("[data-waits]").forEach(el => {
