@@ -109,7 +109,9 @@ const checkPages=async(file,label,expected=markers)=>{
   // Every page a table goes on to starts with its header row: the first row under it is never alone below the header.
   const body=t.rows.filter(r=>!r.head),pageOf=y=>Math.floor(y/step);
   body.forEach((r,i)=>{const p=pageOf(r.top);if(i&&p===pageOf(body[i-1].bottom-0.5))return;assert.ok(t.rows.some(h=>h.head&&pageOf(h.top)===p&&h.top<r.top),`${label}: the table's header row is at the top of page ${p+1}`);});}
- let at=-1;for(const m of expected){const i=layout.text.indexOf(m);assert.ok(i>at,`${m} is there, once, in order`);assert.equal(layout.text.indexOf(m,i+1),-1,`${m} is not repeated`);at=i;}
+ // A task's line with its agent's last update quotes the newest history entry above the note; the entry itself comes later.
+ const whole=layout.text.replace(/last update on [^\u2026]{0,250}\u2026/,'');
+ let at=-1;for(const m of expected){const i=whole.indexOf(m);assert.ok(i>at,`${m} is there, once, in order`);assert.equal(whole.indexOf(m,i+1),-1,`${m} is not repeated`);at=i;}
  return{pages:cuts.length,layout,step};
 };
 // The copy is laid out as on paper, so the same note gives the same pages at a computer's width and a phone's.
@@ -144,7 +146,7 @@ try{
  for(const[width,column]of[[1280,false],[390,false],[1280,true]]){await page.setViewport({width,height:900});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
   await page.evaluate(column=>{if(column){localStorage.setItem('commonplace:noteWidth',JSON.stringify('column'));localStorage.setItem('commonplace:lineLength','0');}else{localStorage.removeItem('commonplace:noteWidth');localStorage.removeItem('commonplace:lineLength');}},column);
   await go('Tasks/Long task.md');if(width<700)await page.evaluate(()=>document.getElementById('side-close')?.click());await watchLayout();const label='long task at '+width+(column?' in the middle column':'');
-  const{file}=await download('long-task-'+width+(column?'-column':''));const{pages,layout}=await checkPages(file,label,taskMarkers);if(!column)sameLayout('task',label,{pages,layout});
+  const{file}=await download('long-task-'+width+(column?'-column':''));const{pages,layout}=await checkPages(file,label,taskMarkers);assert.match(layout.text,/last update on 2026-11-28 · Example Writer \(Agent\): W28 [^\u2026]{0,250}\u2026/,label+': the last update shows');if(!column)sameLayout('task',label,{pages,layout});
   assert.ok(layout.tf,'the task fields box is in the copy');assert.equal(layout.tf.columns,4,label+': the fields box keeps two label and value pairs a row');assert.ok(layout.tf.grid>=layout.tf.form-1,label+': the fields fill the box');assert.ok(layout.tf.lines.every(n=>n===1),label+': each short field value is on one line');
   console.log(`PASS ${label}: ${pages} pages, no line cut at a page break, no code chip painted over text, the fields box whole: ${file}`);}
  await page.evaluate(()=>{localStorage.removeItem('commonplace:noteWidth');localStorage.removeItem('commonplace:lineLength');});
